@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { Store } from '../../server/src/store.js';
 import { createRiskServer } from '../../server/src/app.js';
 import { ChildPool, SeatPool, type ChildLike, type PoolEntrant, type ToChild } from '../src/pool.js';
@@ -187,5 +187,42 @@ describe('ChildPool: seats over child processes', () => {
     await expect(results[1]).resolves.toMatchObject({ name: 'B', status: 'out' });
     made[0].emit('message', { type: 'error', key: 'T1/A', message: 'boom' });
     await expect(results[0]).rejects.toThrow('boom');
+  });
+
+  it('starts a child only when the others are full, and lets an idle one exit', async () => {
+    vi.useFakeTimers();
+    try {
+      const made: FakeChild[] = [];
+      const killed: number[] = [];
+      const pool = new ChildPool(3, () => {
+        const c = new FakeChild();
+        c.kill = () => (killed.push(c.pid), true);
+        made.push(c);
+        return c;
+      }, 'http://x', 0, () => {}, { perChild: 2, idleMs: 60_000 });
+      expect(pool.size).toBe(0); // nothing runs before a seat comes
+      const results = [pool.play(seat('A')), pool.play(seat('B'))];
+      expect(made.length).toBe(1); // two bare seats fit one child
+      results.push(pool.play(seat('C')));
+      expect(made.length).toBe(2); // the first is full: a second starts
+      made[0].emit('message', { type: 'end', key: 'T1/A', result: { name: 'A', status: 'out', tables: 1 } });
+      made[0].emit('message', { type: 'end', key: 'T1/B', result: { name: 'B', status: 'out', tables: 1 } });
+      await Promise.all(results.slice(0, 2));
+      vi.advanceTimersByTime(30_000);
+      results.push(pool.play(seat('D'))); // goes to the idle child (least loaded), which then stays
+      expect(made[0].got.map((m) => m.entrant.name)).toEqual(['A', 'B', 'D']);
+      vi.advanceTimersByTime(120_000);
+      expect(killed).toEqual([]);
+      made[1].emit('message', { type: 'end', key: 'T1/C', result: { name: 'C', status: 'out', tables: 1 } });
+      vi.advanceTimersByTime(59_000);
+      expect(pool.size).toBe(2);
+      vi.advanceTimersByTime(1_000);
+      expect(killed).toEqual([made[1].pid]); // idle a minute: it exits
+      expect(pool.size).toBe(1);
+      made[1].emit('exit', 0);
+      expect(made.length).toBe(2); // a retired child is not replaced
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -365,25 +365,31 @@ export type FromChild = { type: 'end'; key: string; result: EntrantResult } | { 
  * expensive ones). A child that dies is replaced, and its seats are handed to the new one: each seat re-reads its
  * tournament with its token and plays on.
  */
+type ChildSlot = { child: ChildLike; seats: Map<string, PoolEntrant>; idle?: NodeJS.Timeout };
+
 export class ChildPool {
-  private readonly children: { child: ChildLike; seats: Map<string, PoolEntrant> }[] = [];
+  private readonly children: ChildSlot[] = [];
   private readonly waiting = new Map<string, { resolve: (r: EntrantResult) => void; reject: (e: Error) => void }>();
   private stopped = false;
 
+  /**
+   * Children start only when seats need them and an idle one exits after `idleMs`, so a quiet pool holds no child
+   * processes (each loads the networks, about 500 MB). A new child starts only once every live child carries
+   * `perChild` load or more (a search seat weighs 4, a bare one 1), up to `procs` children.
+   */
   constructor(
     private readonly procs: number,
     private readonly forkChild: () => ChildLike,
     private readonly server: string,
     private readonly pace: number,
     private readonly log: (line: string) => void = () => {},
+    private readonly opts: { perChild?: number; idleMs?: number } = {},
   ) {}
 
   play(e: PoolEntrant): Promise<EntrantResult> {
     return new Promise((resolve, reject) => {
       this.waiting.set(key(e), { resolve, reject });
-      const slot = this.pick();
-      slot.seats.set(key(e), e);
-      slot.child.send({ type: 'play', entrant: e, server: this.server, pace: this.pace } satisfies ToChild);
+      this.assign(e);
     });
   }
 
@@ -392,21 +398,47 @@ export class ChildPool {
     return this.children.length;
   }
 
-  /** The least loaded child (a search seat weighs 4, a bare one 1), spawning up to `procs` children first. */
+  private assign(e: PoolEntrant) {
+    const slot = this.pick();
+    if (slot.idle) clearTimeout(slot.idle);
+    slot.idle = undefined;
+    slot.seats.set(key(e), e);
+    slot.child.send({ type: 'play', entrant: e, server: this.server, pace: this.pace } satisfies ToChild);
+  }
+
+  /** The least loaded child; a new one when there is none or every child carries `perChild` load, up to `procs`. */
   private pick() {
-    while (this.children.length < this.procs) this.spawn();
     const load = (s: { seats: Map<string, PoolEntrant> }) => [...s.seats.values()].reduce((a, x) => a + (x.search ? 4 : 1), 0);
-    return this.children.reduce((best, s) => (load(s) < load(best) ? s : best));
+    const best = this.children.length ? this.children.reduce((b, s) => (load(s) < load(b) ? s : b)) : null;
+    if (!best || (load(best) >= (this.opts.perChild ?? 1) && this.children.length < this.procs)) return this.spawn();
+    return best;
+  }
+
+  /** A child left with no seats exits after `idleMs` (0: never) unless a seat comes to it first. */
+  private idleLater(slot: ChildSlot) {
+    const ms = this.opts.idleMs ?? 0;
+    if (this.stopped || ms <= 0 || slot.seats.size > 0 || slot.idle) return;
+    slot.idle = setTimeout(() => {
+      slot.idle = undefined;
+      if (this.stopped || slot.seats.size > 0) return;
+      const i = this.children.indexOf(slot);
+      if (i < 0) return;
+      this.children.splice(i, 1); // out of the pool before it exits, so no seat goes to it
+      this.log(`child ${slot.child.pid ?? '?'} idle ${Math.round(ms / 60_000)} min: exits (${this.children.length} left)`);
+      slot.child.kill('SIGTERM');
+    }, ms);
+    slot.idle.unref?.();
   }
 
   private spawn() {
-    const slot = { child: this.forkChild(), seats: new Map<string, PoolEntrant>() };
+    const slot: ChildSlot = { child: this.forkChild(), seats: new Map<string, PoolEntrant>() };
     this.children.push(slot);
     slot.child.on('message', (m) => {
       const msg = m as FromChild;
       const w = this.waiting.get(msg.key);
       slot.seats.delete(msg.key);
       this.waiting.delete(msg.key);
+      this.idleLater(slot);
       if (!w) return;
       if (msg.type === 'end') w.resolve(msg.result);
       else w.reject(new Error(msg.message));
@@ -414,13 +446,10 @@ export class ChildPool {
     slot.child.on('exit', (code) => {
       const i = this.children.indexOf(slot);
       if (i >= 0) this.children.splice(i, 1);
+      if (slot.idle) clearTimeout(slot.idle);
       if (this.stopped || slot.seats.size === 0) return;
       this.log(`child ${slot.child.pid ?? '?'} exited (${code}); its ${slot.seats.size} seat(s) go to a new one`);
-      for (const e of slot.seats.values()) {
-        const next = this.pick();
-        next.seats.set(key(e), e);
-        next.child.send({ type: 'play', entrant: e, server: this.server, pace: this.pace } satisfies ToChild);
-      }
+      for (const e of slot.seats.values()) this.assign(e);
     });
     return slot;
   }
@@ -428,6 +457,9 @@ export class ChildPool {
   /** Stop every child (SIGTERM); the seats stay with the pool's state file. */
   stop(): void {
     this.stopped = true;
-    for (const s of this.children) s.child.kill('SIGTERM');
+    for (const s of this.children) {
+      if (s.idle) clearTimeout(s.idle);
+      s.child.kill('SIGTERM');
+    }
   }
 }

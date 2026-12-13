@@ -20,7 +20,7 @@ import { latencySummary } from './tournament-seat.js';
 const USAGE = `delove-pool: the Delove seat pool, a daemon that fills tournaments' Delove seats on request
 (docs/tournaments.md "Delove seats on request"; packages/delove/README.md "Seat pool")
 
-  RISK_SEAT_POOL_KEY=... npm run delove-pool -- [--server URL] [--max-seats 40] [--max-search 20] [--procs 6]
+  RISK_SEAT_POOL_KEY=... npm run delove-pool -- [--server URL] [--max-seats 40] [--max-search 20] [--procs 6] [--idle-min 10]
 
   --server URL      game server (default RISK_SERVER_URL or http://localhost:8080)
   --model ID        the network the seats play (default: the newest delove@N in DELOVE_MODELS)
@@ -28,7 +28,9 @@ const USAGE = `delove-pool: the Delove seat pool, a daemon that fills tournament
   --max-search N    search seats in play at most (default MAX_SEARCH or 20); search only where a request allows it
                     (fog off); 0 = never search
   --preset NAME     the search seats' live preset (default js2-range)
-  --procs P         child processes the seats are spread over (default 6)
+  --procs P         child processes the seats are spread over at most (default 6); a child starts only when the
+                    others carry max-seats/procs load each, so a quiet pool runs few or none
+  --idle-min M      a child with no seats exits after M minutes (default 10); 0 = children never exit
   --poll-ms MS      how often to poll (default 30000)
   --state FILE      seats in play, kept so a restarted pool plays them on (default ~/.delove-pool/state.json)
   --pace MS         pause after each move (default 300)
@@ -60,6 +62,7 @@ async function main() {
       'max-search': { type: 'string' },
       preset: { type: 'string' },
       procs: { type: 'string' },
+      'idle-min': { type: 'string' },
       'poll-ms': { type: 'string' },
       state: { type: 'string' },
       pace: { type: 'string' },
@@ -97,21 +100,24 @@ async function main() {
   };
   const procs = Math.max(1, int(values.procs, '--procs', 6));
   const pace = int(values.pace, '--pace', 300);
+  const maxSeats = int(values['max-seats'] ?? process.env.MAX_SEATS, '--max-seats', 40);
+  const idleMs = int(values['idle-min'], '--idle-min', 10) * 60_000;
   const self = fileURLToPath(import.meta.url);
-  const children = new ChildPool(procs, () => fork(self, ['--pool-child', ...(values['no-notes'] ? ['--no-notes'] : []), ...(preset ? ['--preset', preset] : [])], { stdio: 'inherit' }), server, pace, log);
+  const forkChild = () => fork(self, ['--pool-child', ...(values['no-notes'] ? ['--no-notes'] : []), ...(preset ? ['--preset', preset] : [])], { stdio: 'inherit' });
+  const children = new ChildPool(procs, forkChild, server, pace, log, { perChild: Math.max(1, Math.ceil(maxSeats / procs)), idleMs });
   const pool = new SeatPool({
     server,
     key,
     model,
     modelFog,
-    maxSeats: int(values['max-seats'] ?? process.env.MAX_SEATS, '--max-seats', 40),
+    maxSeats,
     maxSearch: int(values['max-search'] ?? process.env.MAX_SEARCH, '--max-search', 20),
     play: (e) => children.play(e),
     canPlay,
     stateFile: values.state ?? join(homedir(), '.delove-pool', 'state.json'),
     log,
   });
-  log(`delove-pool: ${server}, ${model}${modelFog ? ' (fog-trained: takes fog seats)' : ' (not fog-trained: leaves fog requests)'}, up to ${pool.free.free} seats (${pool.free.freeSearch} with search), ${procs} processes`);
+  log(`delove-pool: ${server}, ${model}${modelFog ? ' (fog-trained: takes fog seats)' : ' (not fog-trained: leaves fog requests)'}, up to ${pool.free.free} seats (${pool.free.freeSearch} with search), up to ${procs} processes (started on demand, idle ones exit after ${idleMs / 60_000} min)`);
   pool.resume();
   const pollMs = Math.max(1000, int(values['poll-ms'], '--poll-ms', 30_000));
   let timer: NodeJS.Timeout | null = null;

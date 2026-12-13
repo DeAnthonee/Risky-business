@@ -156,7 +156,7 @@ on request"). The **seat pool** is the daemon that fills them, on the machine th
 `src/pool-cli.ts`; never loaded by the server):
 
 ```bash
-RISK_SEAT_POOL_KEY=<from the server owner> DELOVE_MODELS=~/delove-models   npm run delove-pool -- --server http://localhost:8080 [--max-seats 40] [--max-search 20] [--procs 6]
+RISK_SEAT_POOL_KEY=<from the server owner> DELOVE_MODELS=~/delove-models   npm run delove-pool -- --server http://localhost:8080 [--max-seats 40] [--max-search 20] [--procs 6] [--idle-min 10]
 ```
 
 **For the daily tournament's house roster, run it with `--max-seats 100`.** The server puts no cap on roster seats
@@ -172,6 +172,8 @@ that the machine (the mini) can carry it; with a lower limit the roster seats it
   - it joins each seat with the request id ("Delove 1", "Delove 2", ... with the label `delove@N`);
   - it reports `done`, or `failed` with the seats it could not join, which go back to the request;
   - it plays the seats on child processes, as `delove-seat --tournament` does.
+  - children start only when seats need them (a new one once the others carry `max-seats / procs` each, up to `--procs`),
+    and a child left with no seats exits after `--idle-min` minutes (default 10), so a quiet pool holds no ~500 MB children.
   - between its moves a seat pauses `--pace` ms (default 300), or the table's own `pace` when that is lower (the
     server sends it in a tournament table's seat states: 0 at a mega table, so a 100-seat table runs as fast as the seats decide).
     A running pool picks this up when it is restarted.

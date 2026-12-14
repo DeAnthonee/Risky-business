@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { DebouncedFile } from './debounced-file.js';
 import { RiskHttpError } from '@risk/mcp';
 import type { GameOptions } from '@risk/engine';
 import { nameSkeleton } from './player-keys.js';
@@ -126,9 +126,10 @@ export class SeatRequests {
     private tournaments: TournamentManager,
     private caps: SeatCaps,
     private key: string | null = null,
-    private file: string | null = null,
+    file: string | null = null,
     guardFile: string | null = null,
   ) {
+    this.out = new DebouncedFile(file, undefined, undefined, 'the seat requests');
     // Wrong pool keys: 5 per IP, 50 from anyone, then an hour's lockout (as the hosting codes).
     this.guard = new SeasonKeyGuard(key, { perIp: 5, global: 50, lockMs: 3600_000 }, () => this.now(), guardFile, 'seat-pool');
     if (file && existsSync(file)) {
@@ -148,16 +149,25 @@ export class SeatRequests {
     return this.tournaments.clock.now();
   }
 
+  private out: DebouncedFile;
+
+  private serialize(): string {
+    return JSON.stringify(this.saved);
+  }
+
+  /** Write the requests file now (a request changed). Atomic, and skipped when the content is unchanged. */
   private save() {
-    if (!this.file) return;
-    try {
-      mkdirSync(dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify(this.saved));
-      renameSync(tmp, this.file);
-    } catch (err) {
-      console.error('[seat-pool] could not save the requests file:', (err as Error).message);
-    }
+    this.out.flush(() => this.serialize());
+  }
+
+  /** Write the requests file soon, at most once per FILE_WRITE_MIN_INTERVAL_MS (the pool's poll heartbeat). */
+  private saveSoon() {
+    this.out.request(() => this.serialize());
+  }
+
+  /** Write any waiting change now (shutdown). */
+  flush() {
+    if (this.out.dirty) this.save();
   }
 
   /** The pool's key from a request header; throws 404 while the pool is off, 401/403/429 as the key guard says. */
@@ -346,7 +356,8 @@ export class SeatRequests {
       return v;
     };
     this.saved.pool = { free: n(free, 'free'), freeSearch: n(freeSearch, 'freeSearch'), at: this.now() };
-    this.save();
+    // Every poll lands here: the pool's free count and its time stamp are all that change, so the write waits.
+    this.saveSoon();
   }
 
   pool(): PoolStatus {

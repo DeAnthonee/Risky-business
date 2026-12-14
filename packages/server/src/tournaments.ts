@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { DebouncedFile, FILE_WRITE_MIN_INTERVAL_MS } from './debounced-file.js';
 import {
   RuleError,
   createGame,
@@ -541,11 +541,12 @@ export class TournamentManager extends EventEmitter {
 
   constructor(
     private store: Store,
-    private file: string | null,
+    file: string | null,
     limits: Partial<TournamentLimits> = {},
     readonly clock: TournamentClock = REAL_CLOCK,
   ) {
     super();
+    this.out = new DebouncedFile(file, FILE_WRITE_MIN_INTERVAL_MS, undefined, 'tournaments');
     this.limits = { ...DEFAULT_TOURNAMENT_LIMITS, ...limits };
     if (this.limits.preregPerDay > 0) this.preregDaily = new RateLimiter(this.limits.preregPerDay, 24 * 60 * 60_000, () => this.clock.now());
     this.setMaxListeners(500);
@@ -1242,16 +1243,21 @@ export class TournamentManager extends EventEmitter {
 
   // ---- persistence ----
 
+  /** The next debounced write of tournaments.json (every game change asks; the file is rewritten only when it differs). */
+  private out: DebouncedFile;
+
+  /** Write tournaments.json now (shutdown, Store.save()). Atomic, and skipped when the content is unchanged. */
   save() {
-    if (!this.file) return;
-    try {
-      mkdirSync(dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify([...this.tournaments.values()]));
-      renameSync(tmp, this.file);
-    } catch (err) {
-      console.error('Failed to save tournaments:', err);
-    }
+    this.out.flush(() => this.serialize());
+  }
+
+  /** Write tournaments.json soon, at most once per FILE_WRITE_MIN_INTERVAL_MS (the scheduled snapshot path). */
+  requestSave() {
+    this.out.request(() => this.serialize());
+  }
+
+  private serialize(): string {
+    return JSON.stringify([...this.tournaments.values()]);
   }
 
   // ---- internals ----

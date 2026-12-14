@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import { DebouncedFile } from './debounced-file.js';
 import { dirname, join } from 'node:path';
 import {
   RuleError,
@@ -1235,6 +1236,8 @@ export class Store {
   /** The house roster (roster.json): named house players bound to Delove models. The model list is admin only. */
   roster: RosterStore;
   private saveTimer: NodeJS.Timeout | null = null;
+  /** games.json: written atomically, at most once per FILE_WRITE_MIN_INTERVAL_MS on the timer path, and only when changed. */
+  private gamesOut: DebouncedFile;
 
   retention: RetentionPolicy;
   private sweepTimer: NodeJS.Timeout | null = null;
@@ -1246,6 +1249,7 @@ export class Store {
     opts: { clock?: TournamentClock } = {},
   ) {
     this.retention = { ...DEFAULT_RETENTION, ...retention };
+    this.gamesOut = new DebouncedFile(file, undefined, undefined, 'games');
     this.rankings = new Rankings(file ? join(dirname(file), 'rankings.json') : null);
     this.training = new Rankings(file ? join(dirname(file), 'rankings-training.json') : null, 1);
     this.tournamentBoard = new TournamentRankings(file ? join(dirname(file), 'rankings-tournament.json') : null);
@@ -1712,7 +1716,7 @@ export class Store {
     if (!this.file || this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
-      this.save();
+      this.saveSoon();
     }, this.saveDelay());
   }
 
@@ -1723,22 +1727,25 @@ export class Store {
     return SAVE_DEBOUNCE_MS;
   }
 
-  /** Atomic snapshot: write to a temp file then rename, so a crash mid-write never corrupts the store. */
+  /** The debounced snapshot (what the save timer runs): games.json and tournaments.json, each at most once per FILE_WRITE_MIN_INTERVAL_MS, and only when the content changed. */
+  private saveSoon() {
+    if (!this.file) return;
+    this.gamesOut.request(() => this.serializeGames());
+    this.tournaments.requestSave();
+  }
+
+  private serializeGames(): string {
+    return JSON.stringify([...this.rooms.values()].map((r) => r.snapshot()));
+  }
+
+  /** Atomic snapshot now (shutdown, tests): write to a temp file then rename, so a crash mid-write never corrupts the store. Skips a file whose content is unchanged. */
   save() {
     if (!this.file) return;
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    try {
-      mkdirSync(dirname(this.file), { recursive: true });
-      const data = [...this.rooms.values()].map((r) => r.snapshot());
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify(data));
-      renameSync(tmp, this.file);
-    } catch (err) {
-      console.error('Failed to save games:', err);
-    }
+    this.gamesOut.flush(() => this.serializeGames());
     this.tournaments.save();
   }
 }

@@ -3,8 +3,8 @@
 // server creates a nested tournament `signupMinutes` before the start (server-made: its host token never leaves the
 // server), starts it on time (the nested start fills empty seats with Zergs, by the planner's rule), or calls it off
 // when fewer than `minEntrants` people or agents joined. One timer, set to the next event: no polling.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { DebouncedFile } from './debounced-file.js';
 import { RuleError } from '@risk/engine';
 import { parseTournamentSpec } from './http.js';
 import { DEFAULT_CHECKIN_MINUTES, NESTED_ROUND_MINUTES, STYLE_LABELS, type CreateTournamentSpec, type TournamentManager, type TournamentSnapshot, type TournamentStyle } from './tournaments.js';
@@ -278,14 +278,16 @@ export class TournamentScheduler {
   private timer: unknown = null;
   private retryAt = new Map<string, number>();
   private stopped = false;
+  private out: DebouncedFile;
 
   constructor(
     private tournaments: TournamentManager,
     readonly entries: ScheduleEntry[],
-    private file: string | null,
+    file: string | null,
     /** A slot's tournament was just created (app.ts: the house roster's seat requests go out here). */
     private onOpened: ((t: TournamentSnapshot, e: ScheduleEntry) => void) | null = null,
   ) {
+    this.out = new DebouncedFile(file, undefined, undefined, 'the tournament schedule state');
     if (file && existsSync(file)) {
       try {
         const saved = JSON.parse(readFileSync(file, 'utf8')) as { slots?: Record<string, Slot>; oneOffs?: Record<string, { entry: string; slot: Slot }> };
@@ -488,15 +490,7 @@ export class TournamentScheduler {
   }
 
   private save() {
-    if (!this.file) return;
-    try {
-      mkdirSync(dirname(this.file), { recursive: true });
-      const tmp = `${this.file}.${process.pid}.tmp`;
-      writeFileSync(tmp, JSON.stringify({ slots: Object.fromEntries(this.slots), oneOffs: Object.fromEntries(this.oneOffs) }));
-      renameSync(tmp, this.file);
-    } catch (err) {
-      console.error('Failed to save the tournament schedule state:', err);
-    }
+    this.out.flush(() => JSON.stringify({ slots: Object.fromEntries(this.slots), oneOffs: Object.fromEntries(this.oneOffs) }));
   }
 
   /** The schedule was turned off: call off its tournaments still registering (they would never start). */

@@ -25,12 +25,12 @@ export class DebouncedFile {
     private label = 'file',
   ) {}
 
-  /** Write this content soon: after the minimum gap since the last write. A later request replaces an earlier one. */
-  request(serialize: () => string) {
+  /** Write this content soon: after the minimum gap since the last write (`gapMs` overrides it for this request). A later request replaces an earlier one. */
+  request(serialize: () => string, gapMs = this.minIntervalMs) {
     if (!this.file) return;
     this.pending = serialize;
     if (this.timer) return;
-    const wait = Math.max(0, this.lastWriteAt + this.minIntervalMs - this.now());
+    const wait = Math.max(0, this.lastWriteAt + gapMs - this.now());
     this.timer = setTimeout(() => {
       this.timer = null;
       this.flush();

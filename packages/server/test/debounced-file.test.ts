@@ -122,7 +122,7 @@ describe('the Delove pool poll', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('a poll every second for a minute rewrites seat-requests.json a handful of times, and shutdown flushes the last one', () => {
+  it('a poll every second for a minute rewrites seat-requests.json once or twice, and shutdown flushes the last one', () => {
     const dir = tmpDir();
     const file = join(dir, 'seat-requests.json');
     const store = new Store(null);
@@ -132,8 +132,8 @@ describe('the Delove pool poll', () => {
       requests.report(s % 3, 0);
       vi.advanceTimersByTime(1000);
     }
-    // 60 polls with a changing free count: one write per 5 s at most (it used to be 60).
-    expect(out.writes).toBeLessThanOrEqual(13);
+    // 60 polls with a changing free count: one heartbeat write a minute (it used to be 60).
+    expect(out.writes).toBeLessThanOrEqual(2);
     requests.report(7, 1);
     requests.flush();
     expect(JSON.parse(readFileSync(file, 'utf8')).pool).toMatchObject({ free: 7, freeSearch: 1 });

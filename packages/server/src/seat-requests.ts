@@ -81,6 +81,8 @@ export const NO_SEAT_CAPS: SeatCaps = { deloveAdmin: 0, deloveLimited: 0, delove
 
 /** A pool's report is stale after this long: "pool offline". */
 export const POOL_STALE_MS = 2 * 60_000;
+/** The pool polls about every 30 s; its free count and time stamp reach seat-requests.json at most this often (a restart shows it offline until its next poll). */
+export const POOL_HEARTBEAT_WRITE_MS = 60_000;
 
 interface Saved {
   requests: SeatRequest[];
@@ -160,9 +162,9 @@ export class SeatRequests {
     this.out.flush(() => this.serialize());
   }
 
-  /** Write the requests file soon, at most once per FILE_WRITE_MIN_INTERVAL_MS (the pool's poll heartbeat). */
+  /** Write the requests file soon, at most once per POOL_HEARTBEAT_WRITE_MS (the pool's poll heartbeat). */
   private saveSoon() {
-    this.out.request(() => this.serialize());
+    this.out.request(() => this.serialize(), POOL_HEARTBEAT_WRITE_MS);
   }
 
   /** Write any waiting change now (shutdown). */

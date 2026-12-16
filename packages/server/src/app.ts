@@ -278,6 +278,7 @@ export function createRiskServer(store: Store, opts: AppOptions = {}): RiskServe
     shutdownPromise = (async () => {
       console.log(`[${reason}] shutting down: saving ${store.rooms.size} game(s)…`);
       store.save();
+      seatRequests.flush();
       // Tell browsers to reconnect (1012 = service restart); they back off and retry.
       for (const c of wss.clients) {
         try {

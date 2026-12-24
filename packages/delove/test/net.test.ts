@@ -4,9 +4,7 @@ import { getMap } from '@risk/engine';
 import { decisionInput, encodeDecision, playGame, riskyBot, runBatch, stepAgent, type StepContext } from '@risk/selfplay';
 import { adjacencyMatrix, branchFromEnv, discoverNetAgents, NetScorer, netAgent, searchAgent, seatOrder } from '../src/index.js';
 
-// Random weights (hidden 8): it plays badly, but exercises encoder -> ONNX -> worker -> move exactly like a trained model.
 const TINY = fileURLToPath(new URL('./fixtures/tiny.onnx', import.meta.url));
-// The same with fog inputs (two more columns; tiny-fog.json says fogInputs 1), as train.py --fog-dropout makes them.
 const TINY_FOG = fileURLToPath(new URL('./fixtures/tiny-fog.onnx', import.meta.url));
 const FIXTURES = fileURLToPath(new URL('./fixtures', import.meta.url));
 
@@ -27,7 +25,6 @@ describe('Delove network player', () => {
     const plainSearch = branchFromEnv(FIXTURES, { DELOVE_BRANCH_RANKER: 'tiny', DELOVE_BRANCH_TEACHER: 'jacob-sensei@1' });
     expect(fogSearch.fogInputs).toBe(1);
     expect(plainSearch.fogInputs).toBeUndefined();
-    // a fog game with three search seats: fast because no rollout runs (a search would take far longer than this)
     const t0 = Date.now();
     const r = await runBatch({ games: 1, seed: 2, seats: () => [{ agent: fogSearch }, { agent: plainSearch }, { agent: fogSearch }], options: { fogOfWar: true, autoSetup: true }, maxTurns: 20 });
     expect(r[0].turns).toBeGreaterThan(0);
@@ -99,7 +96,6 @@ describe('Delove lookahead player', () => {
       const f = encodeDecision(decisionInput(ctx.state, seatOrder(ctx.state), ctx.me, ctx.traits, ctx.candidates));
       const v = scorer.values([f, f, f], ctx.state.options.map);
       expect(v.length).toBe(3);
-      // Same network, separately exported graphs: equal up to kernel rounding.
       expect(v[0]).toBeCloseTo(scorer.score(ctx).value, 2);
       expect(v[1]).toBe(v[0]);
       checked++;

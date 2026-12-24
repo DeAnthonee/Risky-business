@@ -10,7 +10,7 @@ let risk: RiskServer;
 let api: HttpRiskApi;
 
 beforeAll(async () => {
-  process.env.RISK_BOT_DELAY_MS = '0'; // read when the server's store loads: import it after setting it
+  process.env.RISK_BOT_DELAY_MS = '0';
   const { Store } = await import('../../server/src/store.js');
   const { createRiskServer } = await import('../../server/src/app.js');
   risk = createRiskServer(new Store(null), { clientDir: null, sweepIntervalMs: 0 });
@@ -37,7 +37,6 @@ describe('Delove tournament entrants (playEntrant)', () => {
     expect(t.status).toBe('finished');
     expect(results.every((r) => ['champion', 'out', 'finished'].includes(r.status))).toBe(true);
     expect(results.filter((r) => r.status === 'champion').length).toBe(t.champion && t.champion.name.startsWith('Delove') ? 1 : 0);
-    // every entrant played round 1 (5 entrants + 1 bot = two tables of 3), and a winner played on
     expect(results.every((r) => r.tables >= 1)).toBe(true);
     expect(results.reduce((a, r) => a + r.tables, 0)).toBeGreaterThanOrEqual(5);
     expect(decisions.length).toBeGreaterThan(50);

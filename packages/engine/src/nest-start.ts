@@ -3,20 +3,6 @@ import { applyAction, legalMoves, startGame } from './engine.js';
 import { getMap, type MapDef } from './maps.js';
 import { RuleError, type ActionResult, type GameEvent, type GameState, type PlayerId, type TerritoryId } from './types.js';
 
-/**
- * Start a game in which each player begins on a fixed territory: the parent table of a nested tournament, where every
- * player is the winner of the table inside one territory (their "portal"; docs/tournaments.md).
- *
- * It is the normal start (`startGame`: turn order, deck, blizzards, neutrals, a random deal), then each spot is
- * swapped, owner and armies together, with a territory its player was dealt elsewhere, so every player keeps the same
- * number of territories and armies. A blizzard that fell on a spot moves to another open territory where pickBlizzards
- * could have put it (or, when no single territory will do, the whole set is drawn again away from the spots, the
- * territories trading holders so the deal stays even), and a spot dealt
- * to the neutral is swapped like any other. With `autoSetup` the remaining armies are then placed at random through
- * ordinary setup moves, and the game is at its first turn as usual; without it the game waits in setup as usual.
- *
- * `spots` maps player ids to distinct territories. Pure apart from `random`, which picks the swaps and the placements.
- */
 export function startOnSpots(lobby: GameState, spots: Record<PlayerId, TerritoryId>, random: RandomSource = Math.random): ActionResult {
   const wanted = Object.entries(spots);
   const spotSet = new Set(wanted.map(([, t]) => t));
@@ -26,19 +12,15 @@ export function startOnSpots(lobby: GameState, spots: Record<PlayerId, Territory
     if (!(t in lobby.territories)) throw new RuleError(`Unknown territory ${t}`);
   }
 
-  // Deal at random and stop in setup, so the spots can be fixed before anyone places an army or a turn begins.
   const autoSetup = lobby.options.autoSetup;
   const started = startGame({ ...lobby, options: { ...lobby.options, randomDeal: true, autoSetup: false } });
   let state = started.state;
   const events: GameEvent[] = [...started.events];
   const pick = <T>(xs: T[]): T => xs[Math.floor(random() * xs.length)];
 
-  /** Spots already given to their players (in `wanted` order): never traded away again. */
   const settled = new Set<TerritoryId>();
   for (const [player, spot] of wanted) {
     if (state.blizzards.includes(spot)) {
-      // Move the blizzard to an open territory that is nobody's spot; that territory's holder takes the spot instead.
-      // Only where pickBlizzards could have put it: the open territories stay one network and every continent keeps two.
       const map = getMap(state.options.map);
       const others = state.blizzards.filter((t) => t !== spot);
       const open = Object.keys(state.territories).filter(
@@ -50,11 +32,6 @@ export function startOnSpots(lobby: GameState, spots: Record<PlayerId, Territory
         state.territories[moved] = { owner: null, armies: 0 };
         state.blizzards = state.blizzards.map((t) => (t === spot ? moved : t));
       } else {
-        // Nowhere it may go alone (e.g. the spot's only way out is another blizzard): the whole set is drawn again, as
-        // many as before where pickBlizzards could put them and never on a spot (fewer only if the board holds no
-        // more). Each territory that freezes hands its holder and armies to one that thaws, so every player keeps the
-        // same territories and armies; a thawed one left over goes, with an army from those left to place, to the
-        // player holding the fewest.
         const fresh = redrawBlizzards(map, state.blizzards.length, spotSet, random);
         const freezing = fresh.filter((t) => !state.blizzards.includes(t));
         const thawing = state.blizzards.filter((t) => !fresh.includes(t));
@@ -73,8 +50,6 @@ export function startOnSpots(lobby: GameState, spots: Record<PlayerId, Territory
     }
     settled.add(spot);
     if (state.territories[spot].owner === player) continue;
-    // Trade one of the player's other territories for the spot: a non-spot one if they hold any, else another
-    // player's spot not settled yet (that player takes it back by the same trade when their turn here comes).
     const held = Object.keys(state.territories).filter((t) => state.territories[t].owner === player && !settled.has(t));
     const mine = held.some((t) => !spotSet.has(t)) ? held.filter((t) => !spotSet.has(t)) : held;
     if (mine.length === 0) throw new RuleError(`${player} has no territory to trade for its start spot`);
@@ -85,7 +60,6 @@ export function startOnSpots(lobby: GameState, spots: Record<PlayerId, Territory
   }
 
   if (autoSetup) {
-    // Place what is left at random, one setup turn at a time, until the first turn begins.
     for (let guard = 0; state.phase === 'setup' && guard < 10_000; guard++) {
       const me = state.currentPlayer!;
       const lm = legalMoves(state, me);
@@ -99,14 +73,9 @@ export function startOnSpots(lobby: GameState, spots: Record<PlayerId, Territory
       events.push(...r.events);
     }
   }
-  // The deal was random whatever the table asked for (a parent table always deals), so only autoSetup is restored.
   return { state: { ...state, options: { ...state.options, autoSetup } }, events };
 }
 
-/**
- * The rule `pickBlizzards` keeps for any set of blizzards: the open territories are one connected network and every
- * continent keeps at least two open territories, so the game stays winnable and every bonus reachable.
- */
 function playable(map: MapDef, blocked: Set<TerritoryId>): boolean {
   for (const c of map.continents) if (c.territories.filter((t) => !blocked.has(t)).length < 2) return false;
   const open = map.territoryIds.filter((t) => !blocked.has(t));
@@ -120,10 +89,6 @@ function playable(map: MapDef, blocked: Set<TerritoryId>): boolean {
   return seen.size === open.length;
 }
 
-/**
- * `count` blizzards drawn again where pickBlizzards could put them (one open network, two open per continent), never
- * on `avoid`. The best of a few shuffles, so it falls short only when the board really holds no more. Map order.
- */
 function redrawBlizzards(map: MapDef, count: number, avoid: Set<TerritoryId>, random: RandomSource): TerritoryId[] {
   let best: TerritoryId[] = [];
   for (let attempt = 0; attempt < 20 && best.length < count; attempt++) {

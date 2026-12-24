@@ -9,7 +9,6 @@ import { createRiskServer } from '../../server/src/app.js';
 import { ChildPool, SeatPool, type ChildLike, type PoolEntrant, type ToChild } from '../src/pool.js';
 import type { EntrantResult } from '../src/tournament-seat.js';
 
-// Fake values, set only here (the real key lives only in the server's and the pool's environment).
 const KEY = 'test-pool-key';
 const ADMIN = 'test-admin-token';
 const dir = mkdtempSync(join(tmpdir(), 'delove-pool-'));
@@ -35,7 +34,6 @@ async function serve(seatPoolKey: string | null = KEY) {
   return { risk, server, call, create, requests };
 }
 
-/** A play() that never ends by itself: each seat's game is "in play" until `end` is called for it. */
 function stubPlay() {
   const playing: PoolEntrant[] = [];
   const ends = new Map<string, (r: EntrantResult) => void>();
@@ -58,16 +56,16 @@ describe('the Delove seat pool (pool.ts) against the seat-request routes', () =>
       await pool.tick();
       expect(pool.lastError).toBeNull();
       expect(st.playing.map((e) => e.name)).toEqual(['Delove 1', 'Delove 2', 'Delove 3']);
-      expect(st.playing.map((e) => e.agentId)).toEqual(['delove@12+search', 'delove@12+search', 'delove@12']); // fog off: 2 search seats (maxSearch)
+      expect(st.playing.map((e) => e.agentId)).toEqual(['delove@12+search', 'delove@12+search', 'delove@12']);
       const bracket = (await s.call('GET', `/tournaments/${t.id}`)).body.tournament;
       expect(bracket.entrants.map((e: { name: string }) => e.name)).toEqual(['Delove 1', 'Delove 2', 'Delove 3']);
-      expect((await s.requests()).requests).toEqual([]); // done: no longer open
+      expect((await s.requests()).requests).toEqual([]);
       expect(pool.free).toEqual({ free: 7, freeSearch: 0 });
-      await pool.tick(); // the next poll reports what is left
+      await pool.tick();
       expect((await s.requests()).pool).toMatchObject({ online: true, free: 7, freeSearch: 0 });
       st.end('Delove 3');
       await new Promise((r) => setTimeout(r, 10));
-      expect(pool.free).toEqual({ free: 8, freeSearch: 0 }); // a seat whose tournament ended frees its place
+      expect(pool.free).toEqual({ free: 8, freeSearch: 0 });
       expect(logs.some((l) => l.includes('3/3 seats joined, 2 with search'))).toBe(true);
     } finally {
       await s.risk.shutdown('test');
@@ -82,7 +80,7 @@ describe('the Delove seat pool (pool.ts) against the seat-request routes', () =>
       const st = stubPlay();
       const pool = new SeatPool({ server: s.server, key: KEY, model: 'delove@12', modelFog: true, maxSeats: 10, maxSearch: 0, play: st.play });
       await pool.tick();
-      expect(st.playing.map((e) => e.name)).toEqual(['Delove 1', 'Delove 2']); // the table was full after two
+      expect(st.playing.map((e) => e.name)).toEqual(['Delove 1', 'Delove 2']);
       const [r] = (await s.requests()).requests;
       expect(r).toMatchObject({ tournamentId: t.id, n: 3, claimed: 2, status: 'open' });
       expect(r.reason).toMatch(/Delove 3/);
@@ -103,7 +101,7 @@ describe('the Delove seat pool (pool.ts) against the seat-request routes', () =>
       expect(logs.some((l) => l.includes('not fog-trained'))).toBe(true);
       const fog = stubPlay();
       await new SeatPool({ server: s.server, key: KEY, model: 'delove@12', modelFog: true, maxSeats: 10, maxSearch: 10, play: fog.play }).tick();
-      expect(fog.playing.map((e) => [e.agentId, e.search])).toEqual([['delove@12', false], ['delove@12', false]]); // no search under fog
+      expect(fog.playing.map((e) => [e.agentId, e.search])).toEqual([['delove@12', false], ['delove@12', false]]);
     } finally {
       await s.risk.shutdown('test');
     }
@@ -124,7 +122,7 @@ describe('the Delove seat pool (pool.ts) against the seat-request routes', () =>
       const pool = new SeatPool({ server: s.server, key: 'wrong', model: 'delove@12', modelFog: true, maxSeats: 10, maxSearch: 0, play: stubPlay().play, log: (l) => logs.push(l) });
       await pool.tick();
       expect((pool.lastError as { status?: number }).status).toBe(403);
-      expect(logs.join('\n')).not.toContain('wrong'); // the key is never logged
+      expect(logs.join('\n')).not.toContain('wrong');
     } finally {
       await s.risk.shutdown('test');
     }
@@ -138,7 +136,7 @@ describe('the Delove seat pool (pool.ts) against the seat-request routes', () =>
       const first = stubPlay();
       const a = new SeatPool({ server: s.server, key: KEY, model: 'delove@12', modelFog: true, maxSeats: 10, maxSearch: 0, play: first.play, stateFile });
       await a.tick();
-      a.stop(); // SIGTERM: the seats stay in the file
+      a.stop();
       const saved = JSON.parse(readFileSync(stateFile, 'utf8')).entrants as PoolEntrant[];
       expect(saved.map((e) => e.name)).toEqual(['Delove 1', 'Delove 2']);
       expect(JSON.stringify(saved)).not.toContain(KEY);
@@ -177,11 +175,11 @@ describe('ChildPool: seats over child processes', () => {
     }, 'http://x', 0);
     const results = [pool.play(seat('A', true)), pool.play(seat('B')), pool.play(seat('C')), pool.play(seat('D'))];
     expect(made.length).toBe(2);
-    expect(made[0].got.map((m) => m.entrant.name)).toEqual(['A']); // the search seat counts 4: its child gets no more
+    expect(made[0].got.map((m) => m.entrant.name)).toEqual(['A']);
     expect(made[1].got.map((m) => m.entrant.name)).toEqual(['B', 'C', 'D']);
-    made[1].emit('exit', 1); // child 2 crashes
-    expect(made.length).toBe(3); // replaced
-    expect(made[2].got.map((m) => m.entrant.name).sort()).toEqual(['B', 'C', 'D']); // with its seats, tokens and all
+    made[1].emit('exit', 1);
+    expect(made.length).toBe(3);
+    expect(made[2].got.map((m) => m.entrant.name).sort()).toEqual(['B', 'C', 'D']);
     expect(made[2].got[0].entrant.token).toBe('tok-B');
     made[2].emit('message', { type: 'end', key: 'T1/B', result: { name: 'B', status: 'out', tables: 2 } });
     await expect(results[1]).resolves.toMatchObject({ name: 'B', status: 'out' });
@@ -200,16 +198,16 @@ describe('ChildPool: seats over child processes', () => {
         made.push(c);
         return c;
       }, 'http://x', 0, () => {}, { perChild: 2, idleMs: 60_000 });
-      expect(pool.size).toBe(0); // nothing runs before a seat comes
+      expect(pool.size).toBe(0);
       const results = [pool.play(seat('A')), pool.play(seat('B'))];
-      expect(made.length).toBe(1); // two bare seats fit one child
+      expect(made.length).toBe(1);
       results.push(pool.play(seat('C')));
-      expect(made.length).toBe(2); // the first is full: a second starts
+      expect(made.length).toBe(2);
       made[0].emit('message', { type: 'end', key: 'T1/A', result: { name: 'A', status: 'out', tables: 1 } });
       made[0].emit('message', { type: 'end', key: 'T1/B', result: { name: 'B', status: 'out', tables: 1 } });
       await Promise.all(results.slice(0, 2));
       vi.advanceTimersByTime(30_000);
-      results.push(pool.play(seat('D'))); // goes to the idle child (least loaded), which then stays
+      results.push(pool.play(seat('D')));
       expect(made[0].got.map((m) => m.entrant.name)).toEqual(['A', 'B', 'D']);
       vi.advanceTimersByTime(120_000);
       expect(killed).toEqual([]);
@@ -217,10 +215,10 @@ describe('ChildPool: seats over child processes', () => {
       vi.advanceTimersByTime(59_000);
       expect(pool.size).toBe(2);
       vi.advanceTimersByTime(1_000);
-      expect(killed).toEqual([made[1].pid]); // idle a minute: it exits
+      expect(killed).toEqual([made[1].pid]);
       expect(pool.size).toBe(1);
       made[1].emit('exit', 0);
-      expect(made.length).toBe(2); // a retired child is not replaced
+      expect(made.length).toBe(2);
     } finally {
       vi.useRealTimers();
     }

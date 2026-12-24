@@ -2,7 +2,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { dealOptions, dealSeats, loadPool, playDeals, plackettLuce, pooledSprt, scorecard, scorecardMarkdown, sprtConfig, type GatePool, type TableStats } from '../src/abtest.js';
 
-// Built-in players only (no models in CI): risky@1, the server's bot, is far stronger than random@1.
 const pool: GatePool = {
   v: 1,
   name: 'test-pool',
@@ -50,7 +49,6 @@ describe('A/B harness (abtest.ts)', () => {
     expect(pooledSprt([t(0.6, 0.1), t(0.5, 0.1)], cfg).status).toBe('H1');
     expect(pooledSprt([t(-0.4, 0.1), t(-0.3, 0.1)], cfg).status).toBe('H0');
     expect(pooledSprt([t(0.1, 0.4), t(0.05, 0.4)], cfg).status).toBe('continue');
-    // Only deciding tables count.
     expect(pooledSprt([{ ...t(0.6, 0.1), decides: false }], cfg).status).toBe('continue');
   });
 

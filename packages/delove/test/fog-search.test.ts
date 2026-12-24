@@ -7,10 +7,8 @@ import { DEFAULT_FOG_SAMPLER, FogTracker, sampleBoard } from '../src/fog-sampler
 import { FogGuesser, type FogGuess } from '../src/fog-guesser.js';
 import { teacher, teacherPickWith, DEFAULT_TEACHER_PARAMS } from '../src/index.js';
 
-/** The league's fog settings (packages/delove/configs/gen5-randomfog.json, without the blizzards). */
 const FOG: Partial<GameOptions> = { map: 'world', fogOfWar: true, capitals: true, chooseCapitals: true, autoSetup: true, randomDeal: true, cardValues: 'progressive' };
 
-/** The true board of a 4-player fog game in the attack phase of round 4, and its current player's view of it. */
 function fogMoment(): { truth: GameState; view: GameState; me: string; earlier: GameState[] } {
   let truth: GameState | null = null;
   const earlier: GameState[] = [];
@@ -56,7 +54,6 @@ describe('fog sampler', () => {
         }
       }
       for (const p of view.players.filter((p) => p.alive && !p.isNeutral)) expect(map.territoryIds.some((t) => b.territories[t].owner === p.id)).toBe(true);
-      // every non-neutral player has a capital again
       for (const p of view.players.filter((p) => !p.isNeutral)) expect(b.capitals[p.id]).toBeDefined();
       expect(new Set(Object.values(b.capitals)).size).toBe(Object.keys(b.capitals).length);
     }
@@ -68,7 +65,6 @@ describe('fog sampler', () => {
     expect(b.players.find((p) => p.id === me)!.cards).toEqual(truth.players.find((p) => p.id === me)!.cards);
     expect(b.deck.length).toBe(truth.deck.length);
     expect(b.discard.length).toBe(truth.discard.length);
-    // every card exactly once, the same cards as the true game
     const ids = (s: GameState) => [...s.players.flatMap((p) => p.cards), ...s.deck, ...s.discard].map((c) => c.id).sort((x, y) => x - y);
     expect(ids(b)).toEqual(ids(truth));
     expect(new Set(ids(b)).size).toBe(ids(b).length);
@@ -80,7 +76,7 @@ describe('fog sampler', () => {
     const a = sampleBoard(view, me, seededRandom(9), memory);
     const b = sampleBoard(view, me, seededRandom(10), memory);
     expect(hidden.some((t) => a.territories[t].owner !== b.territories[t].owner || a.territories[t].armies !== b.territories[t].armies)).toBe(true);
-    expect(view.territories[hidden[0]].hidden).toBe(true); // the view itself is untouched
+    expect(view.territories[hidden[0]].hidden).toBe(true);
   });
 
   it('keeps a territory seen this round with its last-seen owner', () => {
@@ -146,11 +142,10 @@ describe('determinized branch and score', () => {
     expect(action).not.toBeNull();
     const branched = branchStats.branched - before.branched;
     expect(branched).toBe(1);
-    expect(calls).toHaveLength(8); // not 8 per option
+    expect(calls).toHaveLength(8);
     const sims = branchStats.simulations - before.sims;
     expect(sims % 8).toBe(0);
-    expect(sims / 8).toBeGreaterThanOrEqual(2); // every option played on the same 8 boards
-    // the same decision random gives the same pick
+    expect(sims / 8).toBeGreaterThanOrEqual(2);
     expect(agent.choose(ctx(5))).toEqual(action);
   });
 
@@ -174,7 +169,6 @@ describe('learned fog guess', () => {
   const opponents = view.players.filter((p) => p.alive && p.id !== me).map((p) => p.id);
 
   it('guesses every hidden territory, among the opponents still alive', () => {
-    // an untrained tiny guesser (python/test_fog_guess.py --fixture): the shapes and the slot mapping, not the quality
     const guesser = new FogGuesser(fileURLToPath(new URL('./fixtures/tiny-guess.onnx', import.meta.url)));
     const g = guesser.guess(view, me);
     expect([...g.territories.keys()].sort()).toEqual([...hidden].sort());
@@ -185,7 +179,7 @@ describe('learned fog guess', () => {
       expect(tg.bins).toHaveLength(g.armyBins.length);
       expect(tg.bins.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 5);
     }
-    expect(guesser.guess(view, me)).toEqual(g); // deterministic
+    expect(guesser.guess(view, me)).toEqual(g);
   });
 
   it('draws hidden owners and armies from the guess, without the hand-written front armies', () => {

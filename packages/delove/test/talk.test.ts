@@ -14,7 +14,6 @@ describe('talking tables (learned Zerg, stages 0-1)', () => {
     expect(b).toEqual(a);
     expect(a.roles).toEqual(['zerg', 'plain', 'zerg', 'impostor']);
     expect(a.chat.some((m) => m.kind === 'claim_zerg')).toBe(true);
-    // The quiet Zerg (seat 2) never speaks.
     expect(a.chat.some((m) => m.from === 's2')).toBe(false);
   });
 
@@ -24,7 +23,6 @@ describe('talking tables (learned Zerg, stages 0-1)', () => {
       const g = playTalkGame({ seed, seats: [zergSeat(heuristicBelief), plainSeat(), zergSeat(heuristicBelief)], options: { map: 'skirmish', autoSetup: true } });
       if (g.winner === null) continue;
       const out = new Set(g.eliminated.map((e) => e.seat));
-      // If the plain seat is out and both Zergs are still in, the game ended by standing, not by a Zerg fight.
       if (out.has(1) && !out.has(0) && !out.has(2)) {
         endedByStanding++;
         expect(g.roles[g.winner]).toBe('zerg');
@@ -66,7 +64,7 @@ describe('talking tables (learned Zerg, stages 0-1)', () => {
     const data = Array.from({ length: 200 }, (_, i) => {
       const y = (i % 2) as 0 | 1;
       const x = new Array<number>(d).fill(0).map((_, k) => ((i * 7 + k * 3) % 5) / 5);
-      x[13] = y ? 0 : 1 + (i % 3); // Zergs never hit claimers in this toy set
+      x[13] = y ? 0 : 1 + (i % 3);
       return { x, y };
     });
     const model = trainListener(data);

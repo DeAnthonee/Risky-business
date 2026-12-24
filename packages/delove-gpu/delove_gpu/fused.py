@@ -1,20 +1,3 @@
-"""The rules (packages/engine/src/engine.ts) with one CUDA thread per game, for every map, table size (2-10 seats)
-and game setting the mirror covers: a whole move (legal moves, blitz, cards, turn flow) is one kernel launch for every
-game at once.
-
-TRAINING ONLY: a mirror of packages/engine checked by the replay tests (tests/replay.py, tests/matrix.py), bit for
-bit: the kernels draw from each game's mulberry32 stream exactly like the TypeScript engine, in the same order (deal,
-blizzards, neutral territories, dice, reshuffles). The map (territories, adjacency in the engine's own order,
-continents), the table size and every setting are compile-time constants of the source: one NVRTC compile per
-configuration (GameConfig), its binary cached on disk.
-
-Covered settings: capitals (+ chooseCapitals), card values (progressive, fixed, exponential), fortify mode (connected,
-adjacent), balanced blitz, blizzards, firstRoundBonus, setupBatch, autoSetup, randomDeal (the claiming phase),
-neutrals / neutralArmies (3+ players; the classic Neutral at 2 players). Not covered: fog of war.
-
-The kernels are compiled at first use with NVRTC through torch.cuda._compile_kernel (no CUDA toolkit or C++ compiler
-needed; NVRTC ships with PyTorch).
-"""
 from __future__ import annotations
 
 import os
@@ -863,18 +846,15 @@ extern "C" __global__ void k_random_play(STATE_ARGS, i64* agent_rng, i64* dec, u
 
 
 def compile_kernels(src: str, names, options: list[str] | None = None) -> dict:
-    """Compile `names` from `src` with NVRTC (cached per source). `options` go to NVRTC, e.g. --fmad=false so double
-    arithmetic rounds exactly like JavaScript's (no fused multiply-adds)."""
     key = (src, tuple(names), tuple(options or ()))
     if key in _cache:
         return _cache[key]
     import torch.utils.cpp_extension as cpp
 
-    if cpp.CUDA_HOME is None:  # NVRTC needs no headers here; torch only wants an include dir to pass along
+    if cpp.CUDA_HOME is None:
         (_INCLUDE_STUB / "include").mkdir(parents=True, exist_ok=True)
         cpp.CUDA_HOME = str(_INCLUDE_STUB)
         os.environ.setdefault("CUDA_HOME", str(_INCLUDE_STUB))
-    # One NVRTC compile for all the (extern "C") kernels of a source, the binary cached on disk by source hash.
     import hashlib
 
     from torch.cuda._utils import _cuda_load_module, _nvrtc_compile
@@ -897,8 +877,6 @@ RULE_KERNELS = ("k_legal", "k_step", "k_reset", "k_income", "k_random_play", "k_
 
 
 class FusedEngine(State):
-    """The rules as CUDA kernels for any configuration (cfg: GameConfig; default Classic 2-player)."""
-
     BLOCK = 128
     MIRROR = "fused.py"
 
@@ -932,14 +910,12 @@ class FusedEngine(State):
         self._launch("k_reset", full, which, self.B)
 
     def cand_order(self) -> tuple[torch.Tensor, torch.Tensor]:
-        """Legal moves in actions.ts candidate order: ord[b, :cnt[b]]."""
         ord_ = torch.full((self.B, self.L.A), -1, dtype=torch.long, device=self.dev)
         cnt = torch.zeros(self.B, dtype=torch.long, device=self.dev)
         self._launch("k_cand_order", ord_, cnt, self.B)
         return ord_, cnt
 
     def cand_tuples(self, W: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """cand_order() plus each move as the log's candidate tuple [kind, x, y, z] (int32 [B, W, 4])."""
         ord_ = torch.full((self.B, self.L.A), -1, dtype=torch.long, device=self.dev)
         cnt = torch.zeros(self.B, dtype=torch.long, device=self.dev)
         tup = torch.zeros(self.B, W, 4, dtype=torch.int32, device=self.dev)
@@ -956,6 +932,4 @@ class FusedEngine(State):
         return self.income_and_continents()[0]
 
     def play_random(self, steps: int, stats: torch.Tensor, seed_counter: torch.Tensor, seed_base: int = 0x9E3779B9):
-        """`steps` random-move decisions in every game, restarting finished games; stats (uint64 [4]) accumulates
-        finished games, their decisions, their turns and how many had a winner."""
         self._launch("k_random_play", self.agent_rng, self.dec, stats, seed_counter, self.B, steps, self.max_turns, seed_base & 0x7FFFFFFF)

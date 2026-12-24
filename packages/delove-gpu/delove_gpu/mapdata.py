@@ -1,9 +1,3 @@
-"""Map data for the GPU mirror, read from the engine's generated map JSON (packages/engine/src/generated/<id>.json).
-
-The map is never copied: territory order, adjacency order (the order the engine's `wrap()` builds it from the
-edge list), continents and the deck all come from the same file the TypeScript engine loads, so the mirror cannot
-drift from the engine's map data.
-"""
 from __future__ import annotations
 
 import json
@@ -15,7 +9,6 @@ import torch
 REPO = Path(__file__).resolve().parents[3]
 GENERATED = REPO / "packages" / "engine" / "src" / "generated"
 
-# packages/engine/src/cards.ts: one card per territory, kinds in rotation, then 2 wilds.
 INFANTRY, CAVALRY, ARTILLERY, WILD = 0, 1, 2, 3
 
 
@@ -27,7 +20,6 @@ class MapData:
         self.territory_ids: list[str] = [t["id"] for t in raw["territories"]]
         idx = {t: i for i, t in enumerate(self.territory_ids)}
         self.T = T = len(self.territory_ids)
-        # Same construction as maps.ts wrap(): push both directions in edge order.
         adj: list[list[int]] = [[] for _ in range(T)]
         for a, b in raw["edges"]:
             adj[idx[a]].append(idx[b])
@@ -40,7 +32,6 @@ class MapData:
             for t in ts:
                 cont_of[t] = ci
         self.max_players = int(raw["maxPlayers"])
-        # Per continent: its territories that touch a territory outside it (teacher.ts mapInfo borders).
         self.borders = []
         for _, _, ts in self.continents:
             inside = set(ts)
@@ -48,7 +39,6 @@ class MapData:
 
         d = self.device
         D = max(len(a) for a in adj)
-        # Padded neighbour lists (pad = the territory itself, which every "neighbour differs" test ignores).
         nbr = torch.tensor([a + [i] * (D - len(a)) for i, a in enumerate(adj)], dtype=torch.long, device=d)
         nbr_valid = torch.tensor([[1] * len(a) + [0] * (D - len(a)) for a in adj], dtype=torch.bool, device=d)
         self.nbr, self.nbr_valid, self.D = nbr, nbr_valid, D
@@ -63,17 +53,14 @@ class MapData:
         for ci, (_, _, ts) in enumerate(self.continents):
             member[ci, ts] = True
         self.cont_member = member
-        # Directed attack edges in the order legalMoves lists them (owned territory order, then adjacency order).
         self.edges = [(t, n) for t in range(T) for n in adj[t]]
         self.E = len(self.edges)
         self.edge_from = torch.tensor([e[0] for e in self.edges], dtype=torch.long, device=d)
         self.edge_to = torch.tensor([e[1] for e in self.edges], dtype=torch.long, device=d)
-        # Deck: ids 0..T-1 show territory id, kinds infantry/cavalry/artillery in rotation; then two wilds.
         self.NC = T + 2
         self.card_kind = torch.tensor([i % 3 for i in range(T)] + [WILD, WILD], dtype=torch.long, device=d)
         self.card_terr = torch.tensor(list(range(T)) + [-1, -1], dtype=torch.long, device=d)
 
 
 def triples(n: int, device) -> torch.Tensor:
-    """Every (i, j, k), i < j < k < n, in the order findSets enumerates a hand."""
     return torch.tensor(list(combinations(range(n), 3)), dtype=torch.long, device=device).reshape(-1, 3)

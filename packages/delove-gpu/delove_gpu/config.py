@@ -1,12 +1,3 @@
-"""Game configurations for the GPU mirror: map, table size and game settings, checked like the engine checks them.
-
-The facts a configuration rests on (DEFAULT_OPTIONS, MAP_IDS, every map's player limit, starting armies per table size
-and blizzard limit) are read from the built engine itself (packages/engine/dist), so the mirror cannot drift from them:
-`STARTING_ARMIES` and `classicScaledArmies` are never re-implemented here.
-
-Every setting of a configuration is a compile-time constant of the CUDA kernels (one compile per configuration,
-cached on disk). Fog of war is not mirrored.
-"""
 from __future__ import annotations
 
 import json
@@ -17,8 +8,6 @@ from functools import lru_cache
 
 from .fingerprint import REPO
 
-# The settings the mirror covers (GameOptions keys). maxPlayers, spectatorChat and fogOfWar (always false) do not
-# change a game played by a fixed table.
 COVERED = ["map", "setupBatch", "fortifyMode", "randomDeal", "autoSetup", "cardValues", "capitals", "chooseCapitals",
            "firstRoundBonus", "balancedBlitz", "neutrals", "neutralArmies", "blizzards"]
 IGNORED = ["maxPlayers", "spectatorChat", "fogOfWar"]
@@ -26,8 +15,6 @@ IGNORED = ["maxPlayers", "spectatorChat", "fogOfWar"]
 
 @lru_cache(maxsize=1)
 def engine_facts() -> dict:
-    """{defaults, mapIds, maps: {id: {maxPlayers, territories, startingArmies: {n: armies}, maxBlizzards}}} from the
-    built engine (run `npm run build` first)."""
     js = (
         "import * as e from './packages/engine/dist/index.js';"
         "const maps = {};"
@@ -44,11 +31,9 @@ def engine_facts() -> dict:
 
 @dataclass(frozen=True)
 class GameConfig:
-    """A table: map, number of seats and the game settings (DEFAULT_OPTIONS for anything not given)."""
-
     map: str = "classic"
     seats: int = 2
-    options: tuple = field(default_factory=tuple)  # sorted (key, value) pairs over the defaults
+    options: tuple = field(default_factory=tuple)
 
     @staticmethod
     def make(seats: int, options: dict | None = None) -> "GameConfig":
@@ -72,7 +57,6 @@ class GameConfig:
         return engine_facts()["maps"][self.map]
 
     def validate(self):
-        """engine.ts validateOptions, plus startGame's seat limit."""
         f = engine_facts()
         if self.map not in f["maps"]:
             raise ValueError(f"unknown map {self.map!r} (the GPU mirror covers {f['mapIds']})")
@@ -102,7 +86,6 @@ class GameConfig:
 
     @property
     def neutral_territories(self) -> int:
-        """startGame's neutralTerritories: 0 at 2 players (the classic Neutral is dealt in instead)."""
         if self.seats == 2:
             return 0
         return min(self.opt("neutrals"), self.facts["territories"] - self.seats)
@@ -117,5 +100,4 @@ class GameConfig:
         return f"{self.map}/{self.seats}p" + (" " + json.dumps(diff, separators=(",", ":")) if diff else "")
 
     def options_json(self) -> dict:
-        """The options as the engine takes them (for `play --options`)."""
         return {"map": self.map, **dict(self.options)}

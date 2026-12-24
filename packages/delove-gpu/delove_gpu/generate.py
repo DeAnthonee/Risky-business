@@ -1,26 +1,6 @@
-"""Play self-play tables on the GPU (branch and score, the teacher, Delove networks) and write the training arrays
-`train.py` reads straight from the GPU: the format of `npm run delove -- export` (packages/selfplay/src/export.ts),
-no JSONL logs and no export step. Any map, table size (2-10 seats) and covered game setting.
-
-TRAINING ONLY. Every piece is a mirror checked by a replay test: the rules and the teacher (tests/replay.py,
-tests/matrix.py), branch and score (tests/branch_replay.py) and the encoder (tests/export_check.py). Games are
-numbered and seeded as `play` does (game i of a table: gameSeed(seed, i), seats in the listed order, each seat's
-stream mixSeed(seed, 0x5eed + seat)), so a table here is the same set of games as on the CPU.
-
-    python -m delove_gpu.generate --models models/delove --ranker c2-candidate --horizon 1 --margin 0.01 \\
-        --table "c2d 2000 delove-branch@1,delove@2" --table 'mb 600 delove-branch@1,delove-teacher@2 {"map":"skirmish"}' \\
-        --seed 303 --out data/delove/g3
-
-Tables with the same configuration (map, seats, settings) share one engine; configurations run one after another,
-each map's arrays going to OUT/<map>/ (several configurations on one map append to the same folder, like export).
-`--jobs FILE` reads a jobs file (`name games agents [options JSON]` per line, as generate.sh / cycle.sh take).
-
-Stage tables (the range specialists, delove_gpu/stage.py): agents `A,B,C,D,E,F>X,Y,Z` play a lead-in until 3 players
-are left, then X,Y,Z take over and only that part is recorded; `pos:FILE>X,Y` starts every game from a positions
-file's 2-alive moments; `split:60/40>X,Y` (options with maxPlayers: the table size) starts every game from a ratio
-scenario drawn from its seed (packages/selfplay/src/scenario.ts, asked for through node).
-"""
 from __future__ import annotations
+
+__doc__ = "Play self-play tables on the GPU (branch and score, the teacher, Delove networks) and write the training arrays"
 
 import argparse
 import json
@@ -46,21 +26,14 @@ from .stage import SplitSource, load_positions, parse_agents, parse_split, posit
 from .teacher import agent_params, is_teacher, mix_seed
 
 TEACHER, BRANCH, NET = 0, 1, 2
-GROUP_STATS = ("decisions", "branched", "simulations", "simulatedMoves", "changed", "rolloutNetSteps")  # per engine group in the summary
+GROUP_STATS = ("decisions", "branched", "simulations", "simulatedMoves", "changed", "rolloutNetSteps")
 BRANCH_ID = "delove-branch@1"
 
 
-# GPU-only comparison seats: delove-branch@1 followed by any of these ':' tokens (several kinds can sit at one table)
 ROLLOUT_TOKENS = {"teacher": "teacher", "net": "all", "netself": "self"}
 
 
 def branch_variant(agent: str) -> dict:
-    """For a branch seat, what it changes from the run's branch settings: {} for delove-branch@1; for a comparison seat
-    `delove-branch@1:<token>[:<token>...]` the score (any of SCORES: share, points, kills or the range scores long / mid /
-    close / range, e.g. `:range` on one jobs line; branch-env.ts registers delove-branch@1:<score> on the CPU), who plays
-    the rollouts (teacher, net: the --rollout-net network in every seat, netself: in the decider's seat) and the options
-    (o4: 4 options).
-    Not a branch seat: raises ValueError."""
     if agent == BRANCH_ID:
         return {}
     if not agent.startswith(BRANCH_ID + ":"):
@@ -91,9 +64,6 @@ def is_branch(agent: str) -> bool:
 
 
 def engine_group(t: "Table") -> str:
-    """The tables that share one engine (and one cloud lane): those of the same configuration, and with comparison seats
-    (delove-branch@1:<...>) of the same ones, so each variant of a comparison runs (and is timed) on its own. A cycle's
-    tables (plain delove-branch@1) group by configuration alone, as before."""
     kinds = sorted({a for a in t.agents + (t.stage or []) if is_branch(a) and a != BRANCH_ID})
     return t.config.label() + (f" [{' '.join(kinds)}]" if kinds else "")
 
@@ -105,11 +75,11 @@ class Table:
     agents: list[str]
     start: int = 0
     options: dict = field(default_factory=dict)
-    seed: int | None = None  # this table's base seed (default: the run's); ladder.py gives every match its own
-    stage: list[str] | None = None  # stage agents (stage.py): they take the survivors' seats when this many are left
-    positions: list[dict] | None = None  # a positions table: game i starts from positions[i % len]
-    index: list[int] | None = None  # the game numbers this table plays (default start .. start + games - 1)
-    split: list[int] | None = None  # a ratio-scenario table (stage.py SplitSource): the survivors' shares, e.g. [60, 40]
+    seed: int | None = None
+    stage: list[str] | None = None
+    positions: list[dict] | None = None
+    index: list[int] | None = None
+    split: list[int] | None = None
 
     @property
     def indexes(self) -> list[int]:
@@ -121,7 +91,6 @@ class Table:
 
 
 def parse_table(s: str) -> Table:
-    """'NAME GAMES AGENT,AGENT [START] [OPTIONS JSON]'."""
     parts = s.strip().split(None, 3)
     if len(parts) < 3:
         raise argparse.ArgumentTypeError(f"table {s!r}: want 'NAME GAMES AGENT,AGENT [START] [OPTIONS JSON]'")
@@ -148,8 +117,6 @@ def parse_table(s: str) -> Table:
 
 
 def expand_positions(tables: list[Table]) -> list[Table]:
-    """A positions table becomes one table per configuration its positions are played at (map, seats, settings),
-    each with the game numbers whose position (game i: positions[i % count]) is at that table, named NAME:MAP-Np."""
     out = []
     for t in tables:
         if t.positions is None:
@@ -173,7 +140,6 @@ def read_jobs(path: str) -> list[Table]:
 
 
 def ts_constants() -> dict:
-    """Feature names and format versions from the built self-play package (single source: encode.ts / log.ts)."""
     js = ("import * as s from './packages/selfplay/dist/index.js'; console.log(JSON.stringify({encoderVersion: s.ENCODER_VERSION,"
           " logVersion: s.LOG_VERSION, territoryFeatures: s.TERRITORY_FEATURES, globalFeatures: s.GLOBAL_FEATURES,"
           " candidateFeatures: s.CANDIDATE_FEATURES}))")
@@ -184,8 +150,6 @@ def ts_constants() -> dict:
 
 
 class Recorder:
-    """Training arrays for one map folder, as export.ts writes them (several configurations may append)."""
-
     def __init__(self, out: Path, m, consts: dict):
         from .encode import ENCODER_VERSION, F_CAND, F_GLOBAL, F_TERRITORY
 
@@ -205,19 +169,12 @@ class Recorder:
         self.choice = w("choice", "<i4", [])
         self.game = w("game", "<i4", [])
         self.seat = w("seat", "<i4", [])
-        # What branch and score did at each recorded decision (not in export.ts's arrays; train.py --branch-weights):
-        # 0 the teacher's move without comparing options, 1 options compared and the teacher's move kept, 2 changed.
         self.tag = w("branch_tag", "<i1", [])
-        # Per candidate row (aligned with cand.npy): the mean branch score of that candidate's option at a branched
-        # decision (the score the pick is made on, float32), NaN where the candidate was not compared (unbranched
-        # decisions, fortify_to steps, candidates outside the options). train.py --soft-targets; CPU logs get the same
-        # array from the branch trace (packages/delove/python/branch_q.py).
         self.q = w("branch_q", "<f4", [])
         self.offset.append(np.array([0], dtype=np.int64))
         self.ncand = 0
-        self.uids: list[np.ndarray] = []  # game uid of each row, for z at the end
+        self.uids: list[np.ndarray] = []
         self.game_index: dict[int, int] = {}
-        # (z, points, points01, placement, kills) per (game, seat)
         self.out_of: dict[tuple[int, int], tuple[float, float, float, int, int]] = {}
         self.m = m
         self.keys: list = []
@@ -225,10 +182,6 @@ class Recorder:
     def add(self, enc: Encoder, terr, glob, games: torch.Tensor, ordered: torch.Tensor, cnt: torch.Tensor, chosen: torch.Tensor,
             uid: torch.Tensor, seat: torch.Tensor, keys: list | None = None, tag: torch.Tensor | None = None,
             q: tuple[torch.Tensor, torch.Tensor] | None = None):
-        """Rows for decisions in `games`: candidates ordered[g, :cnt[g]] (actions.ts order), chosen action. `keys`
-        (one per game, optional) are kept in self.keys in row order, for tests that compare rows with export's. `q`:
-        (options [B, K] first-step actions, -1 = none; means [B, K] float64, NaN = not branched) of this step's branch
-        decisions, written to branch_q.npy per candidate row."""
         if games.numel() == 0:
             return
         if keys is not None:
@@ -264,7 +217,6 @@ class Recorder:
         self.uids.append(np.stack([u, seat[games].cpu().numpy()], 1))
 
     def finish_game(self, uid: int, out: dict):
-        """out: outcome.outcome() of the finished game (z, points, points01, placement, kills per seat)."""
         for s, z in enumerate(out["z"]):
             self.out_of[(uid, s)] = (z, out["points"][s], out["points01"][s], out["placement"][s], out["kills"][s])
 
@@ -273,12 +225,10 @@ class Recorder:
             w.close()
         us = np.concatenate(self.uids) if self.uids else np.zeros((0, 2), dtype=np.int64)
         vals = np.array([self.out_of[(int(u), int(s))] for u, s in us], dtype=np.float64).reshape(-1, 5)
-        for k, name in enumerate(["z", "points", "points01"]):  # doubles rounded to float32 once, as export.ts stores them
+        for k, name in enumerate(["z", "points", "points01"]):
             w = NpyWriter(self.dir / f"{name}.npy", "<f4", [])
             w.append(vals[:, k].astype(np.float32))
             w.close()
-        # The decider's final place and kills (outcome.py, the engine's finalPlacements; not in export.ts's arrays):
-        # the range specialists' targets (train.py --value-target top2 / --range mid) read placement.npy.
         for k, name in [(3, "placement"), (4, "kills")]:
             w = NpyWriter(self.dir / f"{name}.npy", "<i4", [])
             w.append(vals[:, k].astype(np.int32))
@@ -294,16 +244,12 @@ class Recorder:
         return result
 
 
-# Bytes of GPU memory per game in flight, beyond the networks (measured on the RTX 4060 with headroom): the state, the
-# masks and candidate lists, and options x rollouts copies of the board for branch and score.
 def state_bytes(T: int, n: int, A: int, H: int = 12) -> int:
     P, NC = n + 1, T + 2
     return 8 * (2 * T + P * (H + 4) + 2 * NC + 2 * n + 24) + T + 9 * A
 
 
 def auto_batch(cfg: GameConfig, bcfg, branch: int, budget: float) -> int:
-    """Games in flight for a configuration within `budget` bytes of GPU memory (rounded down to 256). `branch`: the
-    branch players at the table (each has its own rollout copies)."""
     from .engine import Layout
     from .mapdata import MapData
 
@@ -312,27 +258,21 @@ def auto_batch(cfg: GameConfig, bcfg, branch: int, budget: float) -> int:
     per = state_bytes(m.T, cfg.seats, A)
     if branch:
         per += branch * (bcfg.options * bcfg.rollouts * state_bytes(m.T, cfg.seats, A) + 24 * bcfg.options * bcfg.rollouts)
-    per += 8 * m.T * 27 * 2 + 64 * A  # encoder features (float64 then float32) and per-move candidate features
-    # x2: measured peaks on the RTX 4060 (allocator slack, network activations, temporaries) were 1.5-2x this estimate
+    per += 8 * m.T * 27 * 2 + 64 * A
     return max(256, int(budget // (2 * per)) // 256 * 256)
 
 
 class Run:
-    """What every configuration of one run shares: the networks, the teacher, the recorders, results and stats."""
-
     def __init__(self, tables: list[Table], seed: int, models: Path, ranker: str, teacher: str, bcfg, export_agents: list[str],
                  out: Path | None, max_turns: int, precision: str, device: str, allow_unverified: bool, rollout_net: str | None = None):
         self.tables, self.seed, self.bcfg, self.models = tables, seed, bcfg, models
         self.ranker, self.teacher_id, self.max_turns, self.precision = ranker, teacher, max_turns, precision
         self.device, self.allow_unverified = torch.device(device), allow_unverified
-        # the network playing network rollouts (branch.ts rolloutNet), needed when a branch seat uses them
         self.rollout_net = rollout_net
         self.branch_cfgs = {a: replace(bcfg, **branch_variant(a)) for t in tables for a in t.agents + (t.stage or []) if is_branch(a)}
         if any(c.rollout != "teacher" for c in self.branch_cfgs.values()) and not rollout_net:
             raise SystemExit("a branch seat plays network rollouts: name the network with --rollout-net")
         self.agent_ids = sorted({a for t in tables for a in t.agents + (t.stage or [])} | {ranker} | ({rollout_net} if rollout_net else set()))
-        # teacher versions: row 0 the rollout teacher (it also makes the branch player's own teacher moves), then every
-        # other teacher seated at a table (delove-teacher@N, jacob-sensei@N), each with its own numbers
         self.versions = [teacher] + [a for a in self.agent_ids if is_teacher(a) and a != teacher]
         if len(self.versions) > 255:
             raise SystemExit("more than 255 teacher versions in one run")
@@ -356,7 +296,7 @@ class Run:
         self.consts = ts_constants() if out else None
         self.recorders: dict[str, Recorder] = {}
         self.results: list[dict] = []
-        self.splits = SplitSource()  # ratio scenarios, drawn by node a few hundred at a time
+        self.splits = SplitSource()
         self.next_uid = 0
         self.stats = {"decisions": 0, "branched": 0, "simulations": 0, "simulatedMoves": 0, "changed": 0, "gain": 0.0,
                       "changedByKind": {}, "branchedByKind": {}, "chosen": {k: 0.0 for k in SCORE_PARTS}, "rolloutNetSteps": 0}
@@ -399,8 +339,6 @@ class Run:
 
 
 class Group:
-    """The tables of one configuration on one BranchEngine."""
-
     def __init__(self, run: Run, cfg: GameConfig, tables: list[Table], B: int):
         self.r, self.tables, self.cfg = run, tables, cfg
         self.e = e = BranchEngine(B, cfg, params=run.params, device=run.device, max_turns=run.max_turns,
@@ -411,30 +349,26 @@ class Group:
         self.B, self.dev = B, e.dev
         ids = run.agent_ids
         self.agent_type = torch.tensor([run.types[a] for a in ids], device=e.dev)
-        # each agent's teacher version (row of e.prm): its own for teacher seats, the rollout teacher's (0) otherwise
         self.agent_tver = torch.tensor([run.versions.index(a) if a in run.versions else 0 for a in ids], dtype=torch.uint8, device=e.dev)
         self.nets = {a: net_ranker(self.enc, mod, self.adj, run.precision) for a, mod in run.net_modules.items()}
-        # one GpuBranch per branch seat kind at these tables (agent index -> its branch and score)
         roll_net = run.net_modules.get(run.rollout_net) if run.rollout_net else None
         self.branches = {ids.index(a): GpuBranch(e, self.nets[run.ranker], run.branch_cfgs[a],
                                                  roll_net=roll_net if run.branch_cfgs[a].rollout != "teacher" else None)
                          for a in sorted({a for t in tables for a in t.agents + (t.stage or []) if is_branch(a)})}
         self.export_idx = torch.tensor([ids.index(a) for a in run.export_agents], dtype=torch.long, device=e.dev)
         self.rec = run.recorder(e.m)
-        self.queue = [(ti, i) for ti, t in enumerate(tables) for i in t.indexes]  # i: the game number (its seed)
+        self.queue = [(ti, i) for ti, t in enumerate(tables) for i in t.indexes]
         self.queue.reverse()
         self.seat_agent = torch.zeros(B, e.n, dtype=torch.long, device=e.dev)
         self.uid = torch.full((B,), -1, dtype=torch.long, device=e.dev)
-        # decisions per game as game.ts counts them: one per action, a fortify (two steps here) is one
         self.decisions = torch.zeros(B, dtype=torch.long, device=e.dev)
         self.fortify_to = KIND_NAMES.index("fortify_to")
         self.slot_game: list[tuple[int, int] | None] = [None] * B
         self.occupied = torch.zeros(B, dtype=torch.bool, device=e.dev)
-        # stage games: in their lead-in (nothing recorded), the players alive at which the stage starts (0: none)
         self.lead = torch.zeros(B, dtype=torch.bool, device=e.dev)
         self.stop = torch.zeros(B, dtype=torch.long, device=e.dev)
         self.stage_at: list[dict | None] = [None] * B
-        self.split_at: list[dict | None] = [None] * B  # a ratio scenario's shares per seat and who held which
+        self.split_at: list[dict | None] = [None] * B
 
     def fill(self, slots: list[int]):
         r = self.r
@@ -475,7 +409,6 @@ class Group:
         return {"shares": t.split, "options": t.options, "seats": len(t.agents), "seed": seed}
 
     def split_position(self, ti: int, i: int, seed: int, ahead: int = 512) -> dict:
-        """Game i's ratio scenario (stage.SplitSource), drawn together with the next `ahead` split games queued here."""
         r = self.r
         nxt = [(tj, j) for tj, j in reversed(self.queue[-ahead:]) if self.tables[tj].split]
         seed_of = lambda tj, j: mix_seed(r.seed if self.tables[tj].seed is None else self.tables[tj].seed, j)  # noqa: E731
@@ -483,8 +416,6 @@ class Group:
                             [((id(self), tj, j), self.split_request(tj, seed_of(tj, j))) for tj, j in nxt])
 
     def switch(self):
-        """Stage games whose lead-in is over (`stop` or fewer real players alive): the stage agents take the
-        survivors' seats (stage.stage_seats, as positions.ts) and recording starts."""
         e, r = self.e, self.r
         nalive = e.alive[:, : e.n].long().sum(1)
         ready = (self.occupied & self.lead & ~e.done & (nalive <= self.stop)).nonzero(as_tuple=True)[0].tolist()
@@ -513,9 +444,9 @@ class Group:
             out = game_outcome(e, b)
             res = {"table": t.name, "index": i, "winner": winner, "turns": int(e.turn[b]), "agents": t.agents,
                    "decisions": int(self.decisions[b]), "placement": out["placement"], "kills": out["kills"], "points": out["points"]}
-            if t.stage is not None:  # when the stage began (None: the game ended in its lead-in) and who played it
+            if t.stage is not None:
                 res["stage"] = self.stage_at[b]
-            if t.split:  # a ratio scenario: each seat's share, and the seat of share j
+            if t.split:
                 res["split"] = self.split_at[b]
             self.r.results.append(res)
             if self.rec:
@@ -561,24 +492,21 @@ class Group:
     def run(self, progress: bool = True) -> dict:
         e, dev, B, r = self.e, self.dev, self.B, self.r
         ar = torch.arange(B, device=dev)
-        self.btag = torch.zeros(B, dtype=torch.int8, device=dev)  # this step's branch tag per game (Recorder)
+        self.btag = torch.zeros(B, dtype=torch.int8, device=dev)
         kq = branch_q_width([b.cfg for b in self.branches.values()])
-        self.bq_opts = torch.full((B, kq), -1, dtype=torch.long, device=dev)  # this step's branch options and mean scores
+        self.bq_opts = torch.full((B, kq), -1, dtype=torch.long, device=dev)
         self.bq_means = torch.full((B, kq), float("nan"), dtype=torch.float64, device=dev)
         torch.cuda.reset_peak_memory_stats(dev)
         self.fill(list(range(B)))
         t0, it, total = time.time(), 0, sum(t.games for t in self.tables)
-        first = len(self.r.results)  # this configuration's games, for the turn-limit count in the progress line
+        first = len(self.r.results)
         done_games = 0
-        # teacher seats whose decisions are not recorded play their moves in place, inside one kernel, until a branch or
-        # network seat is to move: same moves and streams as one step at a time, without a round trip per move
         fast = (self.agent_type == TEACHER).clone()
         if self.rec is not None and self.export_idx.numel():
             fast[self.export_idx] = False
         is_teacher = self.agent_type == TEACHER
         while bool(self.occupied.any()):
-            # a lead-in records nothing, so all its teacher seats play in place, up to the stage's players alive
-            tseat = torch.where(self.lead[:, None], is_teacher[self.seat_agent], fast[self.seat_agent])  # [B, seats]
+            tseat = torch.where(self.lead[:, None], is_teacher[self.seat_agent], fast[self.seat_agent])
             e.teacher_run(tseat, self.occupied & ~e.done, self.decisions, stop=self.stop)
             self.switch()
             done = (self.occupied & e.done).nonzero(as_tuple=True)[0]
@@ -592,19 +520,17 @@ class Group:
             ag = self.seat_agent[ar, e.cur]
             typ = self.agent_type[ag]
             tact = e.teacher(active & ((typ == TEACHER) | (typ == BRANCH)))
-            # features only where a network decides or a decision is recorded (not for teacher seats)
             exported = ((ag[:, None] == self.export_idx[None, :]).any(1) & ~self.lead) if self.rec else torch.zeros_like(active)
             terr, glob = self.enc.encode((active & ((typ != TEACHER) | exported)).nonzero(as_tuple=True)[0])
             self.enc.last = (terr, glob)
             act1 = torch.where(active & (typ == TEACHER), tact, -1)
             nlegal = mask.sum(1)
-            # a network seat with one candidate plays it without scoring (net-agent.ts)
             one = active & (typ == NET) & (nlegal == 1)
             act1 = torch.where(one, mask.long().argmax(1), act1)
             for name, rank in self.nets.items():
                 g = (active & (ag == r.agent_ids.index(name)) & (nlegal > 1)).nonzero(as_tuple=True)[0]
                 if g.numel():
-                    act1[g] = first_max(rank(g, mask), self.cpu_order)  # ties: first candidate (fortify_to: territory order)
+                    act1[g] = first_max(rank(g, mask), self.cpu_order)
             act2 = torch.full((B,), -1, dtype=torch.long, device=dev)
             self.btag.zero_()
             self.bq_opts.fill_(-1)
@@ -638,7 +564,6 @@ class Group:
             it += 1
             if progress and it % 100 == 0:
                 limit = sum(1 for r in self.r.results[first:] if r["winner"] is None)
-                # The branch statistics so far (the whole run's), for scripts/dashboard.mjs.
                 st = self.r.stats
                 print(f"    {self.cfg.label()} step {it}: {done_games}/{total} games, {limit} at the turn limit, {time.time() - t0:.0f}s"
                       f" | branch {json.dumps({k: st[k] for k in ('decisions', 'branched', 'simulations', 'simulatedMoves', 'changed', 'gain', 'changedByKind', 'branchedByKind')})}",
@@ -649,8 +574,6 @@ class Group:
 
 
 def option_q(ordered: torch.Tensor, q: tuple[torch.Tensor, torch.Tensor] | None, games: torch.Tensor) -> torch.Tensor:
-    """[n, L] float64: for each candidate ordered[g, j] of `games`, the mean score of the branch option that played it
-    (q = (options [B, K], means [B, K]); NaN where it was not an option or there was no branch decision)."""
     o = ordered[games]
     out = torch.full(o.shape, float("nan"), dtype=torch.float64, device=o.device)
     if q is None:
@@ -662,13 +585,10 @@ def option_q(ordered: torch.Tensor, q: tuple[torch.Tensor, torch.Tensor] | None,
 
 
 def branch_q_width(cfgs) -> int:
-    """Columns of a step's branch options and mean scores (branch_q.npy): the most options any branch seat compares
-    (a Gumbel root's candidates, gumbel_k, can be more than options)."""
     return max([c.gumbel_k if c.root == "gumbel" else c.options for c in cfgs] or [1])
 
 
 def put_branch_q(bq_opts: torch.Tensor, bq_means: torch.Tensor, bg: torch.Tensor, d) -> None:
-    """A branch seat's Decision `d` for main games `bg` into the step's options and mean scores (nan: not branched)."""
     k = d.options.shape[1]
     bq_opts[bg, :k] = torch.where(d.branched[:, None], d.options, -1)
     bq_means[bg, :k] = torch.where(d.branched[:, None], d.means[:, :, 0], float("nan"))

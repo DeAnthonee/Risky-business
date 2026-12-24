@@ -1,4 +1,3 @@
-/* ---------- Game settings groups (home "Create room" panel and the lobby) ---------- */
 .options {
   display: grid;
   gap: 14px;
@@ -24,9 +23,7 @@
   grid-template-columns: 1fr;
 }
 
-/* ---------- Home page layout (palette, type and controls come from theme.css) ---------- */
 .home.p5 {
-  /* .home (shared with the tournament page) caps width; this page sets its own per breakpoint. */
   max-width: none;
   margin: 0;
   position: relative;
@@ -37,7 +34,6 @@
   font-size: 17px;
   background: var(--dots), var(--cream);
 }
-/* The one big gesture: a tangerine slash torn across the top of the page. */
 .home.p5::before {
   content: '';
   position: absolute;
@@ -55,7 +51,6 @@
   margin-right: auto;
 }
 
-/* Header: ransom-note title, tagline, then the actions */
 .home-top {
   display: grid;
   gap: 22px;
@@ -129,7 +124,6 @@
   flex: 1;
   min-width: 0;
 }
-/* Quick play: the queue button, its seats and fog, then the waiting card. */
 .quick-play {
   display: flex;
   flex-wrap: wrap;
@@ -201,7 +195,6 @@
   font-size: 0.9em;
 }
 
-/* Create room: the settings slide open under the button */
 .create-panel {
   display: grid;
   grid-template-rows: 0fr;
@@ -212,7 +205,6 @@
   grid-template-rows: 1fr;
   margin-bottom: 28px;
 }
-/* Closed, nothing of the panel may peek out: hide it once the collapse has finished. */
 .create-panel:not(.open) .create-clip {
   padding: 0;
   visibility: hidden;
@@ -221,7 +213,6 @@
 .create-clip {
   min-height: 0;
   overflow: hidden;
-  /* room for the hard shadow inside the clip */
   padding: 0 8px 8px 0;
 }
 .create-body {
@@ -347,7 +338,6 @@
   padding: 12px 22px;
 }
 
-/* Boards: open games and leaderboard */
 .home-boards {
   display: grid;
   gap: 28px;
@@ -384,7 +374,6 @@
   align-items: center;
   gap: 8px 12px;
 }
-/* Archive season: the password and confirm sit inline with the board's controls. */
 .archive-season-form {
   display: flex;
   flex-wrap: wrap;
@@ -398,7 +387,6 @@
 .archive-season-form input {
   width: 12em;
 }
-/* Pressed: red like a primary button, so it reads on the dark leaderboard and on hover. */
 .p5 button.board-toggle.on:not(:where(.map-wrap *)):not(:disabled) {
   background: var(--red);
   color: #fff;
@@ -555,13 +543,11 @@
   flex: 1;
 }
 
-/* Leaderboard: a black board with the podium cut out in colour */
 .p5 .leaderboard {
   background: var(--ink);
   color: var(--cream);
   padding: 18px 14px 14px;
   box-shadow: 8px 8px 0 var(--red);
-  /* No tilt on the board itself: a 100-row board rotated even 0.6deg drifts off the side of a phone by the bottom. */
 }
 .p5 .leaderboard h2 {
   background: var(--cream);
@@ -581,7 +567,6 @@
 }
 .rank-row {
   display: grid;
-  /* Wide enough for a three-digit rank: boards run past 100 players. */
   grid-template-columns: 3.4em 1fr auto;
   grid-template-areas: 'num name pts' 'num stats stats';
   align-items: center;
@@ -633,7 +618,6 @@
   box-shadow: 4px 4px 0 var(--cream);
 }
 .rank-row.podium > * { transform: skewX(6deg); }
-/* Phones: the podium rows stay square so every row lines up with the screen edge. */
 @media (max-width: 719px) {
   .rank-row.podium,
   .rank-row.podium > * { transform: none; }
@@ -660,7 +644,6 @@
   max-width: 60ch;
 }
 
-/* Match history: a paper ledger of finished games, the winner stamped in sun yellow */
 .p5 .history-board {
   background: var(--paper);
   border: 2px solid var(--ink);
@@ -785,7 +768,6 @@
   color: var(--brown);
 }
 
-/* ---------- Regular screens: actions in a row, boards side by side ---------- */
 @media (min-width: 720px) {
   .home.p5 {
     padding: 36px 28px 48px;
@@ -816,7 +798,6 @@
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     align-items: start;
   }
-  /* The tall map column spans the setting groups; the last row takes its extra height so groups stay packed. */
   .options.with-tiles {
     grid-template-rows: auto auto 1fr;
   }
@@ -829,13 +810,11 @@
     grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
     gap: 36px;
   }
-  /* Open games take the tall left column; the leaderboard and match history stack on the right. */
   .games-board {
     grid-row: span 2;
   }
 }
 
-/* ---------- Wide screens: header and actions side by side, settings in three columns ---------- */
 @media (min-width: 1440px) {
   .home.p5 > * {
     max-width: 1560px;
@@ -864,7 +843,6 @@
   .options.with-tiles .options-group:last-child {
     grid-column: 2 / -1;
   }
-  /* Wide screens: open games, then the leaderboard with the match history right next to it. */
   .home-boards {
     grid-template-columns: minmax(0, 1.9fr) minmax(340px, 1fr) minmax(340px, 1fr);
   }
@@ -889,8 +867,6 @@
   }
 }
 
-/* Tournaments first (owner's request): the Next tournament card, The House and the tournament list, under the
-   masthead and above the games boards. */
 .home-headline {
   display: grid;
   gap: 18px;
@@ -901,14 +877,12 @@
 .home-headline > .tournaments-board {
   margin: 0;
 }
-/* Host a tournament / Find a tournament, first in the block. */
 .tourney-entry {
   display: flex;
   flex-wrap: wrap;
   gap: 12px 16px;
 }
 
-/* A Delove's model after its name on every board ("D13", "D13-S" = with search). */
 .rank-model {
   display: inline-block;
   margin-left: 8px;
@@ -922,7 +896,6 @@
   vertical-align: 0.15em;
   white-space: nowrap;
 }
-/* The tournament board's style picker: Classic groups, 1v1s, Zerg survival. */
 .board-styles {
   display: flex;
   flex-wrap: wrap;

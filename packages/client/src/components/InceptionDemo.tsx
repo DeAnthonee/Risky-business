@@ -1,5 +1,3 @@
-// Dev page for the "Inception" tournament view (/?dev=inception): a planned tournament with mock tables and one live
-// built-in-bot game played in the browser, until the server's tournament feed exists. No server calls.
 import { useEffect, useMemo, useState } from 'react';
 import {
   PLAYER_COLORS,
@@ -32,7 +30,6 @@ function mockTables(nodes: NestNode[], seed: number): Record<number, TableSnapsh
       out[i] = { players, status: 'waiting' };
       return;
     }
-    // A first-round table (or an early second-round one): dealt, some decided.
     const owners: Record<string, number> = {};
     const map = getMap(n.map);
     for (const t of map.territories) owners[t.id] = Math.floor(rand() * n.seats);
@@ -50,7 +47,6 @@ function mockTables(nodes: NestNode[], seed: number): Record<number, TableSnapsh
   return out;
 }
 
-/** A built-in-bot game on one table's board, played in the browser and restarted when it ends. */
 function useLiveTable(node: NestNode | undefined, seed: number): TableSnapshot | undefined {
   const [state, setState] = useState<GameState | null>(null);
   const [battle, setBattle] = useState<TableSnapshot['lastAttack']>(undefined);
@@ -74,7 +70,6 @@ function useLiveTable(node: NestNode | undefined, seed: number): TableSnapshot |
         if (b && b.type === 'battle') setBattle({ from: b.from, to: b.to, at: Date.now() });
       }
       setState(current);
-      // A finished game stays up a few seconds, then a new one starts.
       if (current.phase === 'finished' && restart === undefined) restart = window.setTimeout(() => setGame((g) => g + 1), 4000);
     }, 150);
     return () => {
@@ -104,10 +99,6 @@ function useLiveTable(node: NestNode | undefined, seed: number): TableSnapshot |
   }, [state, battle]);
 }
 
-/**
- * The demo after `rounds` more rounds: every table deeper than the round in play has finished (its leader won), and
- * the round in play is dealt and being played (mock owners). 0 leaves the mock tables as they are.
- */
 function advanceRounds(nodes: NestNode[], base: Record<number, TableSnapshot>, rounds: number, seed: number): Record<number, TableSnapshot> {
   if (rounds <= 0) return base;
   const deepest = Math.max(...nodes.map((n) => n.depth));
@@ -139,20 +130,17 @@ export function InceptionDemo() {
   const params = new URLSearchParams(location.search);
   const players = Math.max(6, Math.min(400, Number(params.get('players')) || 100));
   const seed = Number(params.get('seed')) || 7;
-  // `final=hexworld` (any existing board seating the final) plays the final there instead of on a generated board.
   const finalMap = params.get('final');
   const nodes = useMemo(() => resolveNest(planToNest(planNest(players), { seed, ...(finalMap ? { final: { map: finalMap } } : {}) }).spec), [players, seed, finalMap]);
   const base = useMemo(() => mockTables(nodes, seed), [nodes, seed]);
   const liveIndex = nodes.length - 1;
   const live = useLiveTable(nodes[liveIndex], seed);
-  // "Next round" plays the demo forward a round at a time (the live globe shows the round change).
   const [rounds, setRounds] = useState(0);
   const tables = useMemo(() => {
     const now = live && rounds === 0 ? { ...base, [liveIndex]: live } : base;
     return advanceRounds(nodes, now, rounds, seed);
   }, [base, live, liveIndex, nodes, rounds, seed]);
   const [renderMs, setRenderMs] = useState<number | null>(null);
-  // Ready time: from the start of navigation to the first frame after the boards are drawn.
   useEffect(() => {
     requestAnimationFrame(() => setRenderMs(Math.round(performance.now())));
   }, [nodes]);

@@ -1,4 +1,3 @@
-/* ---------- The host's live entrants list: layout only; the look is the home page's .board/.tickets ---------- */
 .host-entrants {
   margin-top: 16px;
 }
@@ -37,7 +36,6 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* A long agent label must not squeeze the name: the badge shrinks with an ellipsis. */
 .he-list .ticket-stamp {
   flex: 0 1 auto;
   max-width: 45%;
@@ -51,11 +49,9 @@
 .he-list time {
   flex: none;
 }
-/* .tickets is a grid sized to its content: keep the rows within the panel on a phone. */
 .he-list {
   grid-template-columns: minmax(0, 1fr);
 }
-/* The host bar above every view of a registering tournament (Tournament.tsx): one column. */
 .home.p5 .home-actions.tourney-hostbar {
   grid-template-columns: 1fr;
   margin-bottom: 24px;

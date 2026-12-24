@@ -4,13 +4,11 @@ import { territoryName } from './Map';
 
 export const CARD_ICON: Record<Card['kind'], string> = { infantry: '🪖', cavalry: '🐎', artillery: '💣', wild: '🃏' };
 
-/** One card animation, shown in a panel over the bottom of the board. */
 export type CardFx =
   | { id: number; kind: 'draw'; player: string; color: string; card: Card | null }
   | { id: number; kind: 'trade'; player: string; color: string; cards: Card[]; armies: number; bonusTerritory: string | null; auto?: boolean }
   | { id: number; kind: 'taken'; player: string; from: string; color: string; fromColor: string; count: number };
 
-/** How long each animation stays up, in ms (the CSS keyframes are timed to fit). */
 export const CARD_FX_MS: Record<CardFx['kind'], number> = { draw: 1700, trade: 2600, taken: 1900 };
 
 function MiniCard({ card, color, className, style }: { card: Card | null; color: string; className?: string; style?: React.CSSProperties }) {

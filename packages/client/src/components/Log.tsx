@@ -9,7 +9,6 @@ export function describe(e: GameEvent, view: GameView): string | null {
   const name = (id: string | null) => view.players.find((p) => p.id === id)?.name ?? id ?? '?';
   const map = getMap(view.options.map);
   const shortName = (id: string) => territoryName(map, id);
-  // The stall relievers' own events (engine stall.ts), past GameEvent.
   const se = e as AnyGameEvent;
   if (se.type === 'storm') {
     const hit = Object.entries(se.losses);
@@ -87,7 +86,6 @@ function BattleLine({ b, view }: { b: BattleSummary; view: GameView }) {
       {label} <b>{start}</b> → <b>{end}</b> <span className="battle-loss">−{lost}</span>
     </span>
   );
-  // Every roll stays available on hover.
   const rolls = b.battles.map((e) => `[${e.attackerDice.join(' ')}] vs [${e.defenderDice.join(' ')}] → att −${e.attackerLosses}, def −${e.defenderLosses}`).join('\n');
   return (
     <div className={`log-line battle-summary ${b.conquered ? 'conquered' : 'battle'}`} title={rolls}>
@@ -105,7 +103,6 @@ function BattleLine({ b, view }: { b: BattleSummary; view: GameView }) {
 export function Log({ batches, view }: { batches: EventBatch[]; view: GameView }) {
   const ref = useRef<HTMLDivElement>(null);
   const items = logItems(batches, (e) => describe(e, view) !== null);
-  // Scroll on new lines and as a running battle's summary grows.
   const tail = batches.length ? batches[batches.length - 1].id : null;
   useEffect(() => {
     ref.current?.scrollTo({ top: ref.current.scrollHeight });

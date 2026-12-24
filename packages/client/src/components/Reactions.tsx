@@ -3,7 +3,6 @@ import type { BigMoveMessage } from '../api';
 
 const KEY = 'risk.reactions';
 
-/** The "Reactions" toggle: on by default, remembered in this browser. */
 export function useReactionsToggle(): [boolean, () => void] {
   const [on, setOn] = useState(() => {
     try {
@@ -17,7 +16,6 @@ export function useReactionsToggle(): [boolean, () => void] {
       try {
         localStorage.setItem(KEY, v ? 'off' : 'on');
       } catch {
-        /* private mode: just this page */
       }
       return !v;
     });
@@ -31,10 +29,6 @@ const TITLE: Record<BigMoveMessage['kind'], (m: BigMoveMessage, place: string) =
   capital: (m, place) => `${m.attacker.name} takes ${m.victim.name}'s capital, ${place}`,
 };
 
-/**
- * A big move's pop-up on the map (server reactions.ts): what happened, a line from the attacker and the victim's
- * reply. The server only sends it to views that already show the whole board, so it reveals nothing hidden by fog.
- */
 export function ReactionPopup({ reaction, colorOf, placeName }: { reaction: BigMoveMessage; colorOf: (id: string) => string; placeName: (id: string) => string }) {
   return (
     <div className="reaction-popup" role="status" aria-live="polite" key={`${reaction.version}:${reaction.victim.id}`}>

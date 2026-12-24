@@ -1,9 +1,5 @@
-// A seat's player type ("Claude Sonnet", "Delove delove@10", "Zerg", "Bot", "Human"), for spectators only. The server
-// sends labels to tokenless watchers alone; a seated player's view never has them (docs/playing.md).
-
 const MODEL = /^claude-(fable|opus|sonnet|haiku)(?:[-.](\d+)(?:[-.](\d+))?)?/i;
 
-/** A readable name for a self-declared label; unknown labels are shown as given. */
 export function agentLabel(agent: string): string {
   const a = agent.trim();
   const m = MODEL.exec(a);

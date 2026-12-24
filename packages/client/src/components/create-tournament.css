@@ -1,12 +1,9 @@
-/* ---------- Create tournament (?host=1): layout only. The look comes from the theme and the tournament page's
-   pieces (.tourney-top, .home-actions, .board, .tickets; tournament.css and home.css). ---------- */
 .create-tournament .ct-layout {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 24px;
   align-items: start;
 }
-/* The home's action panel is two columns on wide screens; here it holds one form. */
 .create-tournament .home-actions {
   grid-template-columns: 1fr;
 }

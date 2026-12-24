@@ -10,7 +10,6 @@ const KIND: Record<HostEntrantsView['entrants'][number]['kind'], string> = {
   human: 'Human',
 };
 
-/** "just now", "3 min ago", "2 h ago". */
 function ago(at: number, now: number): string {
   const s = Math.max(0, Math.round((now - at) / 1000));
   if (s < 30) return 'just now';
@@ -18,12 +17,6 @@ function ago(at: number, now: number): string {
   return `${Math.round(s / 3600)} h ago`;
 }
 
-/**
- * The host's live view of who joined (GET /api/tournaments/:id/entrants, host token): counter tiles (Zergs, Delove,
- * other agents, humans, open spots) and every entrant, newest first, with a kind badge and when they joined. It
- * refreshes whenever the tournament changes (the /wait long-poll), and stops once registration closes. `hostToken`:
- * this browser's host token; without it (open mode) the server answers anyone.
- */
 export function HostEntrants({
   id,
   hostToken,
@@ -33,7 +26,6 @@ export function HostEntrants({
   id: string;
   hostToken?: string;
   onView?: (v: HostEntrantsView) => void;
-  /** Nested tournaments: a click on a name finds that entrant on the globe. */
   onPick?: (entrantId: string) => void;
 }) {
   const [view, setView] = useState<HostEntrantsView | null>(null);
@@ -52,7 +44,6 @@ export function HostEntrants({
           onView?.(v);
           setErr(null);
           if (v.status !== 'registering') return;
-          // Wait for the next change (a join, a leave, the start), then fetch again.
           if (version === v.version) await new Promise((r) => setTimeout(r, 3000));
           version = v.version;
           await api.waitTournament(id, v.version);

@@ -1,9 +1,5 @@
 import { useState } from 'react';
 
-/**
- * Share a link to this game or tournament. On a touch device with the system share sheet (navigator.share) it opens
- * that; elsewhere it copies the link. The page behind the link carries a preview (title, status, board picture).
- */
 export function ShareButton({ url, title, label = 'Share' }: { url: string; title: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const share = async () => {
@@ -13,7 +9,6 @@ export function ShareButton({ url, title, label = 'Share' }: { url: string; titl
         await navigator.share({ title, url });
         return;
       } catch {
-        /* dismissed or refused: fall back to copying */
       }
     }
     try {
@@ -21,7 +16,6 @@ export function ShareButton({ url, title, label = 'Share' }: { url: string; titl
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      /* no clipboard (an insecure page): nothing to do */
     }
   };
   return (

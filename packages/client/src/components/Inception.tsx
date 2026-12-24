@@ -5,34 +5,21 @@ import { cameraFor, layoutNest, lerpCamera, pathTo } from '../inception';
 import { hasGlobe, loadGlobe, preferFlat, setPreferFlat, webglAvailable, type GlobeData } from '../globeData';
 import { liveDepth } from '../globeLayout';
 
-// The Globe view (three.js, the globe's lazy chunk): the round in play tiled on a sphere, down to a final on a
-// hex-globe board (Hex Earth), which is the whole globe.
 const LiveGlobe = lazy(() => import('./GlobeMap').then((m) => ({ default: m.LiveGlobe })));
 
-/** What the view knows about one table: who holds what, and how it stands. From the tournament feed (later) or a demo. */
 export interface TableSnapshot {
-  /** Owner of each territory as an index into `players` (null: nobody, e.g. a blizzard). Missing: not dealt yet. */
   owners?: Record<string, number | null>;
-  /** Armies on each territory (null: hidden). Missing: not known (the live globe draws the land flat). */
   armies?: Record<string, number | null>;
-  /** The table's latest battle (territory ids) and when it was fought (ms), for the live globe's attack arc. */
   lastAttack?: { from: string; to: string; at: number };
   players: { name: string; color: string; alive: boolean }[];
   status: 'waiting' | 'playing' | 'finished' | 'decided';
-  /** The room to watch, once the table exists. */
   gameId?: string;
-  /** Index into `players` of the winner (finished or decided) or the current leader. */
   leader?: number;
 }
 
 const ZOOM_MS = 600;
-/** Board generation per slice of the main thread, so a big tree never blocks the page in one go. */
 const SLICE_MS = 12;
 
-/**
- * Boards appear as they are generated, outermost first (nodes are breadth-first, so a parent is always ready before its
- * children). Generated boards take a few ms each; 40+ of them at once would freeze the page for a second or two.
- */
 function useReadyBoards(nodes: NestNode[]): number {
   const [ready, setReady] = useState(() => (nodes.length ? (getMap(nodes[0].map), 1) : 0));
   useEffect(() => {
@@ -51,11 +38,6 @@ function useReadyBoards(nodes: NestNode[]): number {
   return ready;
 }
 
-/**
- * The "Inception" view of a nested tournament: the outermost board, with each table's board drawn inside its portal
- * territory, and so on down. Click a portal to zoom into it, Esc or the breadcrumb to zoom out. At a table, "Watch
- * table" opens its game as a spectator. It never moves the viewer by itself (README hard rule 10).
- */
 export function Inception({
   nodes,
   tables,
@@ -67,14 +49,8 @@ export function Inception({
   nodes: NestNode[];
   tables: Record<number, TableSnapshot>;
   onWatch?: (gameId: string) => void;
-  /** Opt-in "Follow the action": the table to show and why. The view zooms there by itself only while this is set. */
   follow?: { node: number; caption: string } | null;
-  /** The viewer zoomed by hand (click, Esc, breadcrumb): the page turns following off. */
   onManualZoom?: () => void;
-  /**
-   * The viewer clicked an entrant's name: show the globe, focus that table and light up the entrant's territories
-   * for a moment (`seq` changes on every click).
-   */
   request?: { node: number; name: string; seq: number } | null;
 }) {
   const ready = useReadyBoards(nodes);
@@ -99,7 +75,6 @@ export function Inception({
       const to = cameraFor(places[index]);
       if (anim.current !== null) cancelAnimationFrame(anim.current);
       anim.current = null;
-      // A hidden page gets no animation frames: go straight there.
       if (document.hidden) return setCamera(to);
       const start = performance.now();
       const step = (now: number) => {
@@ -112,7 +87,6 @@ export function Inception({
     [places],
   );
   useEffect(() => () => void (anim.current !== null && cancelAnimationFrame(anim.current)), []);
-  // Following: go to the followed table once its board is drawn.
   const followNode = follow?.node;
   useEffect(() => {
     if (followNode !== undefined && followNode < places.length && followNode !== focus) zoomTo(followNode);
@@ -133,16 +107,12 @@ export function Inception({
     return () => window.removeEventListener('keydown', onKey);
   }, [focus, nodes, zoomTo, onManualZoom]);
 
-  // Draw boards down to two levels below the focused one; deeper ones are too small to see.
   const depthLimit = nodes[focus].depth + 2;
   const trail = pathTo(nodes, focus);
   const label = (i: number) => (nodes[i].parent === null ? 'Final' : (maps[nodes[i].parent!]?.territoryById[nodes[i].portal!]?.name ?? nodes[i].portal!));
   const table = tables[focus];
   const strokeW = camera[2] / 900;
 
-  // The Globe view (Flat / Globe to switch, remembered like the game view's choice; flat without WebGL). It shows the
-  // round in play: every live table's board as a patch of the sphere in its holders' colours, click one to focus it.
-  // When the round in play is a final on a hex-globe board (Hex Earth), that globe instead, its portals in gold.
   const webgl = webglAvailable();
   const [flat, setFlat] = useState(preferFlat);
   const chooseFlat = (toFlat: boolean) => {
@@ -159,7 +129,6 @@ export function Inception({
     loadGlobe(rootMap)
       .then((g) => current && setGlobe(g))
       .catch(() => {
-        // The globe chunk failed to load: keep the flat view.
       });
     return () => {
       current = false;
@@ -170,14 +139,13 @@ export function Inception({
   useEffect(() => {
     if (!request) return;
     onManualZoom?.();
-    if (webgl) setFlat(false); // this view only: the remembered choice stays as it was
+    if (webgl) setFlat(false);
     zoomTo(request.node);
     const seat = tables[request.node]?.players.findIndex((p) => p.name === request.name) ?? -1;
     if (seat < 0) return;
     setGlow({ node: request.node, seat });
     const timer = window.setTimeout(() => setGlow(null), 3000);
     return () => window.clearTimeout(timer);
-    // A new click (seq) acts once; later table updates do not re-run it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestSeq]);
   const colourIn = useCallback(
@@ -185,14 +153,11 @@ export function Inception({
       const board = getMap(nodes[node].map);
       const snap = tables[node];
       const owner = snap?.owners?.[t];
-      // The entrant just picked by name: their territories glow for a moment.
       if (glow && glow.node === node && owner !== undefined && owner !== null && owner === glow.seat) {
         const c = snap!.players[owner]?.color ?? '#999';
         return mixWhite(c, 0.5);
       }
       if (owner === undefined) {
-        // Not dealt yet: a portal shows the colour of the winner (or leader) of the table inside it, so a round's
-        // winners are seen arriving at their starting territories on the next boards.
         const inside = children[node].find((c) => nodes[c].portal === t);
         const below = inside !== undefined ? tables[inside] : undefined;
         if (below?.leader !== undefined && (below.status === 'finished' || below.status === 'decided')) return below.players[below.leader]?.color ?? '#999';
@@ -202,7 +167,6 @@ export function Inception({
     },
     [nodes, tables, children, glow],
   );
-  // A Hex Earth final waits for its globe file; every board must be generated before the round is drawn.
   const mode = !webgl || flat || ready < nodes.length || (finalOnGlobe && globe?.id !== rootMap) ? 'flat' : 'live';
 
   return (
@@ -294,7 +258,6 @@ function statusText(t: TableSnapshot): string {
   return t.status;
 }
 
-/** One board: territories in their holder's colour (or their region's before the deal), portals outlined. */
 const Board = memo(function Board({ map, table, portals }: { map: MapDef; table?: TableSnapshot; portals: string[] }) {
   const portalSet = new Set(portals);
   return (
@@ -309,7 +272,6 @@ const Board = memo(function Board({ map, table, portals }: { map: MapDef; table?
   );
 });
 
-/** A colour mixed `k` of the way to white (#rrggbb in, #rrggbb out). */
 function mixWhite(hex: string, k: number): string {
   const n = parseInt(hex.slice(1, 7), 16);
   if (Number.isNaN(n)) return hex;

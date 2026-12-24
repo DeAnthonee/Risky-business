@@ -1,12 +1,3 @@
-/**
- * The 3D globe view of a hex-globe board (Hex Earth): the sphere's hexes drawn with three.js, land raised by army
- * count in its owner's colour, army badges as HTML laid over the canvas, sea links as arcs. Drag to spin, wheel or
- * pinch to zoom, click a hex or a badge like a territory on the flat map. The camera follows the action (it turns to
- * each attack, move and capture) unless the viewer grabbed the globe in the last few seconds or switched Follow
- * off; with reduced motion it jumps instead of turning and never spins by itself.
- *
- * Lazy-loaded by Map.tsx (three.js is its own chunk), with the same props as the flat map.
- */
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -15,14 +6,13 @@ import type { GlobeData } from '../globeData';
 import { frameAt, landBox, livePatches, onPatch, pathRings, type Patch, type Vec3 } from '../globeLayout';
 import { continentColor, POUR_MS, type Highlight, type MapProps } from './Map';
 
-const LAND = 1.012; // top of a territory with no armies (sea level is 1)
+const LAND = 1.012;
 const ICE = 1.006;
-const FOLLOW_PAUSE_MS = 10_000; // after the viewer grabs the globe, it stops following for this long
-const IDLE_SPIN_MS = 12_000; // with nothing happening for this long, the globe spins slowly
+const FOLLOW_PAUSE_MS = 10_000;
+const IDLE_SPIN_MS = 12_000;
 const TURN_MS = 700;
 const MOVE_MS = 700;
 
-/** Height of a territory's hexes: grows with the log of its armies, so a big stack is a clear plateau. */
 const heightFor = (armies: number) => LAND + 0.009 * Math.min(Math.log2(1 + armies), 7);
 
 function lonLatToVec(lon: number, lat: number, r = 1): THREE.Vector3 {
@@ -31,7 +21,6 @@ function lonLatToVec(lon: number, lat: number, r = 1): THREE.Vector3 {
   return new THREE.Vector3(r * Math.cos(b) * Math.cos(a), r * Math.sin(b), -r * Math.cos(b) * Math.sin(a));
 }
 
-/** Points along a raised great-circle arc from a to b (unit vectors), higher for longer arcs. */
 function arcPoints(a: THREE.Vector3, b: THREE.Vector3, base: number, steps = 48): THREE.Vector3[] {
   const lift = 0.02 + a.angleTo(b) * 0.12;
   const out: THREE.Vector3[] = [];
@@ -46,16 +35,12 @@ function arcPoints(a: THREE.Vector3, b: THREE.Vector3, base: number, steps = 48)
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** Static geometry derived once from the globe file. */
 interface Shape {
   corners: THREE.Vector3[];
   centres: THREE.Vector3[];
-  /** Land cells by territory index. */
   cellsOf: number[][];
   landCells: number[];
-  /** Cell edges between two different owners (territory index, -1 sea, -2 ice): [cornerA, cornerB, cellA, cellB]. */
   borders: [number, number, number, number][];
-  /** Badge cell centre (unit vector) per territory id. */
   badgeDir: Map<string, THREE.Vector3>;
 }
 
@@ -106,7 +91,6 @@ export default function GlobeMap(props: Props) {
   const [follow, setFollow] = useState(true);
   const [loadError, setLoadError] = useState(false);
 
-  // Everything the render loop reads, refreshed on every React render (the loop itself lives in one effect).
   const live = useRef({ props, hovered, follow, map });
   live.current = { props, hovered, follow, map };
 
@@ -114,7 +98,6 @@ export default function GlobeMap(props: Props) {
   const isFrozen = (id: string) => !!view.blizzards?.includes(id);
   const colorOf = (pid: string | null | undefined) => view.players.find((p) => p.id === pid)?.color ?? null;
 
-  // Hovering a territory shows what it can attack, as on the flat map.
   const effectiveHighlights = useMemo(() => {
     if (!hovered || dimOthers || bonusView || isFrozen(hovered) || isHidden(hovered)) return highlights;
     const owner = view.territories[hovered]?.owner;
@@ -130,7 +113,6 @@ export default function GlobeMap(props: Props) {
   const hlRef = useRef(effectiveHighlights);
   hlRef.current = effectiveHighlights;
 
-  // The scene: built once per globe, torn down on unmount.
   const scene = useRef<{
     focus: (dirs: THREE.Vector3[]) => void;
     reset: () => void;
@@ -159,7 +141,7 @@ export default function GlobeMap(props: Props) {
     scn.add(sun);
     scn.add(camera);
     sun.position.set(2, 3, 4);
-    camera.add(sun); // light comes from over the viewer's shoulder, wherever the globe is turned
+    camera.add(sun);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -168,11 +150,9 @@ export default function GlobeMap(props: Props) {
     controls.maxDistance = 4.6;
     controls.autoRotateSpeed = 0.35;
 
-    // Ocean floor, sea and ice cells (static).
     const disposables: { dispose: () => void }[] = [];
     const keep = <T extends { dispose: () => void }>(x: T) => (disposables.push(x), x);
     scn.add(new THREE.Mesh(keep(new THREE.SphereGeometry(0.997, 64, 48)), keep(new THREE.MeshStandardMaterial({ color: 0x0b1d33, roughness: 1 }))));
-    // Closing ice (engine ice.ts): each sea cell's vertex range and colour, so the frozen rings can be recoloured.
     const seaCells: { cell: number; start: number; count: number; base: THREE.Color }[] = [];
     let seaColors: THREE.BufferAttribute | null = null;
     {
@@ -198,7 +178,6 @@ export default function GlobeMap(props: Props) {
       seaColors = g.getAttribute('color') as THREE.BufferAttribute;
       scn.add(new THREE.Mesh(g, keep(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.6, metalness: 0.05 }))));
     }
-    // The sea under the ice turns to ice; the next ring to freeze gets a pale warning tint. Redone when the level moves.
     let iceShown = -1;
     const showIce = () => {
       const v = live.current.props.view as { ice?: { level: number }; options: { iceRingsPerStep?: number } };
@@ -215,12 +194,10 @@ export default function GlobeMap(props: Props) {
       }
       seaColors.needsUpdate = true;
     };
-    // A thin atmosphere rim.
     scn.add(new THREE.Mesh(keep(new THREE.SphereGeometry(1.07, 48, 32)), keep(new THREE.MeshBasicMaterial({ color: 0x5c8fd6, transparent: true, opacity: 0.07, side: THREE.BackSide }))));
 
-    // Land: one mesh rebuilt when owners, armies or highlights change (a few thousand triangles).
     const landCells = shape.landCells;
-    const tris = landCells.reduce((s, i) => s + globe.cells[i].v.length * 3, 0); // top fan + two wall triangles per edge
+    const tris = landCells.reduce((s, i) => s + globe.cells[i].v.length * 3, 0);
     const landPos = new Float32Array(tris * 9);
     const landCol = new Float32Array(tris * 9);
     const triCell = new Int32Array(tris);
@@ -230,18 +207,15 @@ export default function GlobeMap(props: Props) {
     const landMesh = new THREE.Mesh(landGeo, keep(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.75, side: THREE.DoubleSide })));
     scn.add(landMesh);
 
-    // Borders: territory edges thin and faint, region edges and coasts dark.
     const borderGeo = keep(new THREE.BufferGeometry());
     const regionGeo = keep(new THREE.BufferGeometry());
     scn.add(new THREE.LineSegments(borderGeo, keep(new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 }))));
     scn.add(new THREE.LineSegments(regionGeo, keep(new THREE.LineBasicMaterial({ color: 0x050a12, transparent: true, opacity: 0.95 }))));
-    // Mega Earth's micro zone and section edges, bonuses view only (light, so they read against the dark region edges).
     const zoneGeo = keep(new THREE.BufferGeometry());
     const zoneLines = new THREE.LineSegments(zoneGeo, keep(new THREE.LineBasicMaterial({ color: 0xf4f7fb, transparent: true, opacity: 0.85 })));
     zoneLines.visible = false;
     scn.add(zoneLines);
 
-    // Sea links (static dashed arcs) and the attack arrow (rebuilt when it changes).
     const linkGroup = new THREE.Group();
     scn.add(linkGroup);
     const linkMat = keep(new THREE.LineDashedMaterial({ color: 0xfff0b0, dashSize: 0.018, gapSize: 0.012, transparent: true, opacity: 0.75 }));
@@ -280,7 +254,6 @@ export default function GlobeMap(props: Props) {
       arrowGroup.add(cone);
     };
 
-    // Per-territory heights ease towards their targets (snap with reduced motion).
     const heightNow = new Map<string, number>();
     const flashStart = new Map<string, number>();
     const sweepStart = new Map<number, number>();
@@ -289,7 +262,6 @@ export default function GlobeMap(props: Props) {
     const white = new THREE.Color('#ffffff');
     const black = new THREE.Color('#000000');
 
-    /** The colour a territory shows now (owner, region, fog, blizzard, highlight, flash, capture pour). */
     const colourFor = (id: string, now: number): THREE.Color => {
       const { props: p, map: m } = live.current;
       const v = p.view;
@@ -300,7 +272,6 @@ export default function GlobeMap(props: Props) {
       const region = m.territoryById[id]?.continent ?? '';
       const owner = v.players.find((pl) => pl.id === ts?.owner)?.color;
       const c = new THREE.Color(p.bonusView ? continentColor(m, region) : fog ? '#2a3140' : (owner ?? continentColor(m, region)));
-      // A capture pours the new owner's colour over the old one.
       const sw = p.sweeps.find((s) => s.territory === id);
       if (sw && !fog) {
         const t0 = sweepStart.get(sw.id) ?? now;
@@ -323,7 +294,6 @@ export default function GlobeMap(props: Props) {
       return heightFor((p.view.territories[id]?.armies ?? 0) + (p.pendingPlacements[id] ?? 0));
     };
 
-    /** Rebuilds land positions and colours; returns whether anything is still easing. */
     const paintLand = (now: number, step: number): boolean => {
       let easing = false;
       const tIndex = globe.territories;
@@ -369,7 +339,6 @@ export default function GlobeMap(props: Props) {
       landGeo.attributes.color.needsUpdate = true;
       landGeo.computeBoundingSphere();
 
-      // Borders sit on the higher of the two cells.
       const thin: number[] = [];
       const bold: number[] = [];
       const zoneEdges: number[] = [];
@@ -391,9 +360,7 @@ export default function GlobeMap(props: Props) {
       return easing;
     };
 
-    // ---- camera ----
     const home = (() => {
-      // Start facing the current player's land (or the Atlantic side).
       const v = live.current.props.view;
       const mine = globe.territories.filter((id) => v.territories[id]?.owner && v.territories[id]?.owner === v.currentPlayer);
       const dirs = mine.map((id) => shape.badgeDir.get(id)?.clone()).filter(Boolean) as THREE.Vector3[];
@@ -413,7 +380,7 @@ export default function GlobeMap(props: Props) {
       const to = dirs.reduce((s, x) => s.add(x), new THREE.Vector3()).normalize();
       const dist = camera.position.length();
       const from = camera.position.clone().normalize();
-      if (from.angleTo(to) < 0.12) return; // already in view
+      if (from.angleTo(to) < 0.12) return;
       if (reducedMotion()) {
         camera.position.copy(to).multiplyScalar(dist);
         controls.update();
@@ -426,7 +393,6 @@ export default function GlobeMap(props: Props) {
       turn = null;
     });
 
-    // ---- picking: click a hex (not after a drag), hover for names and attack targets ----
     const ray = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
     const pick = (e: PointerEvent): string | null => {
@@ -457,13 +423,11 @@ export default function GlobeMap(props: Props) {
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerleave', onLeave);
 
-    // ---- size ----
     const resize = () => {
       const w = wrap.clientWidth || 1;
       const h = wrap.clientHeight || 1;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      // Fit the globe in the shorter side.
       camera.fov = w >= h ? 35 : Math.min(70, 2 * Math.atan(Math.tan((35 * Math.PI) / 360) / camera.aspect) * (180 / Math.PI));
       camera.updateProjectionMatrix();
     };
@@ -471,7 +435,6 @@ export default function GlobeMap(props: Props) {
     ro.observe(wrap);
     resize();
 
-    // ---- the loop ----
     let dirty = true;
     let easing = false;
     let raf = 0;
@@ -487,7 +450,6 @@ export default function GlobeMap(props: Props) {
       zoneLines.visible = !!p.bonusView;
       const reduce = reducedMotion();
 
-      // Animations started since the last frame.
       for (const [id, at] of Object.entries(p.flashes)) if (Date.now() - at < 1200 && !flashStart.has(id)) flashStart.set(id, now - (Date.now() - at));
       for (const sw of p.sweeps) if (!sweepStart.has(sw.id)) sweepStart.set(sw.id, now);
       for (const mv of p.moves) if (!moveStart.has(mv.id)) moveStart.set(mv.id, now);
@@ -500,10 +462,8 @@ export default function GlobeMap(props: Props) {
         camera.position.copy(dir).multiplyScalar(turn.dist);
         if (k >= 1) turn = null;
       }
-      // The idle spin is for watching: never while the viewer has something to click (a player's own move).
       const choosing = Object.keys(p.highlights).length > 0 || p.dimOthers;
       controls.autoRotate = !reduce && !choosing && live.current.follow && !turn && now - lastEvent > IDLE_SPIN_MS && now - lastGrab > IDLE_SPIN_MS;
-      // Drag slower when zoomed in, so a flick does not throw the board around.
       controls.rotateSpeed = 0.35 + 0.25 * (camera.position.length() - controls.minDistance);
       controls.update();
 
@@ -522,10 +482,7 @@ export default function GlobeMap(props: Props) {
       showIce();
       renderer.render(scn, camera);
 
-      // HTML overlays: badges, region labels, floats and move tokens follow their cells; hidden on the far side.
       const rect = el.getBoundingClientRect();
-      // Smaller badges on small boards (phones), so they do not cover the hexes.
-      // A huge board (Mega Earth's one-hexagon territories) has hexes three quarters of Hex Earth's: badges at 60%.
       const fit = Math.max(0.7, Math.min(1, Math.min(rect.width, rect.height) / 620)) * (live.current.map.territoryIds.length > 300 ? 0.6 : 1);
       camDir.copy(camera.position).normalize();
       const place = (node: HTMLElement | undefined, dir: THREE.Vector3, r: number) => {
@@ -601,16 +558,13 @@ export default function GlobeMap(props: Props) {
       el.remove();
       scene.current = null;
     };
-    // The scene is built once per globe; everything that changes is read through `live` and `hlRef`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [globe, shape]);
 
-  // Repaint the land whenever the board or the highlights change.
   useEffect(() => {
     scene.current?.dirty();
   }, [view, effectiveHighlights, pendingPlacements, hidden, bonusView, dimOthers, flashes, sweeps]);
 
-  // Follow the action: turn to each new attack, capture and troop move.
   const lastFocus = useRef('');
   useEffect(() => {
     const ids = attackArrow ? [attackArrow.from, attackArrow.to] : sweeps.length ? [sweeps[sweeps.length - 1].from, sweeps[sweeps.length - 1].territory] : moves.length ? [moves[moves.length - 1].from, moves[moves.length - 1].to] : [];
@@ -716,13 +670,6 @@ export default function GlobeMap(props: Props) {
   );
 }
 
-/**
- * The live globe of a nested tournament: the boards of the round in play tile the sphere (globeLayout.ts), each drawn
- * as a patch in its holders' colours and repainted as the tournament feed changes. Click a patch to focus its table
- * (the side panel offers Watch table); the camera turns to the focused table. Spins slowly until grabbed, never with
- * reduced motion. When a round ends, each table's patch shrinks into its portal (the winner's starting territory) on
- * the next round's board while those boards fade in; with reduced motion the new round simply replaces the old.
- */
 export function LiveGlobe({
   nodes,
   depth,
@@ -737,21 +684,15 @@ export function LiveGlobe({
   globe,
 }: {
   nodes: readonly NestNode[];
-  /** The depth of the round in play: its boards are drawn. */
   depth: number;
   mapOf: (id: string) => MapDef;
-  /** Colour of a territory of a node's board. */
   fill: (node: number, territory: string) => string;
-  /** Armies on a territory (null: not known); the land rises with them. */
   armiesOf: (node: number, territory: string) => number | null;
-  /** A table's latest battle: drawn as a red arc over its patch for a few seconds. */
   attackOf: (node: number) => { from: string; to: string; at: number } | null;
   focus: number;
   labelOf: (node: number) => string;
   onPick: (node: number) => void;
-  /** Changes whenever the colours may have changed (the feed): the patches are repainted. */
   version: unknown;
-  /** The final's board as a globe, when the round in play is a final on a hex-globe board (Hex Earth). */
   globe?: GlobeData | null;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -762,7 +703,6 @@ export function LiveGlobe({
   const api = useRef<{ repaint: () => void; focusOn: (i: number) => void; show: () => void } | null>(null);
   const [hover, setHover] = useState<number | null>(null);
 
-  // The scene, camera and loop: built once; the round's boards come and go as layers (`show`).
   useEffect(() => {
     const wrap = wrapRef.current;
     if (!wrap) return;
@@ -812,7 +752,6 @@ export function LiveGlobe({
       if (at >= 0 && layer) focusGeo.setAttribute('position', new THREE.Float32BufferAttribute(layer.frames.slice(at * FRAME_FLOATS, (at + 1) * FRAME_FLOATS), 3));
       dirty = true;
     };
-    // Attack arcs: one per table whose latest battle is younger than ARC_MS, fading out.
     const arcs = new THREE.Group();
     scn.add(arcs);
     const drawArcs = () => {
@@ -837,7 +776,6 @@ export function LiveGlobe({
           const lift = LIFT + 0.018 + Math.sin(Math.PI * t) * 0.012;
           pts.push(new THREE.Vector3(...onPatch(p, A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t, lift)));
         }
-        // A tube, so the arc reads at any zoom (a line is one pixel wide).
         const width = Math.min(0.004, Math.max(0.0015, p.k * 4));
         const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, width, 6), new THREE.MeshBasicMaterial({ color: 0xff4d4d, transparent: true }));
         tube.userData.at = b.at;
@@ -853,8 +791,6 @@ export function LiveGlobe({
       dirty = true;
     };
 
-    // A new set of boards: the old round shrinks into its portals on the new boards (a round advanced), or is
-    // simply replaced (first draw, a jump, reduced motion).
     const show = () => {
       const { patches: laid, nodes: tree, mapOf: boardOf, depth: level, globe: final } = live.current;
       const old = layer;
@@ -882,14 +818,12 @@ export function LiveGlobe({
           scn.remove(old.group);
           old.dispose();
         }
-        // A new round: turn to the focused table if it plays in it, or to the only board left (the final).
         const target = next.has(live.current.focus) ? live.current.focus : next.size === 1 ? [...next.keys()][0] : null;
         if (target !== null) focusOn(target);
       }
       showFocus();
     };
 
-    // Turn to a table: the camera eases over the globe (jumps with reduced motion).
     let turn: { from: THREE.Vector3; to: THREE.Vector3; dist: number; t0: number } | null = null;
     const focusOn = (i: number) => {
       showFocus();
@@ -968,7 +902,6 @@ export function LiveGlobe({
         if (k >= 1) turn = null;
       }
       if (leaving) {
-        // The old boards shrink into their portals and fade at the end; the new boards fade in over the second half.
         const k = Math.min(1, (now - leaving.t0) / SHRINK_MS);
         const e = 1 - (1 - k) ** 3;
         const { from, to } = leaving;
@@ -993,10 +926,9 @@ export function LiveGlobe({
         dirty = true;
       }
       const moved = controls.update();
-      if (!dirty && !moved && !turn && !controls.autoRotate) return; // nothing changed: skip the frame
+      if (!dirty && !moved && !turn && !controls.autoRotate) return;
       dirty = false;
       renderer.render(scn, camera);
-      // Table names over their patches, hidden on the far side (and while a round changes).
       const rect = el.getBoundingClientRect();
       camDir.copy(camera.position).normalize();
       for (const [i, node] of labelRefs.current) {
@@ -1063,27 +995,20 @@ export function LiveGlobe({
 }
 
 const SHRINK_MS = 1100;
-/** How long a table's latest battle shows as an arc on the live globe. */
 const ARC_MS = 4000;
-/** Lift of a territory on a live patch with `armies` on it (the land rises with the log of its armies). */
 const patchLift = (armies: number | null) => (armies === null ? LIFT : LIFT + 0.003 * Math.min(Math.log2(1 + armies), 7));
 const LIFT = 1.004;
 const FRAME_SEGMENTS = 64;
 const FRAME_FLOATS = FRAME_SEGMENTS * 6;
 
-/** One round's boards on the globe: the patches, their borders and frames, movable (`place`) and fadeable. */
 interface Layer {
   group: THREE.Group;
   mesh: THREE.Mesh;
-  /** Node of each triangle (picking). */
   triNode: number[];
-  /** Nodes in drawing order, and their patches as laid out. */
   order: number[];
   patches: Map<number, Patch>;
-  /** The circle around each patch, FRAME_FLOATS numbers per node in `order`. */
   frames: number[];
   paint(fill: (node: number, territory: string) => string): void;
-  /** Raise each territory with its armies (and lay the layer out again). */
   setHeights(armies: (node: number, territory: string) => number | null): void;
   place(patchOf: (node: number) => Patch): void;
   setOpacity(o: number): void;
@@ -1091,19 +1016,16 @@ interface Layer {
 }
 
 function buildLayer(patches: Map<number, Patch>, nodes: readonly NestNode[], mapOf: (id: string) => MapDef): Layer {
-  // Every vertex keeps its board point (u, v) and node, so the layer can be laid out again on other patches.
   const uv: number[] = [];
   const vNode: number[] = [];
-  /** 1 for a vertex on top of the land (it rises with the armies), 0 for the foot of a side wall. */
   const vTop: number[] = [];
-  /** 1 for a side-wall vertex (painted darker). */
   const vWall: number[] = [];
   const triNode: number[] = [];
   const ranges: { node: number; territory: string; from: number; to: number; bFrom: number; bTo: number }[] = [];
   const buv: number[] = [];
   const bNode: number[] = [];
   const frames: number[] = [];
-  const MAX_ARC = 0.05; // split triangles longer than this (radians) so big boards follow the curve
+  const MAX_ARC = 0.05;
   for (const [i, p] of patches) {
     const map = mapOf(nodes[i].map);
     for (const t of map.territories) {
@@ -1123,7 +1045,6 @@ function buildLayer(patches: Map<number, Patch>, nodes: readonly NestNode[], map
             emit(ab, bc, ca, level + 1);
             return;
           }
-          // Board v grows downwards, so flip the winding to face outwards.
           for (const q of [a, c, b]) uv.push(q.x, q.y), vNode.push(i), vTop.push(1), vWall.push(0);
           triNode.push(i);
         };
@@ -1133,7 +1054,6 @@ function buildLayer(patches: Map<number, Patch>, nodes: readonly NestNode[], map
           const [u1, v1] = ring[(k + 1) % ring.length];
           buv.push(u0, v0, u1, v1);
           bNode.push(i, i);
-          // A side wall under this edge, from the land's foot up to its top (seen once the territory rises).
           for (const [u, v, top] of [[u0, v0, 1], [u1, v1, 1], [u0, v0, 0], [u1, v1, 1], [u1, v1, 0], [u0, v0, 0]] as const)
             uv.push(u, v), vNode.push(i), vTop.push(top), vWall.push(1);
           triNode.push(i, i);
@@ -1141,7 +1061,6 @@ function buildLayer(patches: Map<number, Patch>, nodes: readonly NestNode[], map
       }
       ranges.push({ node: i, territory: t.id, from, to: uv.length / 2, bFrom, bTo: buv.length / 2 });
     }
-    // A thin circle around each table's patch.
     const [x0, y0, x1, y1] = landBox(map);
     const a = p.k * (Math.hypot(x1 - x0, y1 - y0) / 2) * 1.02;
     for (let s = 0; s < FRAME_SEGMENTS; s++) {
@@ -1172,9 +1091,7 @@ function buildLayer(patches: Map<number, Patch>, nodes: readonly NestNode[], map
   const frameLines = new THREE.LineSegments(frameGeo, frameMat);
   group.add(frameLines);
 
-  // Each vertex's distance from the centre: the land's lift, raised with the territory's armies.
   const vLift = new Float32Array(vNode.length).fill(LIFT);
-  // Wall feet sit just under the land so a flat territory shows no wall.
   for (let v = 0; v < vNode.length; v++) if (!vTop[v]) vLift[v] = LIFT - 0.0005;
   const bLift = new Float32Array(bNode.length).fill(LIFT);
   let current: (node: number) => Patch = (node) => patches.get(node)!;
@@ -1187,7 +1104,6 @@ function buildLayer(patches: Map<number, Patch>, nodes: readonly NestNode[], map
     geo.computeVertexNormals();
     geo.computeBoundingSphere();
     borderGeo.computeBoundingSphere();
-    // Frames belong to the laid-out patches; while the boards move (a round change) they are hidden.
     frameLines.visible = patchOf === laidOut;
   };
   const laidOut = (node: number) => patches.get(node)!;
@@ -1233,10 +1149,6 @@ function buildLayer(patches: Map<number, Patch>, nodes: readonly NestNode[], map
   };
 }
 
-/**
- * Where a finished table's board ends up: centred on its portal (its winner's starting territory) on the parent's
- * patch, shrunk to that territory's size.
- */
 function shrinkTarget(nodes: readonly NestNode[], mapOf: (id: string) => MapDef, node: number, parent: Patch, from: Patch): Patch {
   const n = nodes[node];
   const parentMap = mapOf(nodes[n.parent!].map);
@@ -1249,7 +1161,6 @@ function shrinkTarget(nodes: readonly NestNode[], mapOf: (id: string) => MapDef,
   return { ...from, centre, ...frameAt(centre), k };
 }
 
-/** A patch part way from `a` to `b` (centres along the great circle, scale in between). */
 function lerpPatch(a: Patch, b: Patch, t: number): Patch {
   const centre = [0, 1, 2].map((x) => a.centre[x] + (b.centre[x] - a.centre[x]) * t) as Vec3;
   const l = Math.hypot(...centre) || 1;
@@ -1257,17 +1168,10 @@ function lerpPatch(a: Patch, b: Patch, t: number): Patch {
   return { ...a, centre: c, ...frameAt(c), k: a.k * (b.k / a.k) ** t };
 }
 
-/**
- * The round in play when it is a final on a hex-globe board (Hex Earth): the whole globe is that board, its hexes in
- * the final table's colours (portals show the arriving winners before the deal), raised with their armies. It is a
- * layer like a round of patches, so the previous round shrinks into it. Its one "patch" is the final itself, centred
- * between its portals (for the camera and the label).
- */
 function buildGlobeLayer(globe: GlobeData, nodes: readonly NestNode[]): Layer {
   const shape = buildShape(globe);
   const root = nodes.findIndex((n) => n.parent === null);
   const portals = nodes[root]?.portals ?? [];
-  // A portal hex picks the board inside it (zoom into the flat sub-board); any other hex picks the final.
   const insideOf = new Map(portals.map((t) => [t, nodes.findIndex((n) => n.parent === root && n.portal === t)]));
   const between = new THREE.Vector3();
   for (const t of portals) {
@@ -1356,7 +1260,6 @@ function buildGlobeLayer(globe: GlobeData, nodes: readonly NestNode[]): Layer {
       build();
     },
     place() {
-      // The globe never moves.
     },
     setOpacity(o) {
       mat.opacity = o;
@@ -1369,7 +1272,6 @@ function buildGlobeLayer(globe: GlobeData, nodes: readonly NestNode[]): Layer {
   };
 }
 
-/** Where a board ends up when the final is a hex-globe board: on its portal's hexes, shrunk to that territory's size. */
 function shrinkToGlobe(globe: GlobeData, nodes: readonly NestNode[], mapOf: (id: string) => MapDef, node: number, from: Patch): Patch {
   const shape = globeShapes.get(globe) ?? globeShapes.set(globe, buildShape(globe)).get(globe)!;
   const dir = shape.badgeDir.get(nodes[node].portal ?? '');
@@ -1377,7 +1279,6 @@ function shrinkToGlobe(globe: GlobeData, nodes: readonly NestNode[], mapOf: (id:
   const centre = dir.toArray() as Vec3;
   const t = globe.territories.indexOf(nodes[node].portal!);
   const cells = globe.cells.filter((c) => c.t === t).length || 1;
-  // A hex is about 0.1 rad across at frequency 12: a territory of n hexes is about 0.05 * sqrt(n) rad in radius.
   const radius = (0.6 / globe.frequency) * Math.sqrt(cells);
   const [x0, y0, x1, y1] = landBox(mapOf(nodes[node].map));
   return { ...from, centre, ...frameAt(centre), k: radius / (Math.hypot(x1 - x0, y1 - y0) / 2) };

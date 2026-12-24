@@ -2,7 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { getMap, type GameView, type MapDef } from '@risk/engine';
 import { hasGlobe, loadGlobe, preferFlat, setPreferFlat, webglAvailable, type GlobeData } from '../globeData';
 
-// The 3D globe for hex-globe boards: three.js is a separate chunk, loaded only when a globe is shown.
 const GlobeMap = lazy(() => import('./GlobeMap'));
 
 export type Highlight = 'source' | 'target' | 'place' | 'selected' | 'pending-target' | 'hover-source' | 'hover-target';
@@ -20,26 +19,20 @@ export interface FloatAnim {
   territory: string;
   text: string;
   color: string;
-  /** Troops landing: pops in big with a glow (like the card-trade "+N"), holds, then drifts up. */
   burst?: boolean;
-  /** How long it stays on screen, in ms (longer for spectators). */
   durationMs?: number;
 }
 
-/** A conquest: the new owner's colour pours in from the attacker's side like liquid, fills the territory, then locks in. */
 export interface SweepAnim {
   id: number;
   territory: string;
   from: string;
   color: string;
-  /** The previous owner's colour, shown until the pour pushes it out. */
   prevColor: string;
 }
 
-/** How long the pour takes before the lock-in, in ms (the lock-in adds about 0.8 s). */
 export const POUR_MS = 1100;
 
-/** A wavy-edged slab: everything left of a rippling vertical line at x = 0, from y = -r to r (wave period 40). */
 function liquidSlab(r: number, amp: number): string {
   const top = -r - 80;
   const bottom = r + 80;
@@ -50,7 +43,6 @@ function liquidSlab(r: number, amp: number): string {
 
 export interface MapProps {
   view: GameView;
-  /** Territories to draw as fogged (spectator fog preview or a player's own fogged view). */
   hidden?: Set<string>;
   highlights: Record<string, Highlight>;
   pendingPlacements: Record<string, number>;
@@ -61,19 +53,16 @@ export interface MapProps {
   sweeps: SweepAnim[];
   onTerritoryClick: (id: string, shift: boolean) => void;
   dimOthers: boolean;
-  /** Bonuses view: paint every territory in its region's colour, hide armies and owners, show region bonuses big. */
   bonusView?: boolean;
   onToggleBonusView?: () => void;
 }
 
 /** Region colours (used for unowned land, region outlines and labels). */
-// 22 colours, so every region on every board gets its own (the biggest board has 20 regions).
 const CONTINENT_PALETTE = [
   '#e8b84a', '#e06377', '#5b9dff', '#f58e4f', '#36c9b5', '#b48cf2', '#8fd14f', '#ff9f1c', '#4cc9f0', '#f72585', '#a3b18a',
   '#ffd166', '#06d6a0', '#c77dff', '#d62828', '#2a9d8f', '#ff8fab', '#8d99ae', '#c5e063', '#9b5de5', '#e9d8a6', '#3a86ff',
 ];
 
-/** Perceptual colour (OKLab) for comparing how different two palette colours look. */
 function oklab(hex: string): [number, number, number] {
   const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   const [r, g, b] = [1, 3, 5].map((i) => lin(parseInt(hex.slice(i, i + 2), 16) / 255));
@@ -87,12 +76,6 @@ function colourDistance(a: string, b: string): number {
   return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
 }
 
-/**
- * Region colours: regions that border each other (by land or sea link) get colours that look as different
- * as possible. Regions with the most neighbours pick first; each takes the colour farthest (perceptually)
- * from its already-coloured neighbours, with regions two steps away counting a little, and colours are not
- * reused while any are left, so every region is distinct and a yellow never sits next to an amber.
- */
 const regionColorCache = new WeakMap<MapDef, Record<string, string>>();
 function regionColors(map: MapDef): Record<string, string> {
   const cached = regionColorCache.get(map);
@@ -132,7 +115,6 @@ export function continentColor(map: MapDef, continentId: string): string {
 
 const ZONE_TIER_LABEL = { micro: 'micro zone', section: 'section', continent: 'continent' } as const;
 
-/** A territory's bonus line for the bonuses view: its region, then every layered zone it counts toward (Mega Earth). */
 export function bonusLine(map: MapDef, id: string): string {
   const t = map.territoryById[id];
   const region = t && map.continentById[t.continent];
@@ -144,7 +126,6 @@ export function territoryName(map: MapDef, id: string): string {
   return map.territoryById[id]?.name ?? id;
 }
 
-/** Short label for the badge: drop filler words so long names fit. */
 function shortLabel(name: string): string {
   return name
     .replace('United States', 'US')
@@ -153,11 +134,6 @@ function shortLabel(name: string): string {
     .replace('Territory', 'Terr.');
 }
 
-/**
- * The board. Hex-globe boards (a generated globe file, see globeData.ts) show the rotatable 3D globe by default,
- * with a button to the flat map and back (remembered per browser); without WebGL, or while the globe loads, they
- * use the flat map. Every other board is the flat map.
- */
 export function GameMap(props: MapProps) {
   const mapId = props.view.options.map;
   const globeable = hasGlobe(mapId) && webglAvailable();
@@ -169,7 +145,6 @@ export function GameMap(props: MapProps) {
     loadGlobe(mapId)
       .then((g) => current && setGlobe(g))
       .catch(() => {
-        // The globe chunk failed to load (offline, a new deploy): keep the flat map.
       });
     return () => {
       current = false;
@@ -191,7 +166,6 @@ export function GameMap(props: MapProps) {
 function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
   const { onShowGlobe } = props;
   const { view, highlights, pendingPlacements, attackArrow, flashes, moves, floats, sweeps, onTerritoryClick, dimOthers, hidden, bonusView, onToggleBonusView } = props;
-  // The bonuses view shows regions only: no fog, owners or armies.
   const isHidden = (id: string) => !bonusView && !!(hidden?.has(id) || view.territories[id]?.hidden);
   const isFrozen = (id: string) => !!view.blizzards?.includes(id);
   const capitalOwner = (id: string) => Object.entries(view.capitals ?? {}).find(([, t]) => t === id)?.[0];
@@ -201,10 +175,8 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
   const anchor = (id: string) => map.territoryById[id];
   const now = Date.now();
   const dense = map.territories.length > 50;
-  // A huge board (Mega Earth: one territory per hexagon, ~13 units apart): every badge drawn at 38%.
   const badgeScale = map.territories.length > 300 ? ' scale(0.38)' : '';
 
-  // Hovered territory and its attackable targets (for both watchers and players)
   const [hovered, setHovered] = useState<string | null>(null);
 
   const attackableFromHover = useMemo(() => {
@@ -221,7 +193,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
     for (const n of adj) {
       if (isFrozen(n)) continue;
       const nTs = view.territories[n];
-      // Target must not be owned by the same player (cannot attack your own territory)
       if (nTs && nTs.owner === owner) continue;
       targets.add(n);
     }
@@ -242,7 +213,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
     return merged;
   }, [highlights, attackableFromHover]);
 
-  // ---- zoom & pan (viewBox manipulation; wheel, drag, pinch, buttons) ----
   const [vb, setVb] = useState({ x: 0, y: 0, w: W, h: H });
   useEffect(() => setVb({ x: 0, y: 0, w: W, h: H }), [W, H]);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -261,13 +231,11 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
     [W, H],
   );
 
-  /** Convert a client point to viewBox coordinates. */
   const toMap = useCallback(
     (cx: number, cy: number) => {
       const el = svgRef.current;
       if (!el) return { x: 0, y: 0 };
       const r = el.getBoundingClientRect();
-      // preserveAspectRatio meet: the viewBox is letterboxed inside the element.
       const s = Math.min(r.width / vb.w, r.height / vb.h);
       const ox = (r.width - vb.w * s) / 2;
       const oy = (r.height - vb.h * s) / 2;
@@ -285,7 +253,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         const py = cy !== undefined && r ? toMap(cx!, cy).y : v.y + v.h / 2;
         const w = Math.min(W, Math.max(W / MAX_SCALE, v.w / factor));
         const h = (w * H) / W;
-        // keep the point under the cursor fixed
         const nx = px - ((px - v.x) * w) / v.w;
         const ny = py - ((py - v.y) * h) / v.h;
         return clampVb({ x: nx, y: ny, w, h });
@@ -339,7 +306,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
     if (pointers.current.size < 2) gesture.current.pinch = null;
     if (pointers.current.size === 0) gesture.current.last = null;
   };
-  /** Territory clicks are ignored when the pointer was dragged. */
   const click = (id: string, shift: boolean) => {
     if (gesture.current.moved) return;
     onTerritoryClick(id, shift);
@@ -348,7 +314,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
   const zoomed = scale > 1.05;
   const showNames = !dense || scale >= 1.7;
 
-  // Territories of the player whose turn it is (not hidden or frozen): a glassy sheen is drawn over them.
   const turnPlayer = !bonusView && view.phase !== 'lobby' && view.phase !== 'finished' ? view.currentPlayer : null;
   const liftedList = useMemo(
     () => (turnPlayer ? map.territories.filter((t) => view.territories[t.id]?.owner === turnPlayer && !isHidden(t.id) && !isFrozen(t.id)) : []),
@@ -368,7 +333,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
     [map],
   );
 
-  // Bonuses view: one big label per region, at the territory nearest the middle of the region.
   const regionCentres = useMemo(
     () =>
       map.continents.map((c) => {
@@ -407,13 +371,11 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
             <feMergeNode in="SourceGraphic" />
           </feMerge>
         </filter>
-        {/* Whose turn: a still, glassy sheen (lit from the top, darker at the bottom) over the current player's land */}
         <linearGradient id="turn-sheen" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#fff" stopOpacity="0.34" />
           <stop offset="0.38" stopColor="#fff" stopOpacity="0" />
           <stop offset="1" stopColor="#000" stopOpacity="0.2" />
         </linearGradient>
-        {/* Capture pour: blurred drops pulled back into sharp, merging blobs */}
         <filter id="goo" x="-20%" y="-20%" width="140%" height="140%">
           <feGaussianBlur stdDeviation="2.4" />
           <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9" />
@@ -428,7 +390,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         <pattern id="ocean-grid" width="40" height="40" patternUnits="userSpaceOnUse">
           <path d="M40 0H0V40" fill="none" stroke="rgba(255,255,255,0.045)" strokeWidth="1" />
         </pattern>
-        {/* Water: a lit centre fading to deep edges, and small hand-drawn wave marks that drift and fade */}
         <radialGradient id="ocean-depth" gradientUnits="userSpaceOnUse" cx={W / 2} cy={H / 2} r={Math.max(W, H) * 0.75}>
           <stop offset="0" stopColor="#15395a" />
           <stop offset="0.55" stopColor="#0d2338" />
@@ -446,7 +407,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         </pattern>
       </defs>
 
-      {/* Ocean (oversized so panning never shows the page background) */}
       <rect x={-W} y={-H} width={3 * W} height={3 * H} className="ocean" onPointerEnter={() => setHovered(null)} />
       <rect x={-W} y={-H} width={3 * W} height={3 * H} fill="url(#ocean-depth)" pointerEvents="none" />
       <rect x={-W} y={-H} width={3 * W} height={3 * H} fill="url(#ocean-grid)" onPointerEnter={() => setHovered(null)} />
@@ -454,14 +414,12 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         <rect x={-W} y={-H} width={3 * W} height={3 * H} fill="url(#ocean-waves)" className="wave-layer a" />
         <rect x={-W} y={-H} width={3 * W} height={3 * H} fill="url(#ocean-waves-b)" className="wave-layer b" />
       </g>
-      {/* Surf: a soft pale band along every coast that slowly swells */}
       <g className="ocean-surf" pointerEvents="none">
         {map.continents.map((c) => (
           <path key={c.id} d={c.outline} />
         ))}
       </g>
 
-      {/* Continent outlines give the board its regions */}
       <g className="continents" filter="url(#land-shadow)">
         {map.continents.map((c) => {
           const owner = bonusView ? null : view.continentOwners[c.id];
@@ -470,7 +428,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         })}
       </g>
 
-      {/* Sea links between adjacent territories that do not touch */}
       <g className="sea-links">
         {map.seaLinks.map((l) => {
           const A = anchor(l.a);
@@ -494,7 +451,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         })}
       </g>
 
-      {/* Territories */}
       <g className="territories">
         {map.territories.map((t) => {
           const ts = view.territories[t.id];
@@ -535,8 +491,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         })}
       </g>
 
-      {/* Whose turn: a still, glassy sheen over the current player's land, so watchers spot it at a glance.
-          Visual only: clicks and hovers fall through to the territories underneath. */}
       {liftedList.length > 0 && (
         <g className="turn-sheen" pointerEvents="none" aria-hidden="true">
           {liftedList.map((t) => (
@@ -545,8 +499,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         </g>
       )}
 
-      {/* Region outlines above territory fills reveal inland bonus boundaries too.
-          Clip each stroke inside its own region so adjacent regions both retain their colour. */}
       <defs>{map.continents.map(c => <clipPath key={c.id} id={`bonus-region-${c.id}`}><path d={c.outline} /></clipPath>)}</defs>
       <g className="bonus-boundaries" pointerEvents="none" aria-hidden="true">
         {map.continents.map(c => <g key={c.id} clipPath={`url(#bonus-region-${c.id})`}>
@@ -555,7 +507,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         </g>)}
       </g>
 
-      {/* Layered bonuses (Mega Earth), bonuses view only: sections drawn solid, micro zones dashed. */}
       {bonusView && map.zones.length > 0 && (
         <g className="zone-boundaries" pointerEvents="none" aria-hidden="true">
           {map.zones.filter((z) => z.tier !== 'continent').map((z) => (
@@ -564,8 +515,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         </g>
       )}
 
-      {/* Capture pour: drops of the new owner's colour cross the border, a rippling front fills the territory and
-          pushes the old colour out, then a rim flash, a small pop and a ripple lock it in. All CSS, no timers. */}
       <g className="sweeps" pointerEvents="none" aria-hidden="true">
         {sweeps.map((sw) => {
           const t = map.territoryById[sw.territory];
@@ -579,8 +528,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
           const A = anchor(sw.from);
           const B = anchor(sw.territory);
           const clipId = `pour-${sw.id}`;
-          // Under fog the viewer may see the attacker's side but not the captured land: show only the drops crossing
-          // the border, never the territory's old or new colour.
           const toHidden = isHidden(sw.territory);
           const timing = { '--pour': `${POUR_MS}ms`, '--dist': `${2 * r + 14}px` } as CSSProperties;
           return (
@@ -631,7 +578,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         })}
       </g>
 
-      {/* Continent labels (the bonuses view puts a big label in the middle of each region instead) */}
       {!bonusView &&
         continentLabels.map((c) => (
           <text key={c.id} x={c.x} y={c.y} textAnchor="middle" className="continent-label" fill={continentColor(map, c.id)}>
@@ -658,7 +604,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         </g>
       )}
 
-      {/* Attack arrow */}
       {attackArrow && (
         <line
           className="attack-arrow"
@@ -670,7 +615,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         />
       )}
 
-      {/* Army badges + names (drawn above the shapes so they are always legible) */}
       <g className="badges" style={bonusView ? { display: 'none' } : undefined}>
         {map.territories.map((t) => {
           const ts = view.territories[t.id];
@@ -725,7 +669,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         })}
       </g>
 
-      {/* Troop movement tokens */}
       {moves.map((m) => {
         const A = anchor(m.from);
         const B = anchor(m.to);
@@ -742,7 +685,6 @@ function FlatMap(props: MapProps & { onShowGlobe?: () => void }) {
         );
       })}
 
-      {/* Floating labels (+3 ...) */}
       {floats.map((f) => {
         const T = anchor(f.territory);
         return (

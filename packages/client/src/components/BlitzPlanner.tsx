@@ -5,11 +5,6 @@ const TARGETS = [0.5, 0.75, 0.9, 0.99];
 
 const pct = (p: number) => (p >= 0.9995 ? '100%' : p < 0.0005 ? '0%' : `${(p * 100).toFixed(p >= 0.995 || p < 0.01 ? 1 : 0)}%`);
 
-/**
- * Commit slider for a blitz: how many armies to throw at the target (the rest stay home: stopAt), with the
- * exact chance to take it under ordinary dice and under balanced blitz, the expected losses, and how many armies
- * each common win chance needs. The odds come from the engine (blitzOdds), so they match how the server rolls.
- */
 export function BlitzPlanner({
   fromArmies,
   toArmies,
@@ -28,10 +23,7 @@ export function BlitzPlanner({
   const max = fromArmies - 1;
   const c = Math.max(1, Math.min(commit, max));
   const odds = useMemo(() => blitzOdds(fromArmies, toArmies, defenseLimit, fromArmies - c), [fromArmies, toArmies, defenseLimit, c]);
-  // Huge stacks are estimated on a scaled-down battle (see MAX_ODDS_CELLS in the engine).
   const approx = odds.exact ? '' : '≈';
-  // How many armies each win chance needs, for the mode this game uses.
-  // Computed just after render: on very large stacks the search takes a moment and must not block the click.
   const [needed, setNeeded] = useState<{ t: number; n: number | null }[] | null>(null);
   useEffect(() => {
     setNeeded(null);

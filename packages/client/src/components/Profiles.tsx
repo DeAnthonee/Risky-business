@@ -5,7 +5,6 @@ import type { TournamentStyle } from '../api';
 import { API } from '../api';
 import { getName, setName } from '../session';
 
-/** Whispering to the player a profile card shows: seated players send from their seat, watchers under a name. */
 export interface Whisper {
   send: (message: string, name?: string) => Promise<void>;
   spectator: boolean;
@@ -97,10 +96,8 @@ function ProfileDialog({ url, name, onClose, whisper, training }: { url: string;
     </dialog>, document.body);
 }
 
-/** A ranking key as a readable name: "league/shen" -> "shen", "bot:alice" -> "alice". */
 function victimName(key: string): string { return key.slice(Math.max(key.lastIndexOf('/'), key.indexOf(':')) + 1) || key; }
 
-/** Opening the profile does not navigate, disconnect the game, or change spectator fog. */
 export function CharacterName({ name, gameId, playerId, profileKey, season, training, whisper }: { name: string; gameId?: string; playerId?: string; profileKey?: string; season?: string; training?: boolean; whisper?: Whisper }) {
   const [open, setOpen] = useState(false);
   const url = profileKey
@@ -111,13 +108,10 @@ export function CharacterName({ name, gameId, playerId, profileKey, season, trai
 
 interface SeasonInfo { id: string; season: number; current: boolean; games: number }
 
-/** A row of the tournament leaderboard (GET /rankings?board=tournament&style=...). */
 interface TournamentRow { key: string; name: string; rank: number; points: number; tournaments: number; championships: number; finals: number; tablesWon: number; kills: number; bestFinish: string; model?: string }
 
-/** Any board's row: `model` is a Delove's model as the boards show it (D13, D13-S = with search), else absent. */
 type BoardRow = RankingRow & { model?: string };
 
-/** The tournament styles, each with its own board (docs/tournaments.md "Tournament styles"). */
 const STYLES: { id: TournamentStyle; label: string; note: string }[] = [
   { id: 'classic', label: 'Classic groups', note: 'Groups of 3 to 6 a table.' },
   { id: '1v1', label: '1v1s', note: 'Two seats a table, head to head.' },
@@ -125,16 +119,11 @@ const STYLES: { id: TournamentStyle; label: string; note: string }[] = [
   { id: 'mega', label: 'Mega tourney', note: 'One game of up to 100 players on Mega Earth.' },
 ];
 
-/** The model tag after a name on the boards: "D13", "D13-S" (with search). */
 function ModelTag({ model }: { model?: string }) {
   if (!model) return null;
   return <span className="rank-model" title={`Delove model ${model.replace(/^D/, '').replace(/-S$/, '')}${model.endsWith('-S') ? ' with search' : ''}`}>{model}</span>;
 }
 
-/**
- * "Archive season": asks for the season password and a confirmation, then archives the public board's season (the old
- * season stays viewable in the picker). The password goes to the server only, never stored.
- */
 function ArchiveSeason({ season, onDone }: { season: number; onDone: () => void }) {
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState('');
@@ -180,18 +169,13 @@ export function Leaderboard() {
   const [error, setError] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [retry, setRetry] = useState(0);
-  // '' is the current season; archived seasons come from /rankings/seasons and never change, so they load once.
   const [season, setSeason] = useState('');
   const [seasons, setSeasons] = useState<SeasonInfo[]>([]);
-  // The server allows archiving the season from here (RISK_SEASON_KEY is set); otherwise the button shows disabled.
   const [archiving, setArchiving] = useState(false);
-  // Other boards, apart from the public one, no seasons: training (model-vs-model yardstick games, Delove against Claude
-  // seats) and tournament (one result per entrant per finished tournament; tournament tables never count publicly).
   const [board, setBoard] = useState<'' | 'training' | 'tournament'>('');
   const training = board === 'training';
   const tournament = board === 'tournament';
   const toggle = (b: 'training' | 'tournament') => setBoard(cur => (cur === b ? '' : b));
-  // The tournament board shows one style at a time.
   const [style, setStyle] = useState<TournamentStyle>('classic');
   useEffect(() => {
     let alive = true;

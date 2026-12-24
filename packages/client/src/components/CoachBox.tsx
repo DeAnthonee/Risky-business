@@ -8,7 +8,6 @@ const MODE_KEY = 'risk.coachMode';
 
 export type CoachMode = 'box' | 'panel';
 
-/** The coach view's layout: `?coach=panel` in the URL, else the last one used on this browser, else the small box. */
 export function initialCoachMode(): CoachMode {
   try {
     if (new URL(window.location.href).searchParams.get('coach') === 'panel') return 'panel';
@@ -22,16 +21,9 @@ function rememberMode(mode: CoachMode) {
   try {
     localStorage.setItem(MODE_KEY, mode);
   } catch {
-    /* ignore */
   }
 }
 
-/**
- * The live coach box (quick play): the person whose player key owns a seat in this game sends short notes to their
- * agent. Shown only on the coach's own view of the game, which is the seat's view (fog applied), never the whole board.
- * Two layouts: a small box, and a bigger panel (a bottom sheet on phones) with every note this game. Where the browser
- * has speech-to-text, a mic button puts what you say into the text field for review: it never sends by itself.
- */
 export function CoachBox({ gameId, coachKey, seatName, initial }: { gameId: string; coachKey: string; seatName: string; initial: { text: string; at: number }[] }) {
   const [mode, setModeState] = useState<CoachMode>(initialCoachMode);
   const [open, setOpen] = useState(true);

@@ -1,19 +1,12 @@
-// Where an entrant is in a nested tournament, for "click a name to find them on the globe" (the tournament page).
 import type { TournamentView } from './api';
 
 export type EntrantSpot =
-  /** No tables yet (registering, or a server without boards). */
   | { kind: 'waiting' }
-  /** Not seated at any table (should not happen once the tournament runs). */
   | { kind: 'nowhere'; name: string }
-  /** At a table of the round in play (still playing, or waiting for the next round after winning it). */
   | { kind: 'playing'; name: string; node: number; round: number; table: number }
-  /** Knocked out: their last table. */
   | { kind: 'out'; name: string; node: number; round: number; table: number }
-  /** The tournament's winner: the final. */
   | { kind: 'champion'; name: string; node: number; round: number; table: number };
 
-/** The entrant's latest table (the newest round they were seated in) and what it means for them. */
 export function entrantSpot(t: TournamentView, entrantId: string): EntrantSpot {
   const name = t.entrants.find((e) => e.id === entrantId)?.name ?? '?';
   if (t.status === 'registering' || !t.rounds.length) return { kind: 'waiting' };
@@ -27,13 +20,11 @@ export function entrantSpot(t: TournamentView, entrantId: string): EntrantSpot {
     if (t.champion?.entrantId === entrantId) return { kind: 'champion', ...spot };
     const settled = m.status === 'finished' || m.status === 'decided' || m.status === 'abandoned';
     const lost = settled && m.winner !== entrantId && !(m.status === 'decided' && m.standing?.order[0] === entrantId);
-    // A table they won in an earlier round, with the next round not drawn yet, still counts as where they are.
     return { kind: lost ? 'out' : 'playing', ...spot };
   }
   return { kind: 'nowhere', name };
 }
 
-/** The toast for a spot ("" when the globe needs no words). */
 export function spotMessage(s: EntrantSpot, tableLabel: (node: number) => string): string {
   switch (s.kind) {
     case 'waiting':

@@ -36,7 +36,6 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A started 2-human game; returns the seat whose turn it is first. */
 async function game() {
   const host = (await api('/games', post({ playerName: 'Host', options: { autoSetup: true, maxPlayers: 2 } }))).body;
   const guest = (await api(`/games/${host.gameId}/join`, post({ playerName: 'Guest' }))).body;
@@ -51,7 +50,6 @@ async function game() {
 describe('decision notes (act with note)', () => {
   it('stores a seated note with its move, and no live output shows it to anyone', async () => {
     const g = await game();
-    // A spectator WebSocket and the other seat's WebSocket, listening while the note is sent.
     const listen = (token?: string) =>
       new Promise<{ frames: string[]; close: () => void }>((resolve, reject) => {
         const frames: string[] = [];
@@ -72,7 +70,6 @@ describe('decision notes (act with note)', () => {
     expect(acted.status).toBe(200);
     await new Promise((r) => setTimeout(r, 200));
 
-    // Stored with the move.
     expect(g.room.history.at(-1)).toMatchObject({ action, decisionNote: { why: SECRET, odds: 0.62 } });
 
     const seen: string[] = [acted.raw, ...watcher.frames, ...rival.frames, ...mine.frames];
@@ -110,7 +107,6 @@ describe('decision notes (act with note)', () => {
     const r = await api(`/games/${g.id}/actions`, post({ action, note: tooBig }), g.moverToken);
     expect(r.status).toBe(400);
     expect(r.body.error).toMatch(/note is too long/);
-    // Nothing was played.
     expect(g.room.history.at(-1)!.decisionNote).toBeUndefined();
     const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
     const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
@@ -131,7 +127,6 @@ describe('decision notes (act with note)', () => {
     const g = await game();
     const action = chooseBotAction(g.room.state, g.mover)!;
     await api(`/games/${g.id}/actions`, post({ action, note: { why: SECRET } }), g.moverToken);
-    // The other seat surrenders: the game is over and filed.
     await api(`/games/${g.id}/actions`, post({ action: { type: 'surrender' } }), g.otherToken);
     expect(g.room.state.phase).toBe('finished');
     const entry = (await api('/admin/archive', {}, ADMIN)).body.games[0];
@@ -140,9 +135,7 @@ describe('decision notes (act with note)', () => {
     const step = record.steps.find((s) => s.note !== undefined)!;
     expect(step).toMatchObject({ player: g.mover, action, note: { why: SECRET } });
     expect(verifyRecord(record)).toBeNull();
-    // The public match history never shows it.
     expect((await api('/history')).raw).not.toContain(SECRET);
-    // A record written before notes existed (no `note` anywhere) still loads and verifies.
     const file = join(dir, 'archive', entry.file);
     const old = JSON.parse(gunzipSync(readFileSync(file)).toString('utf8')) as GameRecord;
     for (const s of old.steps) delete (s as { note?: unknown }).note;

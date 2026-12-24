@@ -5,7 +5,6 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
-// Bots move without the 700 ms pause, so the game plays out in the test. Set before the store module loads.
 vi.hoisted(() => {
   process.env.RISK_BOT_DELAY_MS = '0';
 });
@@ -14,7 +13,6 @@ const { Store } = await import('../src/store.js');
 const { createRiskServer } = await import('../src/app.js');
 const { HttpRiskApi } = await import('@risk/mcp');
 
-// Labels nobody's name or anything else in a view contains, so finding the text anywhere means a leak.
 const SONNET = 'claude-sonnet-5-5';
 const HOST = 'human-tester';
 
@@ -32,14 +30,12 @@ async function api<T = any>(path: string, init: RequestInit = {}, token?: string
   return { status: res.status, body: JSON.parse(raw) as T, raw };
 }
 
-/** Nothing in this response names a player type. */
 function noLabels(raw: string) {
   expect(raw).not.toContain('"agent"');
   expect(raw).not.toContain(SONNET);
   expect(raw).not.toContain(HOST);
 }
 
-/** The first WebSocket state message for this subscription. */
 function wsState(gameId: string, token?: string): Promise<{ raw: string; state: any }> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`);
@@ -104,13 +100,10 @@ describe('player-type labels', () => {
     const spectatorWs = await wsState(gameId);
     expect(spectatorWs.state.players.find((p: any) => p.name === 'Sonnet').agent).toBe(SONNET);
     expect((await api(`/games/${gameId}/wait?timeoutMs=0`)).body.state.players.find((p: any) => p.name === 'Host').agent).toBe(HOST);
-    // The public game list never has labels.
     noLabels((await api('/games')).raw);
   });
 
-  // The guard for the neutral yardstick protocol: a model at the table must not learn who the others are.
   it('a seated player never gets an agent field anywhere: HTTP GET/wait/events/chat, its WebSocket stream (state and chat), MCP get_state/wait_for_turn', async () => {
-    // Every chat message, from a seat and from a watcher, goes through the seat's channels too.
     expect((await api(`/games/${gameId}/chat`, { method: 'POST', body: JSON.stringify({ message: 'gl hf' }) }, hostToken)).status).toBe(201);
     expect((await api(`/games/${gameId}/chat`, { method: 'POST', body: JSON.stringify({ message: 'go Sonnet', name: 'Watcher' }) })).status).toBe(201);
 
@@ -120,7 +113,6 @@ describe('player-type labels', () => {
     seen.push((await api(`/games/${gameId}/events?since=0`, {}, sonnetToken)).raw);
     seen.push((await api(`/games/${gameId}/chat?since=0`, {}, sonnetToken)).raw);
 
-    // The seat's WebSocket: everything it receives after subscribing, including chat history and a live chat line.
     const frames: string[] = await new Promise((resolve, reject) => {
       const got: string[] = [];
       const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`);
@@ -182,7 +174,6 @@ describe('player-type labels', () => {
     } finally {
       await agent.close();
     }
-    // The stdio MCP talks HTTP: a tokenless read there would be a spectator's, so it drops the labels itself.
     const http = new HttpRiskApi(base);
     noLabels(JSON.stringify(await http.getGame(gameId)));
   });
@@ -191,7 +182,6 @@ describe('player-type labels', () => {
     const room = store.get(gameId)!;
     const finished = new Promise<void>((resolve) => room.on('change', () => room.state.phase === 'finished' && resolve()));
     expect((await api(`/games/${gameId}/start`, { method: 'POST', body: '{}' }, hostToken)).status).toBe(200);
-    // While the game runs, the seated players' replies still have no labels.
     noLabels((await api(`/games/${gameId}/actions`, { method: 'POST', body: JSON.stringify({ action: { type: 'surrender' } }) }, sonnetToken)).raw);
     store.save();
     const again = new Store(file);

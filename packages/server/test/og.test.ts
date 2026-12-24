@@ -27,7 +27,6 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A started 2-human game (no bots, so nothing moves by itself). */
 function started(options: Record<string, unknown> = {}, name = 'Friday night') {
   const { room } = store.create(name, { autoSetup: true, maxPlayers: 2, ...options }, 'Ada');
   room.join('Grace');
@@ -40,7 +39,6 @@ const meta = (html: string, key: string) => new RegExp(`<meta (?:property|name)=
 describe('index.html', () => {
   it('serves the file on disk after a rebuild in place, not the copy read at startup', async () => {
     expect(await (await fetch(`${base}/`)).text()).toContain('<title>Risky Business</title>');
-    // A rebuild names new hashed assets; the old ones are gone, so the page must follow the file.
     writeFileSync(join(dir, 'index.html'), '<!doctype html><html><head><script src="./assets/index-NEW.js"></script></head><body></body></html>');
     utimesSync(join(dir, 'index.html'), new Date(), new Date(Date.now() + 5_000));
     const html = await (await fetch(`${base}/`)).text();
@@ -98,13 +96,12 @@ describe('link previews', () => {
     expect(res.headers.get('cache-control')).toBe('public, max-age=60');
     const png = Buffer.from(await res.arrayBuffer());
     expect(png.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-    expect(png.readUInt32BE(16)).toBe(1200); // IHDR width
-    expect(png.readUInt32BE(20)).toBe(630); // IHDR height
+    expect(png.readUInt32BE(16)).toBe(1200);
+    expect(png.readUInt32BE(20)).toBe(630);
     const { room: lobby } = store.create('Lobby', {}, 'Host');
     expect((await fetch(`${base}/og/game/${lobby.id}.png`)).status).toBe(404);
     expect((await fetch(`${base}/og/game/NOPE12.png`)).status).toBe(404);
     expect((await fetch(`${base}/og/game/${room.id}.jpg`)).status).toBe(404);
-    // /api stays no-store throughout (hard rule 6), and the old /api path is not the picture.
     expect((await fetch(`${base}/api/games`)).headers.get('cache-control')).toBe('no-store');
     expect((await fetch(`${base}/api/og/game/${room.id}.png`)).headers.get('content-type')).not.toBe('image/png');
   });
@@ -126,7 +123,6 @@ describe('link previews', () => {
     const open = started();
     expect(boardSvg(fog.view(null))).not.toContain('<circle');
     expect(boardSvg(open.view(null))).toContain('<circle');
-    // No numbers or names in the picture either way (there are no fonts in it).
     expect(boardSvg(open.view(null))).not.toContain('<text');
   });
 });

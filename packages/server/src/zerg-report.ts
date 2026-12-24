@@ -1,10 +1,6 @@
-// How the Zerg swarm behaved in one game: its discipline (two alarms that must read 0), its trades and its knockouts,
-// plus a per-seat table for comparison. Pure: it walks a game's moves in order, the same walk for a live room (fed
-// commit by commit) and a finished record (fed its steps). Read-only reporting; rules stay in the engine.
 import type { GameEvent, PlayerId } from '@risk/engine';
 import { isZergSeat } from './bot.js';
 
-/** One move: who acted, what they did, and what it caused. A room's history entry and a record step both map to it. */
 export interface ReportStep {
   player: PlayerId | null;
   action: { type: string };
@@ -17,19 +13,16 @@ export interface ReportPlayer {
   isNeutral?: boolean;
 }
 
-/** A Zerg attacking a fellow Zerg while a non-Zerg was still alive (alarm 1). */
 export interface ZergOnZerg {
   step: number;
   attacker: string;
   defender: string;
 }
 
-/** A Zerg surrendering: mid-game (a non-Zerg still alive: alarm 2) or in the endgame (by design). */
 export interface ZergSurrender {
   step: number;
   player: string;
   midGame: boolean;
-  /** Territories it held at its last turn: they turn neutral. */
   landLeft: number;
 }
 
@@ -39,35 +32,29 @@ export interface SeatLine {
   zerg: boolean;
   turns: number;
   attacks: number;
-  /** Battle rolls it made as the attacker. */
   rolls: number;
   destroyed: number;
   lost: number;
   conquests: number;
   knockouts: number;
   peakTerritories: number;
-  /** "won", "alive", "surrendered", or "knocked out by <name>". */
   ended: string;
 }
 
 export interface ZergReport {
   zergs: number;
   attacks: { onPrey: number; onZergs: number; onNeutral: number };
-  /** Must be 0: Zerg-on-Zerg attacks while a non-Zerg was alive. */
   zergOnZergWhilePreyAlive: ZergOnZerg[];
   destroyed: { prey: number; zergs: number; neutral: number };
   lost: number;
-  /** Armies destroyed ÷ armies lost (null before any loss). */
   tradeRatio: number | null;
   conquests: { fromPrey: number; fromZergs: number; fromNeutral: number };
   knockouts: { bySwarm: number; ofSwarm: number };
   surrenders: { midGame: number; endgame: number; list: ZergSurrender[] };
-  /** Alarm 2 count, the same as surrenders.midGame. */
   alarms: { zergOnZerg: number; midGameSurrenders: number };
   seats: SeatLine[];
 }
 
-/** Walks a game's moves in order. `add` one step at a time (a live room), or feed them all and read `report()`. */
 export class ZergTally {
   private alive = new Set<PlayerId>();
   private neutral = new Set<PlayerId>();
@@ -98,7 +85,6 @@ export class ZergTally {
     }
   }
 
-  /** Any non-neutral, non-Zerg player still alive: the swarm's alliance holds while there is prey. */
   private preyAlive(except?: PlayerId): boolean {
     for (const p of this.alive) if (p !== except && !isZergSeat(p)) return true;
     return false;
@@ -187,20 +173,17 @@ export class ZergTally {
   }
 }
 
-/** The report for a whole game at once. */
 export function zergReport(steps: readonly ReportStep[], players: readonly ReportPlayer[]): ZergReport {
   const t = new ZergTally(players);
   for (const s of steps) t.add(s);
   return t.report();
 }
 
-/** Several games' reports summed (lists and seats left out; the alarms keep their counts). */
 export type SwarmTotal = Omit<ZergReport, 'seats' | 'zergOnZergWhilePreyAlive' | 'surrenders'> & {
   games: number;
   surrenders: { midGame: number; endgame: number; landLeft: number };
 };
 
-/** A running sum of reports: `add` one game at a time; `total()` reads it. Holds numbers only, never the reports. */
 export class SwarmSum {
   private t: SwarmTotal = {
     games: 0,
@@ -233,7 +216,6 @@ export class SwarmSum {
     return this;
   }
 
-  /** A copy of the sum, with the trade ratio worked out. */
   total(): SwarmTotal {
     const out = structuredClone(this.t);
     const destroyed = out.destroyed.prey + out.destroyed.zergs + out.destroyed.neutral;
@@ -241,7 +223,6 @@ export class SwarmSum {
     return out;
   }
 
-  /** This sum plus more reports, without changing this one. */
   plus(reports: readonly ZergReport[]): SwarmTotal {
     const s = new SwarmSum();
     s.t = structuredClone(this.t);
@@ -250,7 +231,6 @@ export class SwarmSum {
   }
 }
 
-/** Sum several games' reports into one. */
 export function sumReports(reports: readonly ZergReport[]): SwarmTotal {
   const s = new SwarmSum();
   for (const r of reports) s.add(r);

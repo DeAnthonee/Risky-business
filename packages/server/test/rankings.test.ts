@@ -27,7 +27,6 @@ describe('persistent character rankings API',()=>{
     const a=await api.createGame('Shen',undefined,{map:'classic',autoSetup:true,maxPlayers:2});
     const b=await api.joinGame(a.gameId,'Ahri');
     await expect(api.setCharacter(a.gameId,'invalid','league/shen')).rejects.toMatchObject({status:401});
-    // Binding credits the character on the public leaderboard, so it needs the characters write key.
     const anon=new HttpRiskApi(base);
     await expect(anon.setCharacter(a.gameId,a.token,'league/shen')).rejects.toMatchObject({status:401});
     await expect(anon.setCharacter(a.gameId,a.token,'league/shen','wrong')).rejects.toMatchObject({status:403});
@@ -37,7 +36,6 @@ describe('persistent character rankings API',()=>{
     const before=await fetch(`${base}/api/games/${a.gameId}/players/${a.playerId}/profile`).then(r=>r.json());
     expect(before.stats).toMatchObject({key:'league/shen',games:0,rank:0,points:0});
     expect(before.profile).toContain('Shen');
-    // The same identities may take seats in another lobby while the first is still open.
     const c=await api.createGame('Shen',undefined,{map:'classic',autoSetup:true,maxPlayers:2});
     const d=await api.joinGame(c.gameId,'Ahri');
     await api.setCharacter(c.gameId,c.token,'league/shen');
@@ -89,16 +87,13 @@ describe('persistent character rankings API',()=>{
     dirs.push(dir);
     const file = join(dir, 'rankings.json');
     const old = [{ gameId: 'g_old_1', seats: [{ key: 'league/jinx', name: 'Jinx', placement: 1, killed: [] }, { key: 'league/shaco', name: 'Shaco', placement: 2, killed: [] }] }];
-    // A file from before seasons existed counts as season 1.
     writeFileSync(file, JSON.stringify(old), 'utf8');
     expect(new Rankings(file, 2).rows()).toEqual([]);
     expect(JSON.parse(readFileSync(join(dir, 'rankings.season-1.json'), 'utf8'))).toEqual(old);
     expect(readFileSync(`${file}.season`, 'utf8').trim()).toBe('2');
-    // Same season on the next start: results are kept.
     writeFileSync(file, JSON.stringify(old), 'utf8');
     expect(new Rankings(file, 2).rows()).toHaveLength(2);
     expect(existsSync(join(dir, 'rankings.season-2.json'))).toBe(false);
-    // Bumping again archives season 2.
     expect(new Rankings(file, 3).rows()).toEqual([]);
     expect(existsSync(join(dir, 'rankings.season-2.json'))).toBe(true);
   });
@@ -109,7 +104,6 @@ describe('persistent character rankings API',()=>{
     const old = [{ gameId: 'g_old_1', seats: [{ key: 'league/jinx', name: 'Jinx', placement: 1, killed: [] }, { key: 'league/shaco', name: 'Shaco', placement: 2, killed: [] }] }];
     writeFileSync(`${file}.season`, '5' + String.fromCharCode(10));
     writeFileSync(file, JSON.stringify(old), 'utf8');
-    // An admin moved on to season 5; code still says 2, so nothing is archived.
     const r = new Rankings(file, 2);
     expect(r.season).toBe(5);
     expect(r.rows()).toHaveLength(2);
@@ -118,7 +112,6 @@ describe('persistent character rankings API',()=>{
     expect(r.seasonRows('5')).toHaveLength(2);
     expect(r.seasonRows('4')).toBeNull();
     expect(readFileSync(`${file}.season`, 'utf8').trim()).toBe('6');
-    // An archived game is never counted again in the new season, even after a restart.
     const again = new Rankings(file, 2);
     expect(again.season).toBe(6);
     again.record({ id: 'g_old_1', phase: 'finished', winner: 'a', territories: {}, players: [] } as unknown as GameState, {}, []);
@@ -139,7 +132,6 @@ describe('leaderboard seasons API', () => {
     const base = `http://127.0.0.1:${(risk.server.address() as AddressInfo).port}`;
     const api = new HttpRiskApi(base);
     const season = store.rankings.season;
-    // Two-seat games that end when the second seat surrenders.
     const table = async (a: string, b: string) => {
       const g = await api.createGame(a, undefined, { map: 'classic', autoSetup: true, maxPlayers: 2 });
       const j = await api.joinGame(g.gameId, b);
@@ -156,7 +148,6 @@ describe('leaderboard seasons API', () => {
     expect((await post('wrong')).status).toBe(401);
     expect((await api.rankings()).rankings).toHaveLength(2);
 
-    // Games finishing while the archive happens land wholly in one season or the other.
     const tables = await Promise.all(['Garen', 'Lux', 'Jinx', 'Vi'].map((n, i) => table(n, `Foe${i}`)));
     const [res] = await Promise.all([post('admin-secret'), ...tables.map(t => t.finish())]);
     expect(res.status).toBe(200);
@@ -168,7 +159,6 @@ describe('leaderboard seasons API', () => {
     expect(archivedIds.length + currentIds.length).toBe(5);
     expect(archivedIds.filter((id: string) => currentIds.includes(id))).toEqual([]);
 
-    // A second archive never overwrites the first; the new season starts empty.
     expect((await (await post('admin-secret')).json()).season).toBe(season + 2);
     const now = await api.rankings();
     expect(now).toMatchObject({ season: String(season + 2), current: true, rankings: [] });
@@ -184,7 +174,6 @@ describe('leaderboard seasons API', () => {
     await expect(api.rankings('99')).rejects.toMatchObject({ status: 404 });
     await expect(api.rankings('../games')).rejects.toMatchObject({ status: 404 });
 
-    // The admin season survives a restart with the code season unchanged.
     await risk.shutdown('reload'); risk = undefined;
     const restored = new Store(join(dir, 'games.json'));
     expect(restored.rankings.season).toBe(season + 2);

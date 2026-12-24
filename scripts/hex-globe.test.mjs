@@ -1,5 +1,3 @@
-// Tests for scripts/hex-globe.mjs and the hex-globe maps it builds: run with `npm run maps:test` (part of `npm test`).
-
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -46,7 +44,6 @@ test('lon/lat round-trips through unit vectors', () => {
 });
 
 test('the land test unwraps rings that cross the antimeridian', () => {
-  // One ring from 170°E across the antimeridian to 170°W, written the way Natural Earth stores it.
   const land = { type: 'Polygon', coordinates: [[[170, 60], [180, 60], [-180, 60], [-170, 60], [-170, 70], [-180, 70], [180, 70], [170, 70], [170, 60]]] };
   const isLand = landTester(land);
   assert.ok(isLand([175, 65]) && isLand([-175, 65]));
@@ -54,7 +51,6 @@ test('the land test unwraps rings that cross the antimeridian', () => {
 });
 
 test('territories grow from their sites over land and never jump the sea', () => {
-  // Two square continents separated by ocean; each has two territories.
   const land = {
     type: 'MultiPolygon',
     coordinates: [
@@ -89,7 +85,6 @@ test('hexworld: the globe file matches the engine map', () => {
   for (const c of globe.cells) if (c.t >= 0) owned.set(c.t, owned.get(c.t) + 1);
   for (const [i, n] of owned) assert.ok(n > 0, `${globe.territories[i]} has cells`);
   globe.badges.forEach((cell, i) => assert.equal(globe.cells[cell].t, i, `${globe.territories[i]}'s badge is on its own cell`));
-  // Every land border in the engine map is two touching cells on the globe, and vice versa.
   const byCorner = new Map();
   globe.cells.forEach((c, i) => c.v.forEach((v) => byCorner.set(v, [...(byCorner.get(v) ?? []), i])));
   const touching = new Set();

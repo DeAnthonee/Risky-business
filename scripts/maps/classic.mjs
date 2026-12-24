@@ -1,5 +1,3 @@
-// Classic Risk: 42 territories, 6 continents. Geometry is cut from real countries.
-// part = country id (string) or { c: id, box: [lonMin, lonMax, latMin, latMax] | boxes: [...] }
 export default {
   id: 'classic',
   name: 'Classic World (42)',
@@ -13,7 +11,6 @@ export default {
     { id: 'australia', name: 'Australia', bonus: 2, label: [160, -36] },
   ],
   territories: [
-    // North America
     { id: 'alaska', name: 'Alaska', continent: 'north_america', anchor: [-152, 64], parts: [{ c: '840', box: [-180, -129, 50, 75] }] },
     { id: 'northwest_territory', name: 'Northwest Territory', continent: 'north_america', anchor: [-120, 66], parts: [{ c: '124', box: [-142, -80, 60, 85] }, { c: '124', islands: true, box: [-80, -50, 55, 85] }] },
     { id: 'greenland', name: 'Greenland', continent: 'north_america', anchor: [-42, 72], parts: ['304'] },
@@ -23,12 +20,10 @@ export default {
     { id: 'western_united_states', name: 'Western United States', continent: 'north_america', anchor: [-114, 40], parts: [{ c: '840', box: [-130, -98, 24, 50] }] },
     { id: 'eastern_united_states', name: 'Eastern United States', continent: 'north_america', anchor: [-85, 36], parts: [{ c: '840', box: [-98, -60, 24, 50] }] },
     { id: 'central_america', name: 'Central America', continent: 'north_america', anchor: [-100, 22], parts: ['484', '320', '084', '340', '222', '558', '188', '591', '192', '332', '214', '388', '044', '630', '780'] },
-    // South America
     { id: 'venezuela', name: 'Venezuela', continent: 'south_america', anchor: [-68, 5], parts: ['862', '170', '328', '740', { c: '250', box: [-60, -50, 0, 10] }] },
     { id: 'peru', name: 'Peru', continent: 'south_america', anchor: [-74, -12], parts: ['604', '218', '068'] },
     { id: 'brazil', name: 'Brazil', continent: 'south_america', anchor: [-50, -10], parts: ['076'] },
     { id: 'argentina', name: 'Argentina', continent: 'south_america', anchor: [-66, -36], parts: ['032', '152', '858', '600'] },
-    // Europe
     { id: 'iceland', name: 'Iceland', continent: 'europe', anchor: [-18, 65], parts: ['352'] },
     { id: 'scandinavia', name: 'Scandinavia', continent: 'europe', anchor: [16, 63.5], parts: [{ c: '578', box: [0, 32, 55, 72] }, '752', '208', '246'] },
     { id: 'great_britain', name: 'Great Britain', continent: 'europe', anchor: [-5, 53.5], parts: ['826', '372'] },
@@ -36,14 +31,12 @@ export default {
     { id: 'western_europe', name: 'Western Europe', continent: 'europe', anchor: [-1, 43], parts: [{ c: '250', box: [-10, 10, 40, 52] }, '724', '620', '756'] },
     { id: 'southern_europe', name: 'Southern Europe', continent: 'europe', anchor: [20, 42], parts: ['380', '040', '348', '705', '191', '070', '688', '499', 'Kosovo', '807', '008', '300', '100', '642', '703'] },
     { id: 'ukraine', name: 'Ukraine', continent: 'europe', anchor: [38, 55], parts: ['804', '112', '498', '440', '428', '233', { c: '643', box: [19, 60, 40, 82] }] },
-    // Africa
     { id: 'north_africa', name: 'North Africa', continent: 'africa', anchor: [2, 22], parts: ['504', '732', '012', '788', '434', '478', '466', '562', '686', '270', '324', '624', '694', '430', '384', '288', '768', '204', '854', '566'] },
     { id: 'egypt', name: 'Egypt', continent: 'africa', anchor: [29, 26], parts: ['818'] },
     { id: 'east_africa', name: 'East Africa', continent: 'africa', anchor: [38, 3], parts: ['729', '728', '231', '232', '262', '706', 'Somaliland', '404', '800', '646', '108', '834'] },
     { id: 'congo', name: 'Congo', continent: 'africa', anchor: [20, -2], parts: ['120', '140', '148', '178', '180', '266', '226'] },
     { id: 'south_africa', name: 'South Africa', continent: 'africa', anchor: [24, -24], parts: ['024', '894', '454', '508', '716', '072', '516', '710', '426', '748'] },
     { id: 'madagascar', name: 'Madagascar', continent: 'africa', parts: ['450'] },
-    // Asia
     { id: 'ural', name: 'Ural', continent: 'asia', anchor: [66, 62], parts: [{ c: '643', boxes: [[60, 88, 58, 82], [60, 86, 40, 58]] }, { c: '398', box: [70, 90, 40, 56] }] },
     { id: 'siberia', name: 'Siberia', continent: 'asia', anchor: [96, 64], parts: [{ c: '643', boxes: [[88, 110, 58, 82], [86, 100, 40, 58]] }] },
     { id: 'yakutsk', name: 'Yakutsk', continent: 'asia', anchor: [128, 66], parts: [{ c: '643', box: [110, 150, 58, 82] }] },
@@ -56,7 +49,6 @@ export default {
     { id: 'middle_east', name: 'Middle East', continent: 'asia', anchor: [44, 27], parts: ['792', '760', '422', '376', '275', '400', '368', '364', '682', '887', '512', '784', '634', '414', '268', '051', '031', '196', 'N. Cyprus'] },
     { id: 'india', name: 'India', continent: 'asia', anchor: [77, 22], parts: ['356', '586', '524', '064', '050', '144'] },
     { id: 'siam', name: 'Siam', continent: 'asia', anchor: [102, 16], parts: ['104', '764', '418', '116', '704', { c: '458', box: [99, 105, 0, 8] }] },
-    // Australia
     { id: 'indonesia', name: 'Indonesia', continent: 'australia', anchor: [113, -1], parts: [{ c: '360', box: [94, 130, -12, 8] }, '096', { c: '458', box: [108, 120, 0, 8] }, '608', '626'] },
     { id: 'new_guinea', name: 'New Guinea', continent: 'australia', anchor: [143, -6], parts: ['598', { c: '360', box: [130, 142, -12, 2] }, '090'] },
     { id: 'western_australia', name: 'Western Australia', continent: 'australia', anchor: [122, -26], parts: [{ c: '036', box: [110, 135, -45, -9] }] },
@@ -93,6 +85,5 @@ export default {
     ['indonesia', 'new_guinea'], ['indonesia', 'western_australia'],
     ['new_guinea', 'western_australia'], ['new_guinea', 'eastern_australia'], ['western_australia', 'eastern_australia'],
   ],
-  /** Pairs that cross water and must be drawn as a link line. The generator verifies this list. */
   wrapEdges: [['alaska', 'kamchatka']],
 };

@@ -1,13 +1,5 @@
-// Europe Advanced (map id europe_classic): 84 territories in 14 regions for 2-6 players. The region
-// layout, territory counts and bonuses follow the "Europe Advanced" board the user plays elsewhere
-// (Iceland +2, British Empire +3, ... Eastern Europe +8, Russian Empire +7); the shapes are our own,
-// cut from Natural Earth 1:50m countries with lon/lat boxes and drawn by our generator, and the
-// territory names are plain geography. Plate carrée (equirectangular) gives the reference's wide,
-// flat look: straight parallels and a squat Scandinavia.
-// part = country id | { c: id, box | boxes | pick | mainland } (see scripts/build-map.mjs)
 const RU = '643';
 const ru = (boxes) => ({ c: RU, boxes });
-// Iceland is drawn larger, as on the reference board, so its three territories have room.
 const ICELAND = { from: [-18.5, 64.9], to: [-18.5, 64.4], scale: [1.25, 1.9] };
 
 export default {
@@ -36,57 +28,47 @@ export default {
     { id: 'north_africa', name: 'North Africa', bonus: 3, label: [19.6, 25.5] },
   ],
   territories: [
-    // Iceland (3)
     { id: 'western_iceland', inset: ICELAND, name: 'Western Iceland', continent: 'iceland', parts: [{ c: '352', box: [-25, -19.6, 63, 67] }] },
     { id: 'northern_iceland', inset: ICELAND, name: 'Northern Iceland', continent: 'iceland', parts: [{ c: '352', box: [-19.6, -13, 64.75, 67] }] },
     { id: 'southern_iceland', inset: ICELAND, name: 'Southern Iceland', continent: 'iceland', parts: [{ c: '352', box: [-19.6, -13, 63, 64.75] }] },
-    // British Empire (4)
     { id: 'ireland', name: 'Ireland', continent: 'british_empire', parts: ['372', { c: '826', pick: [-8.5, -5.4, 54, 55.4] }] },
     { id: 'scotland', name: 'Scotland', continent: 'british_empire', parts: [{ c: '826', boxes: [[-9, 0, 55.3, 61], [-5.3, -3.1, 54.6, 55.3]] }] },
     { id: 'northern_england', name: 'Northern England', continent: 'british_empire', parts: [{ c: '826', boxes: [[-3.1, 2, 52.6, 55.3], [-5.5, -3.1, 52.6, 54.6]] }] },
     { id: 'southern_england', name: 'Southern England', continent: 'british_empire', parts: [{ c: '826', box: [-6.5, 2, 49.8, 52.6] }] },
-    // Scandinavia (5)
     { id: 'northern_norway', name: 'Northern Norway', continent: 'scandinavia', parts: [{ c: '578', box: [4, 32, 64.5, 71.5] }] },
     { id: 'southern_norway', name: 'Southern Norway', continent: 'scandinavia', parts: [{ c: '578', box: [4, 14, 57.5, 64.5] }] },
     { id: 'northern_sweden', name: 'Northern Sweden', continent: 'scandinavia', parts: [{ c: '752', box: [10, 25, 62.5, 70] }] },
     { id: 'southern_sweden', name: 'Southern Sweden', continent: 'scandinavia', parts: [{ c: '752', box: [10, 20, 55, 62.5] }] },
     { id: 'finland', name: 'Finland', continent: 'scandinavia', parts: ['246', '248'] },
-    // Western Europe (5)
     { id: 'normandy', name: 'Normandy', continent: 'western_europe', parts: [{ c: '250', box: [-5.5, 1.0, 47.1, 51.2] }] },
     { id: 'ile_de_france', name: 'Île-de-France', continent: 'western_europe', parts: [{ c: '250', box: [1.0, 4.5, 47.1, 51.2] }] },
     { id: 'lorraine', name: 'Lorraine', continent: 'western_europe', parts: [{ c: '250', box: [4.5, 8.5, 47.1, 51.2] }] },
     { id: 'aquitaine', name: 'Aquitaine', continent: 'western_europe', parts: [{ c: '250', box: [-5.5, 4.0, 42, 47.1] }] },
     { id: 'provence', name: 'Provence', continent: 'western_europe', parts: [{ c: '250', box: [4.0, 8.0, 42, 47.1] }, '492'] },
-    // Central Europe (6)
     { id: 'low_countries', name: 'Low Countries', continent: 'central_europe', parts: ['056', '528', '442'] },
     { id: 'denmark', name: 'Denmark', continent: 'central_europe', parts: ['208'] },
     { id: 'northwest_germany', name: 'Northwest Germany', continent: 'central_europe', parts: [{ c: '276', box: [5, 10.5, 50.8, 55.2] }] },
     { id: 'northeast_germany', name: 'Northeast Germany', continent: 'central_europe', parts: [{ c: '276', box: [10.5, 15.5, 50.8, 55.2] }] },
     { id: 'southern_germany', name: 'Bavaria & Bohemia', continent: 'central_europe', parts: [{ c: '276', box: [5, 15.5, 47, 50.8] }, '203'] },
     { id: 'western_poland', name: 'Western Poland', continent: 'central_europe', parts: [{ c: '616', box: [14, 19.3, 49, 55] }] },
-    // Dinaric Alps (3)
     { id: 'austria', name: 'Austria', continent: 'dinaric_alps', parts: ['040', '438'] },
     { id: 'hungary', name: 'Hungary & Slovakia', continent: 'dinaric_alps', parts: ['348', '703'] },
     { id: 'croatia', name: 'Croatia & Bosnia', continent: 'dinaric_alps', parts: ['705', '191', '070'] },
-    // Southern Europe (5)
     { id: 'piedmont', name: 'Switzerland & Piedmont', continent: 'southern_europe', parts: ['756', { c: '380', mainland: true, box: [6, 10.0, 43.5, 47.2] }] },
     { id: 'venetia', name: 'Venetia', continent: 'southern_europe', parts: [{ c: '380', mainland: true, box: [10.0, 14, 43.5, 47.2] }, '674'] },
     { id: 'rome', name: 'Rome', continent: 'southern_europe', parts: [{ c: '380', mainland: true, box: [9, 19, 41.2, 43.5] }, '336'] },
     { id: 'naples', name: 'Naples & Sicily', continent: 'southern_europe', parts: [{ c: '380', mainland: true, box: [9, 19, 37.8, 41.2] }, { c: '380', pick: [12, 15.8, 36.5, 38.4] }, '470'] },
     { id: 'corsica_sardinia', name: 'Corsica & Sardinia', continent: 'southern_europe', parts: [{ c: '250', pick: [8.4, 9.8, 41.2, 43.1] }, { c: '380', pick: [8, 10, 38.8, 41.4] }] },
-    // South Western Europe (6)
     { id: 'portugal', name: 'Portugal', continent: 'south_western_europe', parts: [{ c: '620', box: [-10, -6, 36.8, 42.2] }] },
     { id: 'galicia', name: 'Galicia', continent: 'south_western_europe', parts: [{ c: '724', box: [-10, -4.5, 41.8, 44] }] },
     { id: 'castile', name: 'Castile', continent: 'south_western_europe', parts: [{ c: '724', boxes: [[-4.5, -1.0, 40.6, 44], [-7.5, -4.5, 40.6, 41.8]] }] },
     { id: 'aragon', name: 'Aragon & Catalonia', continent: 'south_western_europe', parts: [{ c: '724', box: [-1.0, 5, 39.0, 44] }, '020'] },
     { id: 'new_castile', name: 'New Castile', continent: 'south_western_europe', parts: [{ c: '724', box: [-7.5, -1.0, 38.3, 40.6] }] },
     { id: 'andalusia', name: 'Andalusia', continent: 'south_western_europe', parts: [{ c: '724', boxes: [[-10, -1.0, 35.9, 38.3], [-1.0, 5, 35.9, 39.0]] }] },
-    // South Eastern Europe (4)
     { id: 'serbia', name: 'Serbia & Albania', continent: 'south_eastern_europe', parts: ['688', 'Kosovo', '499', '807', '008'] },
     { id: 'romania', name: 'Romania', continent: 'south_eastern_europe', parts: ['642', '498'] },
     { id: 'bulgaria', name: 'Bulgaria', continent: 'south_eastern_europe', parts: ['100'] },
     { id: 'greece', name: 'Greece', continent: 'south_eastern_europe', parts: ['300'] },
-    // Eastern Europe (8)
     { id: 'estonia', name: 'Estonia', continent: 'eastern_europe', anchor: [26.2, 58.9], parts: ['233'] },
     { id: 'latvia', name: 'Latvia', continent: 'eastern_europe', anchor: [25.6, 56.9], parts: ['428'] },
     { id: 'lithuania', name: 'Lithuania', continent: 'eastern_europe', anchor: [23.6, 55.2], parts: ['440', ru([[19, 23, 54, 56]])] },
@@ -95,7 +77,6 @@ export default {
     { id: 'ukraine', name: 'Ukraine', continent: 'eastern_europe', parts: [{ c: '804', box: [22, 31, 44, 52.5] }] },
     { id: 'eastern_ukraine', name: 'Eastern Ukraine', continent: 'eastern_europe', parts: [{ c: '804', box: [31, 41, 47.0, 52.5] }] },
     { id: 'crimea', name: 'Crimea', continent: 'eastern_europe', parts: [{ c: '804', box: [31, 41, 44, 47.0] }, ru([[32.4, 36.65, 44.3, 46.3]])] },
-    // Russian Empire (9)
     { id: 'karelia', name: 'Karelia', continent: 'russian_empire', parts: [ru([[27, 35, 61.5, 70.5]])] },
     { id: 'arkhangelsk', name: 'Arkhangelsk', continent: 'russian_empire', parts: [ru([[35, 44, 63.5, 70.5]])] },
     { id: 'novgorod', name: 'Novgorod', continent: 'russian_empire', parts: [ru([[27, 37, 57.5, 61.5]])] },
@@ -105,7 +86,6 @@ export default {
     { id: 'don', name: 'Don', continent: 'russian_empire', parts: [ru([[36.65, 41.5, 43, 52], [41.5, 44, 47.5, 52], [34, 36.65, 47.5, 52]])] },
     { id: 'astrakhan', name: 'Astrakhan', continent: 'russian_empire', parts: [ru([[41.5, 44, 41, 47.5], [44, 50, 41, 48]])] },
     { id: 'urals', name: 'Volga & Urals', continent: 'russian_empire', parts: [ru([[44, 55, 48, 70.5]])] },
-    // Orient (11)
     { id: 'western_anatolia', name: 'Western Anatolia', continent: 'orient', parts: [{ c: '792', pick: [25, 29.5, 40.2, 42.2] }, { c: '792', mainland: true, box: [25, 32.2, 35, 42.5] }] },
     { id: 'central_anatolia', name: 'Central Anatolia', continent: 'orient', parts: [{ c: '792', mainland: true, box: [32.2, 37.6, 35, 42.5] }] },
     { id: 'eastern_anatolia', name: 'Eastern Anatolia', continent: 'orient', parts: [{ c: '792', mainland: true, box: [37.6, 45, 35, 42.5] }] },
@@ -117,7 +97,6 @@ export default {
     { id: 'mesopotamia', name: 'Mesopotamia', continent: 'orient', parts: [{ c: '760', box: [39.0, 43, 32, 37.5] }, { c: '368', box: [38, 49, 32.5, 38] }] },
     { id: 'nafud', name: 'Nafud', continent: 'orient', parts: [{ c: '368', box: [38, 49, 29, 32.5] }, { c: '682', box: [34, 50, 28.8, 32.5] }, { c: '400', box: [34, 40, 29, 31.0] }, '414'] },
     { id: 'hejaz', name: 'Hejaz', continent: 'orient', parts: [{ c: '682', box: [34, 50, 26, 28.8] }] },
-    // West Africa (10)
     { id: 'morocco', name: 'Morocco', continent: 'west_africa', parts: [{ c: '504', box: [-13, -1, 31.5, 36] }] },
     { id: 'western_sahara', name: 'Western Sahara', continent: 'west_africa', parts: [{ c: '504', box: [-14, -1, 26, 31.5] }, { c: '732', box: [-18, -8, 26, 28] }] },
     { id: 'oran', name: 'Oran', continent: 'west_africa', parts: [{ c: '012', box: [-9, 1.6, 34.3, 37.5] }] },
@@ -128,7 +107,6 @@ export default {
     { id: 'ouargla', name: 'Ouargla', continent: 'west_africa', parts: [{ c: '012', boxes: [[3.5, 12, 30.5, 33.8], [7.2, 9, 33.8, 35.6]] }] },
     { id: 'sahara', name: 'Sahara', continent: 'west_africa', parts: [{ c: '012', boxes: [[-9, 1.6, 26, 34.3], [1.6, 3.5, 26, 33.8], [3.5, 12, 26, 30.5]] }] },
     { id: 'tunisia', name: 'Tunisia', continent: 'west_africa', parts: ['788'] },
-    // North Africa (5)
     { id: 'tripolitania', name: 'Tripolitania', continent: 'north_africa', parts: [{ c: '434', box: [9, 17, 26, 34] }] },
     { id: 'sirte', name: 'Sirte', continent: 'north_africa', parts: [{ c: '434', box: [17, 21.5, 26, 34] }] },
     { id: 'cyrenaica', name: 'Cyrenaica', continent: 'north_africa', parts: [{ c: '434', box: [21.5, 25.5, 26, 34] }] },
@@ -136,7 +114,6 @@ export default {
     { id: 'egypt', name: 'Egypt', continent: 'north_africa', parts: [{ c: '818', box: [30.2, 37, 26, 32] }] },
   ],
   edges: [
-    // land borders (every pair of shapes that share a border)
     ['northern_iceland', 'western_iceland'], ['southern_iceland', 'western_iceland'], ['northern_iceland', 'southern_iceland'], ['northern_england', 'scotland'], ['northern_england', 'southern_england'], ['northern_norway', 'southern_norway'],
     ['northern_norway', 'northern_sweden'], ['finland', 'northern_norway'], ['karelia', 'northern_norway'], ['northern_sweden', 'southern_norway'], ['southern_norway', 'southern_sweden'], ['northern_sweden', 'southern_sweden'],
     ['finland', 'northern_sweden'], ['finland', 'karelia'], ['finland', 'novgorod'], ['ile_de_france', 'normandy'], ['aquitaine', 'normandy'], ['ile_de_france', 'lorraine'],
@@ -163,7 +140,6 @@ export default {
     ['aures', 'constantine'], ['constantine', 'ouargla'], ['constantine', 'tunisia'], ['aures', 'djelfa'], ['djelfa', 'ouargla'], ['djelfa', 'sahara'],
     ['aures', 'ouargla'], ['ouargla', 'sahara'], ['ouargla', 'tunisia'], ['sahara', 'tunisia'], ['sahara', 'tripolitania'], ['tripolitania', 'tunisia'],
     ['sirte', 'tripolitania'], ['cyrenaica', 'sirte'], ['cyrenaica', 'western_desert'], ['egypt', 'western_desert'],
-    // sea crossings, as drawn on the reference board
     ['northern_iceland', 'scotland'], ['southern_iceland', 'ireland'],
     ['ireland', 'northern_england'],
     ['scotland', 'southern_norway'],

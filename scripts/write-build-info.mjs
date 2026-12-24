@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * Writes packages/server/dist/build-info.json: version, git commit and a build id
- * that is unique per build. Run as part of `npm run build` (server package).
- */
 import { execSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

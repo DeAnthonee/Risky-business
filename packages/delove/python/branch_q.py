@@ -1,6 +1,24 @@
-from __future__ import annotations
+"""branch_q.npy for a CPU export: every candidate's branch-and-score result, from the play log and the branch trace.
 
-__doc__ = "branch_q.npy for a CPU export: every candidate's branch-and-score result, from the play log and the branch trace."
+`delove_gpu.generate` writes branch_q.npy with the other arrays. On the CPU the branch player's per-option scores are
+in its trace (DELOVE_BRANCH_TRACE: one JSON line per branched decision with the options as candidate indexes and
+each option's mean score), and `npm run delove -- export` writes the rest. This lines the trace up with export's rows
+and writes <export>/<map>/branch_q.npy, the same array generate.py writes for the same games:
+
+    float32 [M], aligned with cand.npy: the mean branch score of the candidate's option at a branched decision (the
+    score the pick is made on), NaN where the candidate was not compared (unbranched decisions, fortify_to steps,
+    candidates outside the options, decisions of other players).
+
+    python packages/delove/python/branch_q.py --export runs/x-export --log runs/x/c0 runs/x/trace-c0.jsonl \
+        --log runs/x/c1 runs/x/trace-c1.jsonl --agents delove-branch@1
+
+Give the logs in the order they were passed to export (`--log a,b`), each with its trace file, and the same
+`--agents` and `--maps` as export's --only-agents and --maps. A trace line belongs to the branch player's next decision
+in the same game, seat and turn that it could have branched on (no pending conquest, not a fortify_to step, more
+than one candidate, choice = the trace's pick); every trace line must find its decision and every row count must
+match export's, else nothing is written.
+"""
+from __future__ import annotations
 
 import argparse
 import gzip

@@ -1,6 +1,26 @@
-from __future__ import annotations
+"""Which rollout player makes the stronger branch-and-score teacher: Jacob Sensei, or a Delove network (every seat, or
+the decider's seat only), and how many options per decision.
 
-__doc__ = "Which rollout player makes the stronger branch-and-score teacher: Jacob Sensei, or a Delove network (every seat, or"
+`jobs` writes a jobs file for delove_gpu.generate (or cloud/remote.py): every variant plays the SAME games (same tables,
+seeds and seats; only the branch seat's id differs, e.g. delove-branch@1:teacher / :net / :netself / :net:o4), so the
+comparison is paired game by game.
+
+- 4-10 players: one branch seat (moving round the table) among `--fillers` (default Jacob Sensei in every other seat:
+  the strongest opponent, and teacher seats play inside one kernel, so a table costs a lockstep step only per branch
+  decision; network fillers cost a step per move too), on league settings; compared on the branch seat's leaderboard
+  points (placement + kills).
+- 2 players: two variants head to head, both seat orders (mirrored), compared on win share.
+
+`report` reads the games' results (generate --results, or the results.jsonl files of a cloud run) and prints, per table
+size, each variant's mean points per game with a 95% interval, and each variant's paired difference to the baseline
+(game i of one variant against game i of the baseline, the same seed and seat), and the 2-player win shares.
+
+    python bench/rollout_compare.py jobs --variants teacher,net,netself --games 500 --out runs/netroll/compare.jobs
+    python -m delove_gpu.generate --jobs runs/netroll/compare.jobs --rollout-net delove@5 --ranker delove@5 \\
+        --teacher jacob-sensei@1 --horizon 1 --margin 0.01 --seed 401 --results runs/netroll/results.jsonl
+    python bench/rollout_compare.py report runs/netroll/results.jsonl --baseline teacher
+"""
+from __future__ import annotations
 
 import argparse
 import glob

@@ -1,6 +1,38 @@
-from __future__ import annotations
+"""Verify the GPU mirror against the engine in this checkout, and record it in engine-fingerprint.json.
 
-__doc__ = "Verify the GPU mirror against the engine in this checkout, and record it in engine-fingerprint.json."
+Run it on the training PC whenever `python packages/delove-gpu/delove_gpu/fingerprint.py check` (or the CI warning,
+or a StaleMirror error) says the engine changed:
+
+    .venv/Scripts/python packages/delove-gpu/verify.py [--games 500] [--model models/delove/delove@2.pt] [--models models/delove]
+
+1. builds the engine, self-play and Delove packages (skip with --no-build if they are current);
+2. plays fresh logged games with the current engine, new seeds every run (teacher vs teacher, risky@1 vs teacher,
+   random vs random to the turn limit, and delove@N vs teacher when --model is given), plus a small log exported
+   with the TypeScript encoder;
+3. replays every log through engine.py and fused.py (tests/replay.py): board, cards, phase and legal moves must be
+   identical at every step; checks the GPU encoder against the export, and the GPU network against the logged
+   network moves with --model;
+   with --models (a folder with delove-teacher@N.json and the ranker's .pt and .onnx), also the GPU teachers
+   (tests/teacher_replay.py: the logged pick at every step of the newest Sensei and of Jacob Sensei, jacob-sensei@1;
+   the matrix jacob2 suite for jacob-sensei@2 on every map, table size and setting, and as the rollout teacher),
+   branch and score at branch.ts's defaults and at the cycle settings, with Sensei and with Jacob as the rollout
+   teacher, with the points, kills and range scores at four seats, and with the ranker playing the rollouts
+   (DELOVE_BRANCH_ROLLOUT: every seat at two seats, the decider's seat at four) (tests/branch_replay.py against the
+   CPU's DELOVE_BRANCH_TRACE: options, exact mean scores, picks; rollout copies decided by a network near-tie
+   reported apart), the training-array writer (tests/export_check.py: bit for
+   bit against export) and the kernel's Math.log1p (tests/log1p_check.py);
+   with a CUDA device, generate.py's fast path too: k_teacher_run (8 lanes per game), where teacher seats whose decisions
+   are not recorded play their moves, which no replay reaches; three small tables (Classic 2p, Skirmish 4p, Greater
+   Europe 10p, Jacob Sensei 1 and 2 and the tuned Sensei in the fast seats) generated on the GPU must give the same training arrays,
+   game for game, as CPU play + export with the same seeds (tests/dataset_compare.py);
+4. only if everything matches, writes engine-fingerprint.json (hashes of the engine files the mirror copies, and
+   what was replayed). Commit it with the mirror changes.
+
+A mismatch means the mirror is wrong for this engine: fix packages/delove-gpu (never packages/engine), and run this
+again. Logs go to runs/gpu-verify/<date>-<seed>/ (ignored by git). On a shared machine, --parallel caps the CPU
+processes playing logs and --gpu-parallel the matrix replays on the GPU.
+"""
+from __future__ import annotations
 
 import argparse
 import datetime as dt

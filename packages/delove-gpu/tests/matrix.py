@@ -1,3 +1,15 @@
+"""The replay proof over every map, table size and covered setting: plays logged CPU games for each case of a suite
+(the TypeScript engine and agents, in parallel over the CPU's threads), then replays every log through the GPU
+(tests/replay.py --fused: board, cards, phase and legal moves at every step; the teacher's logged pick at every step
+of delove-teacher@1, delove-teacher@2, jacob-sensei@1 and jacob-sensei@2 seats; tests/branch_replay.py for branch games) and prints one
+table.
+
+    python tests/matrix.py --suite rules --out runs/gpu-verify/matrix [--seed 7] [--scale 1] [--models models/delove]
+    python tests/matrix.py --suite rules --out ... --only greater_europe   # cases whose name contains this
+
+A case is `name map seats agents games [options JSON]`. Logs go to OUT/<name>/ with the case's options in
+options.json (replay.py reads them). Re-running skips logs that are complete and replays again.
+"""
 from __future__ import annotations
 
 import argparse
@@ -9,8 +21,6 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-
-__doc__ = "The replay proof over every map, table size and covered setting: plays logged CPU games for each case of a suite"
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))

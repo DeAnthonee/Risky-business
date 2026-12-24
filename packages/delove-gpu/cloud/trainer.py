@@ -1,6 +1,27 @@
-from __future__ import annotations
+"""The training pod's side of `remote.py train` (runs on a RunPod pod with the network volume at /workspace).
 
-__doc__ = "The training pod's side of `remote.py train` (runs on a RunPod pod with the network volume at /workspace)."
+TRAINING ONLY. cloud/trainer.sh sets the pod up (the commit, PyTorch) and runs this with the uploaded JOB/job.json:
+
+    {"name": "c9", "candidate": "c9-candidate", "init": "delove@5" or null, "train": true,
+     "train_args": ["--epochs", "1.5", ...],
+     "data": [{"dataset": "c9-a1", "map": "classic", "suffix": ":value#0.3"}, ...]}   # train.py's --data, in order
+
+0. earlier cycles' datasets (every "data" entry not named <name>-...) are unpacked first, while generation may still
+   be playing; then the trainer waits for JOB/go.json, which remote.py writes once generation is done:
+     {"steps": {"a1": {"dataset": "c9-a1", "maps": ["classic"], "parts": [{"tar": "incoming/c9/<pod>.tar.gz",
+                                                                            "member": "lanes/0/a1/<key>"}, ...]}}}
+   or {"abort": "<why>"}.
+1. merge: every step of "steps" whose datasets are not on the volume yet is merged from the generation pods' archives
+   (VOLUME/incoming/<name>/<pod>.tar.gz, lane after lane in the order remote.py merged them at home, so the folder is
+   the one a home merge writes), and each of its maps is kept on the volume as VOLUME/datasets/<dataset>/<map>.tar.gz
+   for later cycles; the incoming archives are then deleted.
+2. fetch: every dataset of "data" is unpacked from the volume onto the pod's own disk (WORK/data/<dataset>/<map>).
+3. train: train.py with the cycle's arguments (cycle.sh's), then export_onnx.py; JOB/result.tar.gz holds only
+   <candidate>.pt, .json, .onnx, .value.onnx and train.log (the arrays never leave the volume and the pod).
+
+JOB/status: preparing, training, packing, done, or failed: <why>. Standard library and NumPy (and train.py's PyTorch).
+"""
+from __future__ import annotations
 
 import argparse
 import json

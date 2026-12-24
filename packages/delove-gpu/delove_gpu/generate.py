@@ -1,6 +1,26 @@
-from __future__ import annotations
+"""Play self-play tables on the GPU (branch and score, the teacher, Delove networks) and write the training arrays
+`train.py` reads straight from the GPU: the format of `npm run delove -- export` (packages/selfplay/src/export.ts),
+no JSONL logs and no export step. Any map, table size (2-10 seats) and covered game setting.
 
-__doc__ = "Play self-play tables on the GPU (branch and score, the teacher, Delove networks) and write the training arrays"
+TRAINING ONLY. Every piece is a mirror checked by a replay test: the rules and the teacher (tests/replay.py,
+tests/matrix.py), branch and score (tests/branch_replay.py) and the encoder (tests/export_check.py). Games are
+numbered and seeded as `play` does (game i of a table: gameSeed(seed, i), seats in the listed order, each seat's
+stream mixSeed(seed, 0x5eed + seat)), so a table here is the same set of games as on the CPU.
+
+    python -m delove_gpu.generate --models models/delove --ranker c2-candidate --horizon 1 --margin 0.01 \\
+        --table "c2d 2000 delove-branch@1,delove@2" --table 'mb 600 delove-branch@1,delove-teacher@2 {"map":"skirmish"}' \\
+        --seed 303 --out data/delove/g3
+
+Tables with the same configuration (map, seats, settings) share one engine; configurations run one after another,
+each map's arrays going to OUT/<map>/ (several configurations on one map append to the same folder, like export).
+`--jobs FILE` reads a jobs file (`name games agents [options JSON]` per line, as generate.sh / cycle.sh take).
+
+Stage tables (the range specialists, delove_gpu/stage.py): agents `A,B,C,D,E,F>X,Y,Z` play a lead-in until 3 players
+are left, then X,Y,Z take over and only that part is recorded; `pos:FILE>X,Y` starts every game from a positions
+file's 2-alive moments; `split:60/40>X,Y` (options with maxPlayers: the table size) starts every game from a ratio
+scenario drawn from its seed (packages/selfplay/src/scenario.ts, asked for through node).
+"""
+from __future__ import annotations
 
 import argparse
 import json

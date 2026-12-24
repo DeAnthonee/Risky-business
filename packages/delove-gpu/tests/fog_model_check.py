@@ -1,3 +1,16 @@
+"""A network trained with fog inputs (train.py --fog-dropout, "fogInputs" in its .json) loads and plays on the GPU.
+
+The GPU mirror plays full boards only, and a fog model on a full board reads the full-board features with its fog
+columns at 0 (fog.ts fogInputs(f, map, fogged=false); net-agent.ts feeds it that on the CPU). load_delove wraps such a
+network in play.FogInputs, which appends the zero columns. Checks:
+1. load: the model loads, wrapped, with one more territory and global column than the mirror's encoder makes;
+2. inputs: the wrapper's inputs equal packages/delove/python/fog.py fog_inputs(..., fogged=False) bit for bit (fog.py is
+   checked against fog.ts by test_fog.py);
+3. play: games logged on the CPU with the model's ONNX seat (Node) are replayed on the GPU (tests/replay.py --net) and
+   every top move must be the same, except fp32 near-ties between ONNX Runtime and PyTorch (as in verify.py --model).
+
+    python tests/fog_model_check.py --model <models>/delove@12.pt --out runs/gpu-verify/fog-model [--games 20]
+"""
 from __future__ import annotations
 
 import argparse
@@ -10,8 +23,6 @@ from pathlib import Path
 
 import numpy as np
 import torch
-
-__doc__ = "A network trained with fog inputs (train.py --fog-dropout, \"fogInputs\" in its .json) loads and plays on the GPU."
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))

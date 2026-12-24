@@ -1,6 +1,19 @@
-from __future__ import annotations
+"""Merge the outputs of several GPU workers into one cycle step, exactly as a local GPU step leaves it.
 
-__doc__ = "Merge the outputs of several GPU workers into one cycle step, exactly as a local GPU step leaves it."
+Each worker (remote.py) plays whole configurations of a step and writes, like `delove_gpu.generate`, one training-array
+folder per map and a summary JSON. A map whose configurations went to several workers has several folders; this joins
+them into one DATA/<name>-<step>/<map> folder in export's format (rows appended worker after worker, `cand_offset`
+continued, `game` renumbered, features.json counts summed), and the summaries into the step's gpu.json (tables, branch
+statistics, groups and per-map export counts), so training, summary.mjs and the dashboard read it unchanged.
+
+Rows keep their order within a game, so tests/dataset_compare.py finds the same games in a merged folder as in one
+written by a single local run of the same tables and seed.
+
+    python cloud/merge.py --part a/gpu.json a/data --part b/gpu.json b/data --out data/delove/c7-big --summary runs/delove/c7/big/gpu.json
+
+Standard library and NumPy only (no PyTorch, no GPU).
+"""
+from __future__ import annotations
 
 import argparse
 import json

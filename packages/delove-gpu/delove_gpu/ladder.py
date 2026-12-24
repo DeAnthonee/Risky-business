@@ -1,6 +1,19 @@
-from __future__ import annotations
+"""Ladder matches (candidate vs best, mirrored pairs) on the GPU: the same games as `npm run delove -- ladder`.
 
-__doc__ = "Ladder matches (candidate vs best, mirrored pairs) on the GPU: the same games as `npm run delove -- ladder`."
+EVALUATION ONLY. A match here is packages/selfplay/src/ladder.ts's `runMatch` played by the GPU mirror: game i is
+seeded gameSeed(seed, floor(i / 2)) and seated by `matchSeats` (the candidate on even seats in even games, on odd
+seats in odd games), the turn limit is a draw, and the result is `summarizeMatch` plus the leaderboard view (points,
+bestPoints, pointsDiff, meanPlacement, killsPerGame) and `promotionDecision`, printed as the CLI prints it. Network
+seats play from their `.pt` weights in fp32 (the ONNX model's top move but for rare near-ties, tests/replay.py --net).
+
+    python -m delove_gpu.ladder --models models/delove --candidate c5-candidate --best delove@3 --players 6 \\
+        --games 200 --seed 42 --options '{"map":"world"}'
+
+Many matches at once (cycle.sh's gates): `--gates FILE --out DIR`, one match per line
+`I K BEST PLAYERS GAMES SEED [OPTIONS JSON]`, each written to DIR/gI-K.json (skipped when it exists). Every match of
+one configuration (map, seats, settings) shares one engine, with as many games in flight as fit in --gpu-gb.
+"""
+from __future__ import annotations
 
 import argparse
 import contextlib

@@ -1,3 +1,28 @@
+"""Offline checks of the cloud tooling (cloud/merge.py, cloud/remote.py): no GPU, no pods, no API key.
+
+1. merge: a real training-array folder is cut into K worker folders (games dealt round-robin, each written as
+   generate.py would: rows in order, cand_offset from 0, games numbered from 0) and merged back with cloud/merge.py;
+   the merged folder must hold exactly the same games, bit for bit (tests/dataset_compare.py's game hashes), and the
+   same row and candidate counts. Also checks the merged gpu.json tables and branch statistics.
+2. plan: remote.py's split puts every configuration of the jobs files on exactly one lane, and the lane scripts and
+   jobs lines it uploads parse back to the same tables (parse_table).
+3. run: remote.py end to end against a fake RunPod API, fake pods and a fake clock: every pod is terminated on every
+   path and no upload tar (it holds the models) is left behind; a pod that is never reachable, an upload that fails,
+   a worker that fails and a lane that delivers nothing are each replaced, and the run still merges every game into
+   DATA/<name>-<step>/ and OUT/<step>/; a slot that never gets a working pod exits 1 after the healthy pod's lanes
+   were downloaded; Ctrl+C mid-upload terminates everything; with --volume the pods run in the volume's data center,
+   their archives stay on it (only gpu.json, logs and features.json come home unless --home-copy) and volume.json lists
+   them in merge order (with --data and --jobs).
+4. trainer: cloud/trainer.py merges those archives into the same games, keeps the dataset on the volume, unpacks it
+   again for a later cycle and handles an abort (with --data and --jobs).
+5. train: `remote.py train` end to end against a fake API, pod and clock (see check_train); the API key only in the
+   Authorization header.
+6. pack cache: `remote.py train --push-missing` packs from a home cache (cached_pack): packed once, reused while the
+   folder is unchanged, packed again (and the old pack removed) after a change; in check_train's push scenario every
+   pack is made before the first pod is rented.
+
+    python tests/cloud_check.py --data data/delove/c6-micro/skirmish [--games 600] [--jobs packages/delove/scripts/cycles/c6-big.jobs]
+"""
 from __future__ import annotations
 
 import argparse
@@ -8,8 +33,6 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
-
-__doc__ = "Offline checks of the cloud tooling (cloud/merge.py, cloud/remote.py): no GPU, no pods, no API key."
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))

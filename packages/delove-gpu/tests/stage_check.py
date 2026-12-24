@@ -1,3 +1,31 @@
+"""The proof for stage games (delove_gpu/stage.py): the GPU generator plays the same stage games as the CPU and writes
+the same training arrays, bit for bit.
+
+For each case, the same table is played twice: on the CPU (`npm run selfplay -- play` with the TypeScript engine and
+agents, logged, then `export --only-agents delove-branch@1`) and on the GPU (generate.py). Then:
+- every game must end the same way on both: winner, turns, the turn the stage began and who played each seat in it;
+- the two datasets must hold the same games, row for row (tests/dataset_compare.py's game hashes: board, global and
+  candidate features, choices, z, points, seats).
+
+One exception, a ranker near-tie: the branch seat's options come from the ranker network (ONNX in Node, PyTorch here,
+and different GPUs round differently), so two logits within --near-tie of each other can swap order and the seat picks
+another move. Such a game is reported, with the logits and the margin, and does not fail when all of these hold: it ends
+the same way (winner, turns, stage, points), its rows are identical up to the first one that differs, only the choice
+differs there, and the smallest gap between the ranker's top logits at that position (the branch's options and the next
+one, recomputed here from the row) is below --near-tie. Anything else fails. So that systematic drift cannot pass as
+near-ties, at most --max-flips-case games per case (1) and --max-flips-share of all the run's games (2%) may be
+tolerated: past either cap the check fails even when every flip qualifies. The last line counts them ("ranker near-tie
+flips N"), and verify.py's summary reports it. (Seen once on an RTX 4090 on 2026-10-22: result unchanged; one late pick
+flipped on a ranker near-tie, 1 game of 36 in lead-classic-4p-2, which the 4060 at home did not reproduce.)
+
+Cases cover a lead-in by teachers (the fast kernel's stop at N players alive), a lead-in with network seats (the
+step-by-step path), settings (capitals, exponential cards, blizzards), and positions from game records
+(tests/stage_records.mjs writes them; `positions` extracts the 3- and 2-alive moments; fog switched off), and ratio
+scenarios (`split:`, packages/selfplay/src/scenario.ts: 2 and 3 survivors at 6-10 seat tables, Capital Conquest,
+blizzards, card modes; the GPU asks node for the same positions).
+
+    python tests/stage_check.py --models <models> --out runs/gpu-verify/stage [--scale 1] [--seed 5]
+"""
 from __future__ import annotations
 
 import argparse
@@ -9,8 +37,6 @@ import sys
 import time
 from collections import Counter
 from pathlib import Path
-
-__doc__ = "The proof for stage games (delove_gpu/stage.py): the GPU generator plays the same stage games as the CPU and writes"
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))

@@ -1,11 +1,29 @@
+"""Compare two branch-and-score settings on the GPU by leaderboard points: one delove-branch@1 seat against a fixed
+field (delove@3 and one Sensei 2), the same games (seeds, seats, opponents) played once per setting, so each game is a paired comparison.
+
+    python scripts/score_compare.py jobs OUT.jobs [--scale 1]       # the tables: 2p Classic, 4/6/10p on four maps
+    python -m delove_gpu.generate --jobs OUT.jobs --seed 7 --horizon 1 --margin 0.01 --ranker delove@3 \\
+        --teacher delove-teacher@2 --score share  --results share.jsonl
+    python -m delove_gpu.generate ... --score points --results points.jsonl
+    python scripts/score_compare.py report share.jsonl points.jsonl
+
+Or head to head, every score at the same tables (GPU-only seats delove-branch@1:share / :points / :kills, spread
+round the table in every order, from every seat; one run instead of one per score, and each game is still a pair):
+
+    python scripts/score_compare.py h2h-jobs OUT.jobs [--variants share,points,kills] [--sizes 4:520,6:528] [--maps world]         [--net delove@6 --other jacob-sensei@1]
+    python -m delove_gpu.generate --jobs OUT.jobs ... --results h2h.jsonl
+    python scripts/score_compare.py h2h-report h2h.jsonl
+
+The report gives, per table size, the branch seat's mean points (placement + kills, finalPlacements / gamePoints as
+the leaderboard scores them; a turn-limit game scores last place for everyone), the paired difference B - A with a
+95% interval, win share, kills per game and the turn-limit rate.
+"""
 from __future__ import annotations
 
 import argparse
 import json
 import math
 from collections import defaultdict
-
-__doc__ = "Compare two branch-and-score settings on the GPU by leaderboard points: one delove-branch@1 seat against a fixed"
 
 BR = "delove-branch@1"
 NET, SENSEI = "delove@3", "delove-teacher@2"

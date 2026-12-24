@@ -1,6 +1,18 @@
-from __future__ import annotations
+"""How often cheaper branch settings pick what the full search picks, and what they save: plays a table with
+generate.py's Group (the full settings decide every move), and at each decision of the branch player also runs every
+variant from the same position and the same streams (the seat's stream is put back afterwards), counting the decisions
+where the variant's move differs and timing the variant's rollouts.
 
-__doc__ = "How often cheaper branch settings pick what the full search picks, and what they save: plays a table with"
+TRAINING ONLY, a measurement: the variants are options of generate.py (--rollouts, --options, --skip), never defaults.
+
+    python bench/branch_agreement.py --models models/delove --games 128 --seconds 900 \\
+        --table 'ge10a 128 delove-branch@1,jacob-sensei@1,... {"map":"greater_europe",...}' \\
+        --variant rollouts=4 --variant rollouts=3 --variant skip=occupy,place --variant options=2
+
+(run from packages/delove-gpu). Prints one JSON object: per variant the decisions compared, the share with the same
+move, the branched decisions, the rollout seconds and moves against the full search's.
+"""
+from __future__ import annotations
 
 import argparse
 import copy

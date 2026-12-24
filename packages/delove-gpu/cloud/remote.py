@@ -1,6 +1,47 @@
-from __future__ import annotations
+"""Play a cycle's GPU steps on rented cloud GPUs (RunPod), and leave their training arrays and gpu.json exactly where a
+local GPU step leaves them (DATA/<name>-<step>/<map>/, OUT/<step>/gpu.json and gpu.log).
 
-__doc__ = "Play a cycle's GPU steps on rented cloud GPUs (RunPod), and leave their training arrays and gpu.json exactly where a"
+TRAINING ONLY, run from the training PC. The tables are split by configuration (map, seats, settings: the unit
+`delove_gpu.generate` plays in one engine) over lanes, a lane being one generate process on one GPU (pods x GPUs per
+pod x processes per GPU). Each configuration plays whole on one lane, with the same tables, seed and branch settings as
+at home, so its games are the same games (tests/dataset_compare.py checks it); configurations are assigned
+longest-first by their measured cost (the "games in s (batch B)" lines of earlier gpu.log files).
+
+    # the plan and its estimated cost (no pods, no key needed)
+    python cloud/remote.py plan --name c7 --step big=packages/delove/scripts/cycles/c7-big.jobs --lanes 6 \\
+        --timings runs/delove/c6/big/gpu.log
+    # the same, then launch, wait, download, merge and terminate (needs RUNPOD_API_KEY in the environment)
+    python cloud/remote.py run --name c7 --step big=... --pods 6 --models models/delove --data data/delove \\
+        --out runs/delove/c7 --max-gpu-hours 6 --yes -- --seed 307 --ranker delove@3 --teacher jacob-sensei@1 ...
+    python cloud/remote.py pods                   # this account's delove-* pods, running or not
+    python cloud/remote.py terminate --all        # terminate every delove-* pod (after a crash of this script)
+    # train a candidate on one cloud GPU from a network volume (README "Cloud training"; train.py's arguments after --)
+    python cloud/remote.py train --name c9 --candidate c9-candidate --init delove@5 --models models/delove --out runs/delove/c9 \
+        --volume <id> --data c9-a1/classic --data c6-big/world#0.3 --yes -- --epochs 1.5 --amp
+    python cloud/remote.py volume info <id>       # or: volume create --dc EU-RO-1 --size 50 [--yes]
+
+Everything after `--` goes to delove_gpu.generate unchanged (cycle.sh builds it as for a local GPU step).
+
+One bad pod never sinks the run: a pod that is not reachable in time, fails its upload or start, or ends with lanes
+unplayed is terminated and replaced (--replacements, --ready-minutes). Every configuration is its own generate run
+with its own gpu.json, and each one that finishes is kept (OUT/remote/units/<step>/<key>/), also from a pod cut at its
+time limit (it is told to pack what it finished first): a step is merged once all its configurations are kept, and
+running the same command again plays only the missing ones (OUT/<step>/gpu.partial.json lists them;
+--accept-partial merges what there is). The run exits 1 when a step is left incomplete.
+
+The time limit is per planned pod (a slot): --max-gpu-hours / (pods x GPUs) of billed pod time, counted from the
+moment each pod is rented (a pod that RunPod only places late loses nothing); a replacement gets what its slot has
+left. Before launching, RunPod's stock of the GPU type is read (--capacity-wait: wait for it; nothing is billed
+while waiting); a pod RunPod cannot place is asked for again every minute for up to --capacity-wait minutes.
+
+Pods end on every path: this script terminates each pod as soon as its arrays are downloaded, and every pod it
+created on failure, timeout or Ctrl+C (and the ids are kept in OUT/remote/pods.json for `terminate`). Inside each pod
+a watchdog terminates it at its slot's deadline even if this script dies (runpodctl, with the pod's own key). The
+API key is read from RUNPOD_API_KEY and only ever sent in the Authorization header: never printed or written.
+The models are uploaded only to these pods; the worker deletes them once its games are played and terminating a pod
+destroys its disk.
+"""
+from __future__ import annotations
 
 import argparse
 import datetime as dt

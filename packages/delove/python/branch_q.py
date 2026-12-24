@@ -1,24 +1,6 @@
-"""branch_q.npy for a CPU export: every candidate's branch-and-score result, from the play log and the branch trace.
-
-`delove_gpu.generate` writes branch_q.npy with the other arrays. On the CPU the branch player's per-option scores are
-in its trace (DELOVE_BRANCH_TRACE: one JSON line per branched decision with the options as candidate indexes and
-each option's mean score), and `npm run delove -- export` writes the rest. This lines the trace up with export's rows
-and writes <export>/<map>/branch_q.npy, the same array generate.py writes for the same games:
-
-    float32 [M], aligned with cand.npy: the mean branch score of the candidate's option at a branched decision (the
-    score the pick is made on), NaN where the candidate was not compared (unbranched decisions, fortify_to steps,
-    candidates outside the options, decisions of other players).
-
-    python packages/delove/python/branch_q.py --export runs/x-export --log runs/x/c0 runs/x/trace-c0.jsonl \
-        --log runs/x/c1 runs/x/trace-c1.jsonl --agents delove-branch@1
-
-Give the logs in the order they were passed to export (`--log a,b`), each with its trace file, and the same
-`--agents` and `--maps` as export's --only-agents and --maps. A trace line belongs to the branch player's next decision
-in the same game, seat and turn that it could have branched on (no pending conquest, not a fortify_to step, more
-than one candidate, choice = the trace's pick); every trace line must find its decision and every row count must
-match export's, else nothing is written.
-"""
 from __future__ import annotations
+
+__doc__ = "branch_q.npy for a CPU export: every candidate's branch-and-score result, from the play log and the branch trace."
 
 import argparse
 import gzip
@@ -36,7 +18,6 @@ LOG_TS = HERE.parents[1] / "selfplay" / "src" / "log.ts"
 
 
 def rule_keys() -> list[str]:
-    """RULE_KEYS of packages/selfplay/src/log.ts (the order of a record's `rules` flags)."""
     m = re.search(r"export const RULE_KEYS = \[(.*?)\]", LOG_TS.read_text(encoding="utf8"))
     if not m:
         raise SystemExit(f"RULE_KEYS not found in {LOG_TS}")
@@ -44,7 +25,6 @@ def rule_keys() -> list[str]:
 
 
 def shards(log_dir: str) -> list[str]:
-    """export.ts decisionShards: decisions-*.jsonl(.gz), sorted by name."""
     return [os.path.join(log_dir, f) for f in sorted(os.listdir(log_dir)) if re.match(r"^decisions-.*\.jsonl(\.gz)?$", f)]
 
 
@@ -58,7 +38,6 @@ def records(log_dir: str):
 
 
 def read_trace(path: str) -> dict[tuple[str, int], list[dict]]:
-    """Trace lines by (game, seat), in the order they were written."""
     out: dict[tuple[str, int], list[dict]] = defaultdict(list)
     with open(path, encoding="utf8") as f:
         for line in f:
@@ -69,7 +48,6 @@ def read_trace(path: str) -> dict[tuple[str, int], list[dict]]:
 
 
 def matches(rec: dict, t: dict, skip: set[str]) -> bool:
-    """Could `rec` be the decision trace line `t` was written for?"""
     st, cands = rec["state"], rec["cands"]
     if rec["turn"] != t["turn"] or st.get("pending") is not None or st.get("fortifyFrom", -1) >= 0 or len(cands) < 2:
         return False
@@ -80,7 +58,6 @@ def matches(rec: dict, t: dict, skip: set[str]) -> bool:
 
 
 def build(pairs: list[tuple[str, str]], agents: list[str] | None, maps: list[str] | None, skip: set[str]):
-    """{map: (q rows float32 [M], candidate counts per decision)} and the number of trace lines used."""
     fog = rule_keys().index("fogOfWar")
     out: dict[str, tuple[list[np.ndarray], list[int]]] = {}
     used = 0
@@ -94,7 +71,7 @@ def build(pairs: list[tuple[str, str]], agents: list[str] | None, maps: list[str
                 continue
             qs, counts = out.setdefault(rec["map"], ([], []))
             if (rec.get("rules") or [0] * (fog + 1))[fog] or rec["choice"] < 0:
-                continue  # export skips these too
+                continue
             q = np.full(len(rec["cands"]), np.nan, dtype=np.float32)
             key = (rec["game"], rec["seat"])
             ls = lines.get(key, [])
@@ -102,7 +79,7 @@ def build(pairs: list[tuple[str, str]], agents: list[str] | None, maps: list[str
             if k < len(ls) and matches(rec, ls[k], skip):
                 t = ls[k]
                 for i, mean in zip(t["options"], t["means"]):
-                    q[i] = np.float32(mean)  # the double rounded once, as generate.py stores it
+                    q[i] = np.float32(mean)
                 ptr[key] = k + 1
                 used += 1
             qs.append(q)

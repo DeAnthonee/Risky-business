@@ -1,20 +1,3 @@
-"""The fog guesser: a small network that guesses what is behind the fog (docs/delove-fog.md section 4.5).
-
-From a decision's seat view (fog.py's transform of the full-board features, exactly what a fogged seat is shown), it
-predicts for every territory a distribution over its owner (seat slots 0-9 relative to the decider, then the Neutral)
-and over its armies in bins (ARMY_BINS). Only hidden territories are trained and used. The fog sampler
-(packages/delove/src/fog-guesser.ts, fog-sampler.ts) draws hidden owners and armies from it.
-
-The (view, truth) pairs come for free from any cycle's full-board arrays: the view is fog.py's transform of the
-features, the truth is the untouched features. Each recorded seat's decisions in a game are replayed in order to rebuild
-what it saw before (MEMORY columns: each territory's last-seen owner, armies and age, as fog-sampler.ts's FogTracker
-keeps them); --no-memory leaves them out (the current view only).
-
-    python fog_guess.py --data <dataset dir> [<dataset dir> ...] --out models/delove/fog-guess@1 [--per 15000]
-
-writes <out>.pt, <out>.onnx (inputs territory [B, T, TF + 1], global [B, GF + 1], adj [T, T]; output guess
-[B, T, OWNERS + BINS]) and <out>.json (config, the bins, held-out metrics).
-"""
 import argparse
 import json
 import os
@@ -29,9 +12,8 @@ from delove_model import Block, mlp
 from fog import MAX_SLOTS, FogMap, fog_inputs
 
 FOG_GUESS_VERSION = 2
-OWNERS = MAX_SLOTS + 1  # seat slots 0-9, then the Neutral
+OWNERS = MAX_SLOTS + 1
 NEUTRAL_CLASS = MAX_SLOTS
-# army bins: [lo, hi] inclusive; the last is open-ended
 ARMY_BINS = [[1, 1], [2, 2], [3, 4], [5, 8], [9, 16], [17, 10**9]]
 BINS = len(ARMY_BINS)
 
@@ -65,13 +47,10 @@ def army_bin(armies):
     return b
 
 
-# memory columns appended to each territory (phase 2): the last-seen owner (slot 0-9 or the Neutral), seen at all,
-# last-seen armies (log scale as the encoder's), rounds since (/10, at most 3). 0 on visible territories.
 MEMORY = OWNERS + 3
 
 
 def memory_columns(last_owner, last_armies, last_round, now_round, hidden):
-    """last_owner [T] (-1: never seen), last_armies [T], last_round [T], now_round, hidden [T] -> [T, MEMORY]."""
     T = len(last_owner)
     m = np.zeros((T, MEMORY), dtype=np.float32)
     seen = hidden & (last_owner >= 0)
@@ -83,10 +62,6 @@ def memory_columns(last_owner, last_armies, last_round, now_round, hidden):
 
 
 class Data:
-    """One dataset folder's (view, truth) examples, from whole games so each seat's memory can be rebuilt: games are
-    taken until `per` training examples (and per/5 held-out ones, from other games) are collected, every `every`-th
-    decision of each recorded seat."""
-
     def __init__(self, folder, per, rng, val_fraction=0.1, memory=True, every=3):
         with open(os.path.join(folder, "features.json")) as f:
             info = json.load(f)
@@ -103,7 +78,7 @@ class Data:
         glob = np.load(os.path.join(folder, "global.npy"), mmap_mode="r")
         game = np.asarray(np.load(os.path.join(folder, "game.npy"), mmap_mode="r"))
         seat = np.asarray(np.load(os.path.join(folder, "seat.npy"), mmap_mode="r"))
-        order = np.argsort(game, kind="stable")  # each game's decisions, in recorded (chronological) order
+        order = np.argsort(game, kind="stable")
         bounds = np.searchsorted(game[order], np.arange(game.max() + 2))
         games = rng.permutation(np.unique(game))
         n_val = max(1, int(len(games) * val_fraction))
@@ -123,8 +98,6 @@ class Data:
             self.parts[part] = {k: torch.cat([c[k] for c in chunks]) if k != "players" else np.concatenate([c[k] for c in chunks]) for k in chunks[0]}
 
     def _game(self, territory, glob, seats, every, rng):
-        """One game's examples: the seat view of every `every`-th decision of each seat (random phase), with that
-        seat's memory of what it saw at its earlier decisions."""
         fm = self.fm
         x_t, x_g = fog_inputs(territory, glob, np.ones(len(territory), dtype=bool), fm)
         hidden = x_t[:, :, fm.TF] == 1
@@ -166,7 +139,6 @@ class Data:
         gi = self.fm.g
         target_owner = np.where(hidden & (owner >= 0), owner, -1)
         target_bin = np.where(hidden & (owner >= 0), army_bin(armies), -1)
-        # owners a hidden territory can have: the other seats still alive, and the Neutral
         allowed = np.zeros((len(territory), OWNERS), dtype=bool)
         for k in range(1, MAX_SLOTS):
             allowed[:, k] = (glob[:, gi[f"slot{k}_present"]] == 1) & (glob[:, gi[f"slot{k}_alive"]] == 1)
@@ -197,8 +169,6 @@ def losses(model, d, idx, adj, device):
 
 @torch.no_grad()
 def evaluate(model, data, device, batch=512):
-    """Held-out metrics per player count: owner accuracy of the top guess and of one draw (the sampler draws), owner
-    log-loss, the uniform draw's accuracy (one of the allowed owners at random), army-bin accuracy."""
     model.eval()
     acc = {}
     for d in data:

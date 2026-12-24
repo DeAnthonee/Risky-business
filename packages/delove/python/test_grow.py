@@ -1,4 +1,3 @@
-"""Checks for --grow-rounds (network surgery; CPU, no data): python packages/delove/python/test_grow.py"""
 import torch
 
 from delove_model import DeloveNet, grow_rounds

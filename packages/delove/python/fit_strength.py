@@ -1,21 +1,3 @@
-"""Fit Delove's strength meter: which shares of the board predict how a player finishes.
-
-    .venv/Scripts/python packages/delove/python/fit_strength.py runs/delove/strength/games \
-        --out models/delove/strength.json [--every 10]
-
-Reads v3 decision logs (they carry each seat's final leaderboard points), takes every `every`-th decision, and for
-the deciding seat computes its share against the players still alive of: armies, income (next turn's reinforcements),
-territories, cards and continents held. It then fits the weights w so that sum(w * share) best predicts the seat's
-points scaled to 0..1, on 80% of the games, and reports on the other 20%:
-
-  - R^2 and rank correlation of the meter against final points;
-  - how often the meter orders two seats of the same game, seen at the same step, the way they finished;
-  - the same for the hand-picked weights branch-and-score used so far (armies .3, income .3, territories .15,
-    cards .15, continents .1).
-
-The weights are written as JSON for src/branch.ts (DELOVE_STRENGTH=<file>): non-negative, summing to 1, like the
-hand-picked ones, so branch scores stay on the same 0..1 scale.
-"""
 import argparse
 import glob
 import gzip
@@ -45,7 +27,7 @@ def shares(rec, conts):
             tot["territories"][o] += 1
             tot["armies"][o] += armies[t]
     for s in alive:
-        tot["armies"][s] += seats[s][2]  # armies still to place
+        tot["armies"][s] += seats[s][2]
         tot["income"][s] = seats[s][3]
         tot["cards"][s] = seats[s][1]
     for c in conts:
@@ -89,7 +71,6 @@ def rank_corr(a, b):
 
 
 def pair_accuracy(rows, score):
-    """Same game, steps close together: does the meter order two seats the way they finished?"""
     by_game = {}
     for r, s in zip(rows, score):
         by_game.setdefault(r[0], []).append((r[1], r[2], s, r[5]))
@@ -122,8 +103,6 @@ def main():
     X = lambda rs: np.array([r[3] for r in rs])
     y = lambda rs: np.array([r[5] for r in rs])
 
-    # Non-negative least squares on the shares (a projected gradient keeps every weight >= 0), no intercept beyond
-    # what the shares carry: an even position (every share 1/n) must score the same for every n.
     Xt, yt = X(train), y(train)
     w = np.full(len(KEYS), 1.0 / len(KEYS))
     b = 0.0
@@ -134,8 +113,6 @@ def main():
         b -= 0.5 * float(np.mean(pred - yt))
     fitted = {k: float(v) for k, v in zip(KEYS, w / w.sum())}
 
-    # Pairwise fit: what branch and score needs is ordering, so also fit logistic regression on share differences
-    # between two seats of the same game seen close together, predicting which one finished higher.
     def pairs_of(rs):
         by_game = {}
         for r in rs:
@@ -151,12 +128,10 @@ def main():
         return np.array(dx), np.array(dy)
 
     px, py = pairs_of(train)
-    # Shares differ by ~0.1-0.4 between seats, so the logistic needs a large step to converge.
     wp = np.zeros(len(KEYS))
     for _ in range(20000):
         p = 1 / (1 + np.exp(-(px @ wp)))
         wp -= 20.0 * (px.T @ (p - py)) / len(py)
-    # Branch scores need weights >= 0 summing to 1 (a share score on the 0..1 scale): clip, then renormalise.
     wp = np.maximum(wp, 0.0)
     pairwise = {k: float(v) for k, v in zip(KEYS, wp / max(wp.sum(), 1e-9))}
 
@@ -173,7 +148,6 @@ def main():
     maps = sorted({r[6] for r in rows})
     candidates = {"regression": fitted, "pairwise": pairwise, "hand": HAND}
     reports = {name: report(wts) for name, wts in candidates.items()}
-    # The weights written out: whichever orders held-out pairs best (the job branch and score gives them).
     best = max(reports, key=lambda n: reports[n]["pair_accuracy"])
     result = dict(
         weights=candidates[best],

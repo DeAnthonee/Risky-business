@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Cycle 15's fog and horde gates (research plan), run after both base candidates' cycle.sh gates. They stay out of
-# cycle.sh's gate list on purpose: scripts/sprt.mjs pools every 4+ player gate against the base, and promotion follows
-# the no-fog pooled points only. From the repo root:
-#
-#   DELOVE_MODELS=<models> OUT=<runs>/c15 bash packages/delove/scripts/cycles/c15-extra-gates.sh
-#
-# Fog: each candidate (CANDIDATES, default "c15-candidate c151-candidate") against BASE (default delove@11),
-# jacob-sensei@1 and jacob-sensei@2 at 4 and 6 players, 200 mirrored games each, with packages/delove/configs/
-# gen5-randomfog.json's settings (fog of war, capitals, 8 blizzards, progressive cards). Horde: npm run delove:horde
-# with (b) against (a), seed 1. Results: OUT/extra-gates/summary.md. Finished chunks are kept.
 set -euo pipefail
 export DELOVE_MODELS=${DELOVE_MODELS:?}
 out=${OUT:?}/extra-gates

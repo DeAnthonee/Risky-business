@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Measure one branch-and-score setting: delove-branch@1 against an opponent (default delove-teacher@2), GAMES games
-# in each seat order (same seeds for every variant, so variants differ only by the setting), from the repo root:
-#
-#   GAMES=1000 bash packages/delove/scripts/branch-variant.sh runs/delove/bvar o3r4 DELOVE_BRANCH_OPTIONS=3 DELOVE_BRANCH_ROLLOUTS=4
-#
-# OPPONENT may list several agents (OPPONENT=delove-teacher@2,delove@2,risky@1 for a 4-player table; the branch
-# player sits first, then last). Prints the branch player's score (with more players: its share of wins) and the time
-# per game (one process's game time, with PARALLEL processes busy).
-# OPPONENT, OPTIONS (game settings JSON), SEED, PARALLEL (default 26) and CHUNK (default 25) as for generate.sh.
 set -euo pipefail
 out=$1; name=$2; shift 2
 games=${GAMES:-1000}; opp=${OPPONENT:-delove-teacher@2}; options=${OPTIONS:-}

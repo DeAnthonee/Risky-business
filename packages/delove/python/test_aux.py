@@ -1,4 +1,3 @@
-"""Checks for the rollout head (train.py --aux-rollout; CPU, no data): python packages/delove/python/test_aux.py"""
 import math
 
 import torch
@@ -32,7 +31,7 @@ def test_default_forward_and_config_unchanged():
     b = batch()
     adj = torch.ones(5, 5)
     out = withaux(b["territory"], b["glob"], adj, b["cand"], b["cand_from"], b["cand_to"], b["cand_batch"])
-    assert len(out) == 2  # the ONNX export calls this form
+    assert len(out) == 2
     _, _, r = withaux(b["territory"], b["glob"], adj, b["cand"], b["cand_from"], b["cand_to"], b["cand_batch"], aux=True)
     assert r.shape == (3,) and bool(((r > 0) & (r < 1)).all())
 
@@ -42,7 +41,6 @@ def test_old_weights_load_into_an_aux_network():
     model = net(True)
     missing, unexpected = model.load_state_dict(old, strict=False)
     assert not unexpected and missing and all(k.startswith("rollout.") for k in missing)
-    # the policy and value are the old network's
     b = batch()
     adj = torch.ones(5, 5)
     ref = net(False)

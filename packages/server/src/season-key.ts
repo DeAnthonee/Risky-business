@@ -2,13 +2,6 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-/**
- * The season-archive password (RISK_SEASON_KEY) and its brute-force guard. The owner's chosen value may be short, so
- * wrong tries are limited per IP and in total: after `perIp` wrong tries an IP is locked out for `lockMs`, and after
- * `global` wrong tries from anyone within `lockMs` every attempt is refused until the window passes. A right password
- * clears its IP's count. Failures are logged without the attempted value. With a `file` (under RISK_DATA_DIR) the counts
- * and lockouts are saved on every change and read back at start, so a restart does not reset them.
- */
 export interface SeasonKeyLimits {
   perIp: number;
   global: number;
@@ -19,7 +12,6 @@ export const DEFAULT_SEASON_KEY_LIMITS: SeasonKeyLimits = { perIp: 5, global: 20
 
 export type SeasonKeyCheck = { ok: true } | { ok: false; status: 403 | 429; error: string; retryAfterSec?: number };
 
-/** Constant-time comparison of two strings of any length (both hashed first, so the length does not leak). */
 export function sameSecret(given: string, expected: string): boolean {
   const a = createHash('sha256').update(given).digest();
   const b = createHash('sha256').update(expected).digest();
@@ -27,7 +19,6 @@ export function sameSecret(given: string, expected: string): boolean {
 }
 
 export class SeasonKeyGuard {
-  /** Per IP: wrong tries, lockout end (0 = not locked) and the last wrong try (for pruning). */
   private byIp = new Map<string, { fails: number; until: number; at?: number }>();
   private globalFails: number[] = [];
 
@@ -36,7 +27,6 @@ export class SeasonKeyGuard {
     private limits: SeasonKeyLimits = DEFAULT_SEASON_KEY_LIMITS,
     private now: () => number = Date.now,
     private file: string | null = null,
-    /** The log label (another key guarded the same way, e.g. the seat pool's). */
     private label = 'season',
   ) {
     if (file && existsSync(file)) {
@@ -87,7 +77,6 @@ export class SeasonKeyGuard {
     return { ok: false, status: 403, error: 'Wrong password' };
   }
 
-  /** Forget IPs whose lockout is over and whose last wrong try is older than the window (in memory and in the file). */
   private prune(t: number) {
     let pruned = false;
     for (const [ip, e] of this.byIp) {
@@ -100,7 +89,6 @@ export class SeasonKeyGuard {
     if (pruned) this.save();
   }
 
-  /** IPs currently tracked (tests). */
   get tracked(): number {
     return this.byIp.size;
   }

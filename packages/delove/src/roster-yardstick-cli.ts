@@ -43,7 +43,6 @@ async function collect(server: string, data: string, recordsKey: string | undefi
     if (!res.ok) throw Object.assign(new Error(`${path}: ${res.status}`), { status: res.status });
     return res.json() as Promise<any>;
   };
-  // Every roster entry, retired ones too (a retired name keeps its model): names to roster id and model.
   const roster = new Map<string, RosterEntry>();
   if (poolKey) for (const e of ((await get('/roster', { 'x-seat-pool-key': poolKey })).roster as RosterEntry[]) ?? []) roster.set(e.name.toLowerCase(), e);
   const history = (await get('/history?board=tournament&limit=100')) as { enabled: boolean; games: HistoryGame[] };
@@ -52,7 +51,6 @@ async function collect(server: string, data: string, recordsKey: string | undefi
   let added = 0;
   let partial = 0;
   for (const g of history.games) {
-    // A roster seat shows as "AI agent" (the server's label) and, with the pool key, by its roster name.
     const rosterSeat = (p: HistoryGame['players'][number]) => p.agent === 'AI agent' || roster.has(p.name.toLowerCase());
     if (!g.tournamentId || have.has(g.id) || !g.players.some(rosterSeat)) continue;
     if (!rounds.has(g.tournamentId)) {
@@ -75,7 +73,6 @@ async function collect(server: string, data: string, recordsKey: string | undefi
           seats: [...g.players].sort((a, b) => a.place - b.place).map((p) => ({ name: p.name, place: p.place, kills: 0, ...(p.agent ? { agent: p.agent } : {}) })),
           partial: true,
         };
-    // A seat the record does not name (or no record): the roster list names its model.
     for (const s of table.seats) {
       const e = roster.get(s.name.toLowerCase());
       if (!s.model && e) Object.assign(s, { rosterId: e.id, model: e.model });

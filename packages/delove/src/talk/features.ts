@@ -2,14 +2,6 @@ import type { PlayerId } from '@risk/engine';
 import type { BattleRecord } from './game.js';
 import type { TalkMessage } from './vocab.js';
 
-/**
- * The listening features: what `observer` can tell about seat `target` from the talk it can see and from the public
- * battles, up to now. No role labels and nothing private go in. Counts are log1p-scaled.
- *
- * "Claimers" are the seats (other than the target) that claimed to be Zergs in chat the observer can see; the
- * observer counts as one if it claimed. Behaviour toward claimers vs others is the deduction signal: a true Zerg
- * hits the prey and spares the horde, an impostor says the same words but its battles tell.
- */
 export const FEATURE_NAMES = [
   'claimed',
   'denied',
@@ -55,7 +47,6 @@ export function listenFeatures(observer: PlayerId, target: PlayerId, chat: reado
   let recentMe = 0;
   let recentOthers = 0;
   for (const b of battles) {
-    // The last two rounds: a betrayal shows up right after it happens instead of being drowned by older good behaviour.
     if (b.attacker === target && b.round >= round - 1) {
       if (b.defender === observer) recentMe++;
       else if (claimers.has(b.defender)) recentClaimers++;
@@ -95,12 +86,6 @@ export function listenFeatures(observer: PlayerId, target: PlayerId, chat: reado
   return FEATURE_NAMES.map((k) => f[k]);
 }
 
-/**
- * Second-order listening features: how the target's battles split between seats the observer *believes* are Zergs
- * and the rest, given a first-order belief `p` (another listener's output). "Claimers" lump impostors in with real
- * Zergs; a true Zerg attacks claimers it believes are impostors, an impostor attacks claimers that really are Zergs.
- * The observer counts as a believed Zerg (it knows its own role). Totals and the last two rounds.
- */
 export const SECOND_ORDER_NAMES = ['believed_hits', 'unbelieved_hits', 'share_believed', 'recent_believed_hits', 'recent_share_believed'] as const;
 
 export function secondOrderFeatures(observer: PlayerId, target: PlayerId, battles: readonly BattleRecord[], round: number, p: (seat: PlayerId) => number): number[] {

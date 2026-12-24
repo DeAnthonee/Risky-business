@@ -8,30 +8,6 @@ import { runBatch, runMatch, gameSeed, seededRandom } from '@risk/selfplay';
 import { DEFAULT_JACOB_PARAMS, makeJacob } from './jacob.js';
 import { DEFAULT_TEACHER_PARAMS, makeTeacher, type TeacherParams } from './teacher.js';
 
-/**
- * Tune the teacher's judgement numbers with self-play: a (1 + lambda) evolution strategy.
- *
- * Each generation mutates the current best `pop` times (each number multiplied by exp(N(0, sigma)) with probability
- * `rate`), plays every mutant against the best in mirrored pairs (2- and 4-player tables), and confirms the top
- * mutant on fresh seeds. It replaces the best only when both its screening and confirmation scores clear the bar,
- * so noise rarely gets promoted. Progress is saved after every generation and resumed from the file.
- *
- *   node packages/delove/dist/tune.js --out runs/delove/tune/state.json [--gens 30] [--pop 12] [--games 120]
- *     [--from models/delove/delove-teacher@2.json] [--mix 2:0.2,4:0.4,6:0.4]
- *
- * --teacher jacob tunes Jacob Sensei's numbers (src/jacob.ts) instead of Sensei's. --mix entries can name a map
- * (classic:2:0.2,world:6:0.3,greater_europe:10:0.2); --max-turns (default 300) is the stall limit and --stall (default
- * 0.5) the weight of the stalled share in the fitness. --selfplay greater_europe:10,world:6 also plays every
- * candidate against itself on those tables (--selfplay-games each, default 16) and subtracts --stall x its turn-limit
- * share + --length x its mean game length / --max-turns: a version that wins mixed tables by sitting back
- * makes slow, stalling games when every seat plays it, which is what a rollout teacher does.
- *
- * --fitness points judges tables of 3+ players on leaderboard points instead of wins (what Delove is ranked on):
- * 0.5 + (candidate's mean points per seat - the best's) / 6, so +0.24 points per seat clears the default 0.54 bar.
- * Two-player tables stay on the win share.
- */
-
-/** Numbers being tuned: Sensei's (TeacherParams) or Jacob Sensei's (a superset). */
 type Params = TeacherParams & Record<string, number>;
 type Kind = 'sensei' | 'jacob';
 const KINDS: Record<Kind, { defaults: Params; make: (id: string, p: Params) => ReturnType<typeof makeTeacher> }> = {
@@ -49,14 +25,11 @@ interface Job {
   map?: MapId;
   maxTurns: number;
   stall: number;
-  /** 'points': tables of 3+ players score 0.5 + pointsDiff / 6 instead of the win share. */
   fitness?: 'wins' | 'points';
-  /** Self-play job: every seat plays `candidate`; the result is the length and stall penalty (<= 0). */
   selfplay?: boolean;
   length?: number;
 }
 
-/** One table size of the mix: optional map, players, share of the games. */
 type MixEntry = { map?: MapId; players: number; share: number };
 
 interface TuneState {
@@ -65,10 +38,6 @@ interface TuneState {
   history: { generation: number; screen: number; confirm: number | null; accepted: boolean; changed: string[] }[];
 }
 
-/**
- * Fitness of one chunk: the candidate's share of decisive games, minus half the share of games that stalled to the
- * turn limit, so a version that wins by never losing (turtling into draws) is not rewarded.
- */
 async function evaluate(job: Job): Promise<number> {
   if (job.selfplay) {
     const agent = KINDS[job.kind].make('cand@1', job.candidate);
@@ -84,7 +53,6 @@ async function evaluate(job: Job): Promise<number> {
     seed: job.seed,
     players: job.players,
     ...(job.map ? { options: { map: job.map } } : {}),
-    // Badly tuned teachers can stall; a stalled game is a draw and costs no more than maxTurns turns.
     maxTurns: job.maxTurns,
   });
   const decisive = r.wins + r.losses;
@@ -131,7 +99,6 @@ class Pool {
   }
 }
 
-/** Score of `candidate` against `best`, games shared out over table sizes by `mix` (players -> share), in parallel chunks. */
 interface MatchSetup {
   kind: Kind;
   mix: MixEntry[];
@@ -141,7 +108,6 @@ interface MatchSetup {
   selfplay: { map?: MapId; players: number }[];
   selfplayGames: number;
   length: number;
-  /** Seed of this generation's self-play games, and the best's penalty on them (worked out once per generation). */
   selfplaySeed: number;
   bestPenalty?: Promise<number[]>;
 }
@@ -152,7 +118,6 @@ async function match(pool: Pool, candidate: Params, best: Params, games: number,
   const weights: number[] = [];
   setup.mix.forEach(({ map, players, share }, mi) => {
     const total = Math.max(2, Math.round((games * share) / 2) * 2);
-    // Entries without a map keep the original seeds (players x 100,000 + g); mapped ones get their own range.
     const base = map ? (mi + 1) * 10_000_000 + players * 100_000 : players * 100_000;
     for (let g = 0; g < total; g += chunk) {
       const n = Math.min(chunk, total - g);
@@ -160,7 +125,6 @@ async function match(pool: Pool, candidate: Params, best: Params, games: number,
       weights.push(n);
     }
   });
-  // Self-play penalty of the candidate minus the best's, on the same seeds (one set per generation), averaged over tables.
   const penalty = (who: Params) =>
     setup.selfplay.map(({ map, players }, si) =>
       pool.run({ kind: setup.kind, candidate: who, best, games: setup.selfplayGames, seed: gameSeed(setup.selfplaySeed, si), players, map, maxTurns: setup.maxTurns, stall: setup.stall, selfplay: true, length: setup.length }),
@@ -226,7 +190,6 @@ async function main() {
   const rate = Number(values.rate ?? 0.3);
   const threshold = Number(values.threshold ?? 0.54);
   const seed = Number(values.seed ?? 1);
-  // Table sizes to judge on, as players:share (even player counts: ladder seats alternate the two versions).
   const mix: MixEntry[] = (values.mix ?? '2:0.5,4:0.5').split(',').map((x) => {
     const parts = x.split(':');
     const map = parts.length === 3 ? (parts.shift() as MapId) : undefined;

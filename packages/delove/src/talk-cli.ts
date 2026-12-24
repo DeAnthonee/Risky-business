@@ -9,26 +9,6 @@ import { auc, predict, trainListener, type Example, type ListenerModel } from '.
 import { heuristicBelief, impostorSeat, modelBelief, plainSeat, stackedBelief, zergSeat, type Belief } from './talk/roles.js';
 import { visibleTo } from './talk/vocab.js';
 
-/**
- * Stages 0-1 of the learned Zerg (docs/zergs.md §7), end to end on the CPU:
- *
- *   npm run delove:talk -- [--train-games 600] [--test-games 300] [--play-games 300] [--seed 1] [--out models/delove/listener@0.json]
- *
- * 1. Talking self-play on the training mix: 2 Zergs (talking or quiet), sometimes a `claimer` impostor, plain seats
- *    (some noisy). Iteration 0's Zergs act on the true allies (teacher forcing), so their behaviour is a real signal;
- *    later iterations add games where they act on the previous listener (`--iterations`, DAgger-style).
- * 2. The listening dataset: for every Zerg observer, every round and every other seat alive, the listening features
- *    and the true role. Train the listener (logistic regression).
- * 3. Held-out test: tables with the `mimic` impostor the listener never saw (it acts like a Zerg for 4 rounds, then
- *    betrays). AUC overall, Zerg vs impostor only, by round; against the heuristic.
- * 4. Play: the same held-out tables with the Zergs' belief from the heuristic, the trained listener, the second-order
- *    (stacked) listener, and the truth (an upper bound). Infighting share, hits on impostors, horde wins, turn limits.
- * 5. Recognition scored on-policy (games where the Zergs act on that listener) and teacher-forced (they act on the
- *    true roles). Step 3's test uses heuristic-acting Zergs, whose infighting makes true Zergs look like impostors:
- *    keep it only for comparison; the gate reads the on-policy AUC.
- * Output: one JSON line on stdout, a summary on stderr. The model file is local only (hard rule 13).
- */
-
 type Mix = 'train' | 'test';
 
 function tableFor(mix: Mix, seed: number, belief: Belief): { seats: TalkSeat[]; players: number } {
@@ -40,7 +20,6 @@ function tableFor(mix: Mix, seed: number, belief: Belief): { seats: TalkSeat[]; 
   if (mix === 'test') seats.push(impostorSeat('mimic'));
   else if (r() < 0.6) seats.push(impostorSeat('claimer'));
   while (seats.length < players) seats.push(plainSeat(r() < 0.5));
-  // Shuffle seats so roles don't sit in fixed places.
   for (let i = seats.length - 1; i > 0; i--) {
     const j = Math.floor(r() * (i + 1));
     [seats[i], seats[j]] = [seats[j], seats[i]];
@@ -52,7 +31,6 @@ function play(mix: Mix, games: number, seed: number, belief: (zergIds: Set<strin
   const out: TalkGameResult[] = [];
   for (let g = 0; g < games; g++) {
     const s = gameSeed(seed, g);
-    // The truth belief needs the true Zerg ids, which are s<i> for the seats built as Zergs: build once to find them.
     const probe = tableFor(mix, s, heuristicBelief);
     const zergIds = new Set(probe.seats.map((seat, i) => (seat.role === 'zerg' ? `s${i}` : null)).filter((x): x is string => x !== null));
     const { seats } = tableFor(mix, s, belief(zergIds));
@@ -66,10 +44,6 @@ interface Row extends Example {
   targetRole: Role;
 }
 
-/**
- * The listening rows. With `first` (a first-order listener), each row also carries the second-order features: the
- * target's battles split by the observer's first-order belief in each defender at that round.
- */
 function rows(games: readonly TalkGameResult[], first?: ListenerModel): Row[] {
   const out: Row[] = [];
   for (const g of games) {
@@ -159,9 +133,6 @@ async function main() {
   });
   const seed = Number(values.seed);
   const t0 = Date.now();
-  // Iteration 0: the Zergs that generate the listener's data act on the TRUE allies ("teacher forcing"), so a real
-  // Zerg's behaviour is a genuine signal; the listener itself still sees only chat and battles. Each next iteration adds
-  // games where the Zergs act on the previous listener, and retrains on everything (DAgger-style).
   const truth = (ids: Set<string>): Belief => (_v, j) => (ids.has(j) ? 1 : 0);
   const trainGames = Number(values['train-games']);
   const trainSet = play('train', trainGames, seed, truth);
@@ -176,7 +147,6 @@ async function main() {
     model = trainListener(trainRows);
     iterationAuc.push({ iteration: it, rows: trainRows.length });
   }
-  // Second order: the same games, each row extended by how the target's battles split by the first listener's belief.
   const second = trainListener(rows(trainSet, model), 400, 0.5, 1e-3, [...FEATURE_NAMES, ...SECOND_ORDER_NAMES]);
   if (values.out) {
     mkdirSync(dirname(values.out), { recursive: true });
@@ -196,8 +166,6 @@ async function main() {
   const playListener = hordeStats(listenerGames);
   const playSecond = hordeStats(secondGames);
   const playTruth = hordeStats(truthGames);
-  // On-policy AUC: each listener scored on games where the Zergs act on that same listener. Teacher-forced AUC: on games
-  // where they act on the true roles, so a real Zerg's behaviour is clean (the listener's discrimination by itself).
   const onPolicy = {
     listener: aucs(rows(listenerGames), (x) => predict(model, x)),
     second: aucs(rows(secondGames, model), (x) => predict(second, x)),

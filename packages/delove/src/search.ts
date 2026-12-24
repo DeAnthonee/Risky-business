@@ -3,24 +3,11 @@ import { candidateToAction, candidates, decisionInput, encodeDecision, stepAgent
 import { focusSeats, focusView } from './focus.js';
 import { NetScorer, seatOrder } from './net-agent.js';
 
-/**
- * Value-guided lookahead: a Delove network that thinks one move ahead.
- *
- * At each decision the policy proposes its `topK` candidates. Each one is played out on a copy of the board and the
- * value model rates the position it leads to from the decider's side; attacks are rolled `samples` times with fresh
- * dice (never the game's own dice) and averaged. A fortify source is rated by its best destination. The move picked
- * maximises Q + priorWeight * log(prior): the lookahead decides, the policy breaks near-ties. The setup phase (one
- * army at a time) and moves the policy is `confident` about are played from the policy alone.
- *
- * The board copy has an empty deck, so a lookahead never sees the cards to come (live seats have none either).
- */
 export interface SearchOptions {
   topK: number;
   samples: number;
   priorWeight: number;
-  /** 0 plays the best score; above 0 samples softmax(score / temperature) with ctx.random (training games). */
   temperature: number;
-  /** Play the policy's move without looking ahead when it is at least this sure (saves most of the time). */
   confident: number;
 }
 
@@ -29,9 +16,7 @@ export const DEFAULT_SEARCH: SearchOptions = { topK: 4, samples: 8, priorWeight:
 const END_ONLY: Candidate[] = [['end_turn']];
 
 interface Leaf {
-  /** Index of the candidate this position is for. */
   cand: number;
-  /** Win probability fixed without the network (the game ended). */
   fixed: number | null;
   features: Features | null;
 }
@@ -44,7 +29,6 @@ function softmax(xs: ArrayLike<number>, t = 1): number[] {
   return e.map((x) => x / sum);
 }
 
-/** A seeded 32-bit value from ctx.random, for the lookahead's own dice. */
 const freshSeed = (random: () => number) => Math.floor(random() * 0xffffffff) >>> 0;
 
 export class Lookahead {
@@ -53,7 +37,6 @@ export class Lookahead {
     readonly opts: SearchOptions = DEFAULT_SEARCH,
   ) {}
 
-  /** The candidate index to play, and the lookahead's rating of every candidate it rated (NaN for the others). */
   pick(ctx: StepContext): { index: number; q: Float64Array } {
     const C = ctx.candidates.length;
     const q = new Float64Array(C).fill(NaN);
@@ -63,7 +46,6 @@ export class Lookahead {
     const order = [...prior.keys()].sort((a, b) => prior[b] - prior[a]).slice(0, this.opts.topK);
     if (ctx.state.phase === 'setup' || prior[order[0]] >= this.opts.confident) return { index: order[0], q };
     const map = getMap(ctx.state.options.map);
-    // A mega table: each leaf is seen through the decider's focused view, like the policy (focus.ts).
     const seatIds = focusSeats(focusView(ctx.state, ctx.me), seatOrder(ctx.state));
     const base: GameState = { ...ctx.state, deck: [], discard: [] };
     const leaves: Leaf[] = [];
@@ -76,7 +58,6 @@ export class Lookahead {
       try {
         leaf(cand, applyAction(state, ctx.me, action).state);
       } catch {
-        // A move the copy cannot replay (should not happen) is rated by the policy alone.
       }
     };
 
@@ -84,7 +65,6 @@ export class Lookahead {
       const c = ctx.candidates[i];
       switch (c[0]) {
         case 'end_turn':
-          // Ending the turn changes nothing on the board: rate the position as it stands.
           leaves.push({ cand: i, fixed: null, features: encodeDecision(decisionInput(ctx.state, seatIds, ctx.me, ctx.traits, END_ONLY)) });
           break;
         case 'attack':
@@ -135,7 +115,6 @@ export class Lookahead {
   }
 }
 
-/** A Delove version that plays with the lookahead (policy model + its batched value model). */
 export function searchAgent(id: string, modelPath: string, valuePath: string, opts: Partial<SearchOptions> = {}): Agent {
   const look = new Lookahead(new NetScorer(modelPath, valuePath), { ...DEFAULT_SEARCH, ...opts });
   return stepAgent(id, (ctx) => look.pick(ctx).index);

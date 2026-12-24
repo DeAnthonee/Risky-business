@@ -7,23 +7,6 @@ import { createRng, nextFloat, ZERG_1_PARAMS, type ZergParams } from '@risk/engi
 import { compareHorde, DEFAULT_HORDE_TABLES, hordeSchedule, parseHordeTables, type HordeGame, type HordeTable } from './horde.js';
 import { runHordeParallel } from './horde-run.js';
 
-/**
- * Tunes the Zerg's judgement numbers (docs/zergs.md), from zerg@1's. Each generation makes `--children` candidates, each
- * moving `--knobs` numbers at once (joint moves: single changes barely register), and plays every child and the
- * current best on the same fresh games (same seeds, tables and seats) against each `--prey`. The child with the best
- * paired difference on `--fitness` goes to confirmation on a second, larger set of fresh games and replaces the best
- * when the pooled 95% interval clears 0.
- *
- * Fitness `rush` (default) is the horde's own goal, per game: 1 if the prey was knocked out, up to +0.5 for doing it
- * fast, -1 at the turn limit (higher = stronger horde). `hold` is the prey's survival score (lower = stronger horde);
- * it saturates, so it is the gate's verdict but a flat tuning signal.
- *
- *   npm run delove:zerg-tune -- --out models/delove/zerg-tune-run2.json [--prey delove@10] [--generations 15]
- *
- * The result (numbers plus history) goes to --out, under models/ on the training PC, never into git; register.ts
- * loads models/delove/zerg@N.json (N >= 2) as agent zerg@N, so copy a gated result there.
- */
-
 interface Knob {
   key: keyof ZergParams;
   min: number;
@@ -44,7 +27,6 @@ const KNOBS: Knob[] = [
   { key: 'occupyShare', min: 0.3, max: 1, step: 0.15 },
   { key: 'stagingDistance', min: 0, max: 30, step: 5 },
   { key: 'sacrifice', min: 0, max: 1, step: 1 },
-  // later behaviours (0 = off in zerg@1)
   { key: 'strikeRatio', min: 0, max: 3, step: 0.5 },
   { key: 'cardHoard', min: 0, max: 1, step: 1 },
   { key: 'hoardFinish', min: 1, max: 6, step: 1 },
@@ -52,7 +34,6 @@ const KNOBS: Knob[] = [
   { key: 'wallWeight', min: 0, max: 1, step: 0.25 },
 ];
 
-/** The later behaviours' knobs (0 = off in zerg@1): `--knob-set new` moves only these. */
 const NEW_KNOBS = new Set<keyof ZergParams>(['strikeRatio', 'cardHoard', 'hoardFinish', 'capitalBonus', 'wallWeight']);
 
 export function perturb(p: ZergParams, random: () => number, count = 2, knobs: Knob[] = KNOBS): ZergParams {
@@ -98,7 +79,6 @@ async function main() {
   if (!values.out) throw new Error('--out is required (e.g. models/delove/zerg-tune-run2.json)');
   const fitness = values.fitness as 'rush' | 'hold';
   if (fitness !== 'rush' && fitness !== 'hold') throw new Error('--fitness must be rush or hold');
-  // Positive gain = a stronger horde, whichever the fitness.
   const sign = fitness === 'rush' ? 1 : -1;
   const prey = values.prey!.split(',').map((s) => s.trim());
   const tables = parseHordeTables(values.tables!);
@@ -133,14 +113,12 @@ async function main() {
       tried.push({ changed: diffOf(child, best), gain: Math.round(gn.mean * 1000) / 1000 });
       if (!top || gn.mean > top.gain.mean) top = { params: child, gain: gn, games: g };
     }
-    // What the best child changes from the current best, recorded before a possible acceptance replaces it.
     const changed = top ? diffOf(top.params, best) : [];
     let verdict = 'rejected';
     let confirm: ReturnType<typeof gain> | null = null;
     if (top && top.gain.mean > 0.02) {
       const s2 = s1 + 1;
       const [c2, b2] = [await run(top.params, confirmGames, s2), await run(best, confirmGames, s2)];
-      // Confirmation on fresh games only: the first set picked the winner, so it would flatter it.
       confirm = gain(c2, b2);
       if (confirm.low > 0) {
         best = top.params;

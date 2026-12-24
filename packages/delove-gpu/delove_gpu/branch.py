@@ -1,25 +1,3 @@
-"""Branch and score (packages/delove/src/branch.ts, branchAgent) on the GPU, for every game that needs it at once.
-
-TRAINING ONLY. branch.ts is the authority; tests/branch_replay.py checks this against logged branch games (option
-lists, mean scores and picks, with the CPU's DELOVE_BRANCH_TRACE). Per decision of the branching player:
-
-1. the teacher's own move first (the GPU teacher, on the seat's stream), then the ranker network's favourites, as
-   branch.ts orders them (logits descending, ties in candidate order);
-2. each option completed to an engine action (a fortify_from gets the teacher's fortify_to, on the same stream), then
-   `rollouts` seeds drawn from it: Math.floor(random() * 0xffffffff);
-3. options x seeds copies of the board, each with rngState = seed and its deck reshuffled with mulberry32(seed ^
-   0x5bd1e995) (common random numbers: the same copies for every option), the option played, then `horizon` rounds of
-   the teacher in every seat on one stream seeded with the seed (k_branch_sim, one group of SIM_LANES lanes per copy);
-4. positionScore of each end position from the decider's side (in double precision, the same operations as the
-   TypeScript; with score 'points', pointsScore: placement points interpolated at the expected place plus kills; with
-   'kills', the share score plus killCredit; 'long', the share score plus killWeight * killCredit; 'mid', P(top 2)
-   mixed with the threat deflection at 3 alive), averaged over the seeds in order; the best option wins unless it
-   beats the teacher's move by less than `margin`. Score 'close' is the share score with closeRollouts copies of
-   closeHorizon rounds; 'range' picks long / mid / close per decision by the players alive (4+ / 3 / 2), so one
-   batch of decisions can run up to three groups of copies (each its own score, rollouts and horizon).
-
-Setup decisions, decisions with one candidate and the `skip` kinds (occupy) are the teacher's move, as in branch.ts.
-"""
 from __future__ import annotations
 
 import re
@@ -38,8 +16,8 @@ from .teacher import ALL_KEYS, NP0, TeacherEngine
 BRANCH_TS = REPO / "packages" / "delove" / "src" / "branch.ts"
 SCORE_PARTS = ["score", "armies", "income", "territories", "cards", "continents", "won", "lost"]
 WEIGHT_KEYS = ["armies", "income", "territories", "cards", "continents"]
-SCORE_MODES = {"share": 0, "points": 1, "kills": 2, "long": 3, "mid": 4}  # the kernel's modes
-SCORES = ["share", "points", "kills", "long", "mid", "close", "range"]  # branch.ts BRANCH_SCORES
+SCORE_MODES = {"share": 0, "points": 1, "kills": 2, "long": 3, "mid": 4}
+SCORES = ["share", "points", "kills", "long", "mid", "close", "range"]
 BIG_TURNS = 0x7FFFFFFF
 MAX_ROLLOUT_STEPS = 4000
 
@@ -52,23 +30,19 @@ class BranchConfig:
     margin: float
     skip: list[str]
     weights: dict[str, float] = field(default_factory=dict)
-    score: str = "share"  # one of SCORES (branch.ts BranchOptions.score)
-    kill_weight: float = 2.0  # 'long': killWeight
-    threat: float = 0.3  # 'mid': threat
-    close_rollouts: int = 12  # 'close': closeRollouts / closeHorizon
+    score: str = "share"
+    kill_weight: float = 2.0
+    threat: float = 0.3
+    close_rollouts: int = 12
     close_horizon: int = 2
-    # who plays the rollouts (branch.ts rolloutNet): 'teacher', or GpuBranch's roll_net in 'all' seats or the decider's ('self')
     rollout: str = "teacher"
-    root: str = "top"  # 'top' or 'gumbel' (branch.ts BranchOptions.root, gumbelRoot)
-    gumbel_k: int = 8  # 'gumbel': candidates, the teacher's move included
-    copies: int = 0  # 'gumbel': rollout copies per decision; 0 = options x the decision's rollouts
-    # T2 (branch.ts BranchOptions.incumbent / styles): the move the margin rule protects, 'teacher' or 'net' (the
-    # ranker's top move); opponent styles in the rollouts ('' off, else 'net:0.4,aggr:0.2,...'; styles.ts)
+    root: str = "top"
+    gumbel_k: int = 8
+    copies: int = 0
     incumbent: str = "teacher"
     styles: str = ""
 
     def decision(self, alive: int) -> tuple[int, int, int]:
-        """decisionScore in branch.ts: (kernel mode, rollouts, horizon) of a decision with `alive` players alive."""
         sc = self.score
         if sc == "range":
             sc = "long" if alive >= 4 else "mid" if alive == 3 else "close"
@@ -78,7 +52,6 @@ class BranchConfig:
 
 
 def default_branch() -> BranchConfig:
-    """DEFAULT_BRANCH, read from branch.ts so the two cannot drift."""
     src = BRANCH_TS.read_text(encoding="utf8")
     m = re.search(r"DEFAULT_BRANCH: BranchOptions = \{(.*?)\n\};", src, re.S)
     if not m:
@@ -102,7 +75,6 @@ STYLES_TS = BRANCH_TS.parent / "styles.ts"
 
 
 def style_scales() -> dict[str, dict[str, float]]:
-    """styles.ts STYLE_SCALES: the multipliers of the rollout teacher's numbers per style."""
     src = STYLES_TS.read_text(encoding="utf8")
     body = re.search(r"STYLE_SCALES[^=]*= \{(.*?)\n\};", src, re.S).group(1)
     return {name: {k: float(v) for k, v in re.findall(r"(\w+):\s*(-?[\d.e+-]+)", inner)}
@@ -114,9 +86,6 @@ def style_salt() -> int:
 
 
 def copy_styles(sd: torch.Tensor, me: torch.Tensor, n: int, styles: list[tuple[str, float]], salt: int) -> torch.Tensor:
-    """styles.ts copyStyles for copies with seeds `sd` and deciders `me` at n seats: [S, n] style indexes into `styles`,
-    -1 for the decider. Seat q: the (q + 1)-th mulberry32 draw of seed ^ salt times the weights' total, then the first
-    style whose running weight sum (added in order, as the TypeScript does) exceeds it, else the last."""
     dev = sd.device
     total, cum = 0.0, []
     for _, w in styles:
@@ -135,7 +104,6 @@ def copy_styles(sd: torch.Tensor, me: torch.Tensor, n: int, styles: list[tuple[s
 
 
 def parse_styles(spec: str) -> list[tuple[str, float]]:
-    """styles.ts parseStyles: 'net:0.4,aggr:0.2' -> [('net', 0.4), ('aggr', 0.2)] ('' -> [])."""
     if not spec:
         return []
     known = ["net", *style_scales()]
@@ -480,8 +448,8 @@ extern "C" __global__ void k_branch_score(STATE_ARGS, const i64* a1, const i64* 
 """
 
 BRANCH_KERNELS = ("k_branch_prep", "k_branch_sim", "k_branch_start", "k_branch_roll", "k_branch_score", "k_log_fd", "k_branch_gumbel")
-ROLL_TEACHER, ROLL_ALL, ROLL_SELF, ROLL_STYLES = 0, 1, 2, 3  # T2 styles: the network in 'net' seats, style teachers elsewhere; who plays the rollouts: the teacher; a network in every seat; in the decider's
-SIM_LANES = 16  # lanes per rollout copy (k_branch_sim): see "Big tables: lane groups" in the README
+ROLL_TEACHER, ROLL_ALL, ROLL_SELF, ROLL_STYLES = 0, 1, 2, 3
+SIM_LANES = 16
 
 
 def branch_defs(sim_lanes: int) -> str:
@@ -489,9 +457,6 @@ def branch_defs(sim_lanes: int) -> str:
 
 
 class BranchEngine(TeacherEngine):
-    """TeacherEngine plus the branch-and-score kernels. `sim_lanes` (1, 2, 4, 8, 16 or 32): the lanes that play one
-    rollout copy together; any value plays the same moves."""
-
     MIRROR = "branch"
 
     def __init__(self, B: int, cfg=None, sim_lanes: int = SIM_LANES, **kw):
@@ -501,20 +466,16 @@ class BranchEngine(TeacherEngine):
         super().__init__(B, cfg, extra_source=branch_defs(sim_lanes) + BRANCH_BODY, extra_kernels=BRANCH_KERNELS, **kw)
 
     def log(self, x: torch.Tensor) -> torch.Tensor:
-        """log_fd (V8's Math.log) of a float64 tensor, for tests/log1p_check.py."""
         x = x.to(self.dev, torch.float64).contiguous()
         out = torch.empty_like(x)
         self._launch_t("k_log_fd", x.numel(), x, out, x.numel())
         return out
 
     def branch_sim(self, n: int, *args):
-        """k_branch_sim over n copies (sim_lanes lanes each)."""
         self._launch_t("k_branch_sim", n * self.sim_lanes, *self._state(), *self._tp(), *args, n)
 
 
 class SimPool:
-    """Copies of main-game boards for the rollouts (a BranchEngine of `capacity` games, refilled every decision)."""
-
     def __init__(self, main: BranchEngine, capacity: int):
         self.main = main
         self.e = BranchEngine(capacity, main.cfg, params=None, device=main.dev, allow_unverified=True, max_turns=main.max_turns,
@@ -532,29 +493,24 @@ class SimPool:
 
 @dataclass
 class Decision:
-    """What branch and score decided for a batch of games (all on the device)."""
-
-    games: torch.Tensor  # main-game slots
-    act1: torch.Tensor  # first step
-    act2: torch.Tensor  # fortify_to after a fortify_from, else -1
-    branched: torch.Tensor  # bool: options were compared
-    changed: torch.Tensor  # bool: the pick is not the teacher's move
-    options: torch.Tensor  # [n, OPT] first-step actions (-1 = none)
-    means: torch.Tensor  # [n, OPT, 8] mean score parts per option (score -inf = none)
-    best: torch.Tensor  # index of the pick among the options
-    moves: int  # rollout moves played
-    rollouts: torch.Tensor  # copies per option of each branched decision (0 where not branched)
-    scores: torch.Tensor | None = None  # [n, OPT, max rollouts] each copy's score (nan where not branched or past R), for the tests
-    copies: torch.Tensor | None = None  # 'gumbel': [n, K] copies each candidate got (the 'top' root: rollouts each)
+    games: torch.Tensor
+    act1: torch.Tensor
+    act2: torch.Tensor
+    branched: torch.Tensor
+    changed: torch.Tensor
+    options: torch.Tensor
+    means: torch.Tensor
+    best: torch.Tensor
+    moves: int
+    rollouts: torch.Tensor
+    scores: torch.Tensor | None = None
+    copies: torch.Tensor | None = None
 
 
 ROLLOUT_MODES = {"teacher": ROLL_TEACHER, "all": ROLL_ALL, "self": ROLL_SELF}
 
 
 class GpuBranch:
-    """branchAgent over a BranchEngine of main games. `ranker(games, mask)` gives [n, A] logits (-inf where illegal).
-    `roll_net` (a Delove network, fp32) plays the rollouts when cfg.rollout is 'all' or 'self' (branch.ts rolloutNet)."""
-
     def __init__(self, main: BranchEngine, ranker, cfg: BranchConfig, max_games: int | None = None, roll_net=None):
         self.e, self.ranker, self.cfg = main, ranker, cfg
         if cfg.rollout not in ROLLOUT_MODES:
@@ -577,11 +533,9 @@ class GpuBranch:
             raise ValueError(f"branch score {cfg.score!r}: one of {SCORES}")
         if cfg.root not in ("top", "gumbel"):
             raise ValueError(f"branch root {cfg.root!r}: 'top' or 'gumbel'")
-        # per decision (players alive 2..10): kernel mode, rollouts, horizon (BranchConfig.decision)
         self.by_alive = {a: cfg.decision(a) for a in range(2, main.n + 1)}
         self.max_r = max(r for _, r, _ in self.by_alive.values())
         self.rw = torch.tensor([cfg.kill_weight, cfg.threat], dtype=torch.float64, device=main.dev)
-        # pointsScore's table: placementPoints(1..n, n) then KILL_POINTS, read from the built engine (outcome.py)
         rc = ranking_constants()
         self.place = torch.tensor(rc["place"][main.n] + [rc["kill"]], dtype=torch.float64, device=main.dev)
         L = main.L
@@ -593,24 +547,20 @@ class GpuBranch:
             if rng is None:
                 raise ValueError(f"skip kind {kind!r} not covered")
             self.skip_lo_hi.append(rng)
-        # first-step actions in actions.ts candidate order (trades before placements)
         self.cpu_order = cpu_order(L, main.dev)
         max_games = max_games or main.B
-        # copies for max_games decisions at cfg.rollouts; a group with more rollouts (close) runs in chunks that fit
         self.sims = SimPool(main, max(max_games * cfg.options * cfg.rollouts, cfg.options * self.max_r))
         if self.styles:
             self._style_setup()
         else:
-            self.scode = torch.zeros(1, dtype=torch.uint8, device=main.dev)  # unused (k_branch_roll net != 3)
+            self.scode = torch.zeros(1, dtype=torch.uint8, device=main.dev)
         if self.roll != ROLL_TEACHER:
             self.roll_enc = Encoder(self.sims.e)
             self.roll_adj = self.sims.e.m.adj_matrix.float()
             self.roll_order = cpu_order(self.sims.e.L, main.dev)
-        self.roll_steps = 0  # lockstep network steps of the rollouts (for timing)
+        self.roll_steps = 0
 
     def _style_setup(self):
-        """T2 styles (styles.ts): each teacher style's row (the rollout teacher's row 0, both halves, with the style's
-        multipliers) appended to the copies' teacher rows, and the code of every style: 255 'net', else its row."""
         se, base = self.sims.e, self.e.prm
         base = base if base.dim() == 2 else base[None]
         scales = style_scales()
@@ -622,7 +572,7 @@ class GpuBranch:
             r = base[0].clone()
             for k, m in scales[name].items():
                 i = ALL_KEYS.index(k)
-                r[i] = r[i] * m  # both halves, in float64 as the TypeScript multiplies
+                r[i] = r[i] * m
                 r[NP0 + i] = r[NP0 + i] * m
             codes[name] = base.shape[0] + len(rows)
             rows.append(r)
@@ -632,14 +582,13 @@ class GpuBranch:
         self.style_code = torch.tensor([codes[n] for n, _ in self.styles], dtype=torch.uint8, device=self.e.dev)
         cum, c = [], 0.0
         for _, w in self.styles:
-            c += w  # the TypeScript's running sum, in the same order
+            c += w
             cum.append(c)
         self.style_total = c
         self.style_cum = torch.tensor(cum, dtype=torch.float64, device=self.e.dev)
         self.style_salt = style_salt()
 
     def _style_codes(self, sd: torch.Tensor, me: torch.Tensor) -> torch.Tensor:
-        """copy_styles for every copy as codes: [S, NS] uint8, 255 for 'net' (the decider's seat always), else the row."""
         idx = copy_styles(sd, me, self.e.n, self.styles, self.style_salt)
         code = self.style_code[idx.clamp(min=0)]
         code[idx < 0] = 255
@@ -655,8 +604,6 @@ class GpuBranch:
         return imp
 
     def decide(self, games: torch.Tensor, mask: torch.Tensor, tact: torch.Tensor) -> Decision:
-        """games: main slots where the branching player decides now; tact: the teacher's pick there (already drawn
-        from the decider's stream, as branchAgent's first teacher() call)."""
         if self.cfg.root == "gumbel":
             return self._decide_gumbel(games, mask, tact)
         e, cfg, dev = self.e, self.cfg, self.e.dev
@@ -666,14 +613,12 @@ class GpuBranch:
         opts[:, 0] = tact[games]
         ig = imp.nonzero(as_tuple=True)[0]
         if ig.numel():
-            lg = self.ranker(games[ig], mask)  # [k, A]
-            # logits descending, ties in candidate order (Array.prototype.sort is stable)
+            lg = self.ranker(games[ig], mask)
             order = self.cpu_order[torch.sort(-lg[:, self.cpu_order], dim=1, stable=True).indices[:, : OPT + 2]]
             t = tact[games[ig]]
             ok = torch.isfinite(lg.gather(1, order)) & (order != t[:, None])
-            first = 1  # the first column the ranker's favourites fill
+            first = 1
             if cfg.incumbent == "net":
-                # branch.ts: the ranker's top move (ties: first in candidate order), then the teacher's, then the rest
                 top = order[:, 0]
                 opts[ig, 0] = top
                 two = t != top
@@ -683,16 +628,14 @@ class GpuBranch:
                 first = 1 + two.long()
             else:
                 first = torch.ones_like(t)
-            # the legal entries not yet taken, in ranking order, into the columns from `first` on
             pos = torch.cumsum(ok.long(), 1) - 1 + first[:, None]
             sel = ok & (pos <= OPT - 1)
             for k in range(1, OPT):
                 hit = sel & (pos == k)
                 col = order.gather(1, hit.long().argmax(1, keepdim=True)).squeeze(1)
                 opts[ig, k] = torch.where(hit.any(1), col, opts[ig, k])
-        # each decision's objective by the players alive (score 'range'; one group for a fixed score)
         alive = e.alive[games, : e.n].long().sum(1).clamp(min=2)
-        key = torch.zeros(n, dtype=torch.long, device=dev)  # index into keys
+        key = torch.zeros(n, dtype=torch.long, device=dev)
         keys = sorted(set(self.by_alive.values()))
         gr = torch.zeros(n, dtype=torch.long, device=dev)
         for a, k in self.by_alive.items():
@@ -712,17 +655,14 @@ class GpuBranch:
         moves = 0
         for ki, (mode, R, H) in enumerate(keys):
             sel = ig[key[ig] == ki]
-            per = self.sims.capacity // (OPT * R)  # decisions per chunk of copies
+            per = self.sims.capacity // (OPT * R)
             for lo in range(0, sel.numel(), per):
                 moves += self._run(games, sel[lo:lo + per], opts, act2, seeds, mode, R, H, means, best, act1_out, act2_out, scores)
         return Decision(games, act1_out, act2_out, imp, imp & (best != 0), opts, means, best, moves, nseeds, scores)
 
     def _run(self, games, ig, opts, act2, seeds, mode, R, H, means, best, act1_out, act2_out, scores) -> int:
-        """Play and score the copies of decisions `ig` (rows of games) with one objective; fills their means, best
-        option and pick. Returns the rollout moves played."""
         e, cfg, dev = self.e, self.cfg, self.e.dev
         OPT, k = cfg.options, ig.numel()
-        # copies: game-major, then option, then seed
         src = games[ig].repeat_interleave(OPT * R)
         self.sims.load(src)
         a1 = opts[ig].repeat_interleave(R, dim=1).reshape(-1)
@@ -740,9 +680,9 @@ class GpuBranch:
         parts = out.view(k, OPT, R, 8)
         scores[ig, :, :R] = parts[:, :, :, 0]
         acc = torch.zeros(k, OPT, 8, dtype=torch.float64, device=dev)
-        for r in range(R):  # parts[k] += sc[k], seed by seed, then / seeds.length
+        for r in range(R):
             acc = acc + parts[:, :, r, :]
-        mean = acc / torch.full_like(acc, R)  # true division, as JavaScript's (not times 1/R)
+        mean = acc / torch.full_like(acc, R)
         mean[:, :, 0] = torch.where(opts[ig] >= 0, mean[:, :, 0], float("-inf"))
         sc = mean[:, :, 0]
         bi = torch.zeros(k, dtype=torch.long, device=dev)
@@ -758,8 +698,6 @@ class GpuBranch:
         return int(mv.sum())
 
     def _copies(self, src, a1, a2, sd, me, mode: int, H: int):
-        """Play and score copies (one per entry: main-game slot, option's first and second step, seed, decider) with one
-        objective, in chunks that fit the copy pool. Returns (out [S, 8], moves played)."""
         dev, S = self.e.dev, src.numel()
         out = torch.empty(S, 8, dtype=torch.float64, device=dev)
         moves = 0
@@ -779,11 +717,6 @@ class GpuBranch:
         return out, moves
 
     def _decide_gumbel(self, games: torch.Tensor, mask: torch.Tensor, tact: torch.Tensor) -> Decision:
-        """branch.ts gumbelRoot for the games deciding now: Gumbel draws per candidate (k_branch_gumbel), the teacher's
-        move and the K - 1 best of g + logit, k_branch_prep's completions and seeds, then sequential halving
-        (gumbelSchedule) over common-random-number copies, all games at once round by round: copy sums added seed by
-        seed (as the TypeScript adds them), priorities g + logit + (C_VISIT + most copies) * C_SCALE * mean, the
-        others halved after each round, the final pick and the margin rule against the teacher's move."""
         e, cfg, dev = self.e, self.cfg, self.e.dev
         n, K = games.numel(), cfg.gumbel_k
         imp = self.important(games, mask, tact)
@@ -795,18 +728,18 @@ class GpuBranch:
         co = self.cpu_order
         keyopt = torch.full((k, K), float("-inf"), dtype=torch.float64, device=dev)
         if k:
-            lg = self.ranker(games[ig], mask)  # [k, A], -inf where illegal
-            legal = torch.isfinite(lg)[:, co]  # in candidate order
+            lg = self.ranker(games[ig], mask)
+            legal = torch.isfinite(lg)[:, co]
             cnt = legal.sum(1)
             maxc = max(1, int(cnt.max()))
             draws = torch.empty(k, maxc, dtype=torch.float64, device=dev)
             e._launch_t("k_branch_gumbel", k, *e._state(), e.arng, e.n, games[ig].contiguous(), cnt.contiguous(), draws, maxc, k)
             pos = (torch.cumsum(legal.long(), 1) - 1).clamp(min=0, max=maxc - 1)
             g_co = torch.where(legal, draws.gather(1, pos), float("-inf"))
-            key_co = g_co + lg[:, co].double()  # g + logit, candidate order
+            key_co = g_co + lg[:, co].double()
             t = tact[games[ig]]
             ok = legal & (co[None, :] != t[:, None])
-            order = torch.sort(-key_co, dim=1, stable=True).indices  # g + logit descending, ties in candidate order
+            order = torch.sort(-key_co, dim=1, stable=True).indices
             oks = ok.gather(1, order)
             rank = torch.cumsum(oks.long(), 1)
             for j in range(1, K):
@@ -814,9 +747,8 @@ class GpuBranch:
                 col = torch.where(hit.any(1), co[order.gather(1, hit.long().argmax(1, keepdim=True)).squeeze(1)], -1)
                 opts[ig, j] = col
             key_act = torch.empty_like(key_co)
-            key_act[:, co] = key_co  # back to action order
+            key_act[:, co] = key_co
             keyopt = torch.where(opts[ig] >= 0, key_act.gather(1, opts[ig].clamp(min=0)), float("-inf"))
-        # the decision's objective (score, rollouts, horizon) by the players alive, its budget and halving plan
         alive = e.alive[games, : e.n].long().sum(1).clamp(min=2)
         keys = sorted(set(self.by_alive.values()))
         gkey = torch.zeros(n, dtype=torch.long, device=dev)
@@ -855,7 +787,7 @@ class GpuBranch:
         moves = 0
         if k:
             sums = torch.zeros(k, K, 8, dtype=torch.float64, device=dev)
-            got = torch.zeros(k, K, dtype=torch.long, device=dev)  # copies so far
+            got = torch.zeros(k, K, dtype=torch.long, device=dev)
             live = opts[ig] >= 0
             cols = torch.arange(K, device=dev)
             gm, me_all = games[ig], e.cur[games[ig]]
@@ -868,13 +800,13 @@ class GpuBranch:
 
             for r in range(rmax):
                 c_r = per[:, r]
-                gi, oi = (live & (c_r > 0)[:, None]).nonzero(as_tuple=True)  # (game row, option) pairs this round
+                gi, oi = (live & (c_r > 0)[:, None]).nonzero(as_tuple=True)
                 if gi.numel():
                     reps = c_r[gi]
                     pg, po = gi.repeat_interleave(reps), oi.repeat_interleave(reps)
                     first = torch.cumsum(reps, 0) - reps
-                    pc = torch.arange(pg.numel(), device=dev) - first.repeat_interleave(reps)  # copy within this round
-                    ps = got[pg, po] + pc  # seed index
+                    pc = torch.arange(pg.numel(), device=dev) - first.repeat_interleave(reps)
+                    ps = got[pg, po] + pc
                     out = torch.empty(pg.numel(), 8, dtype=torch.float64, device=dev)
                     for ki, (mode, R, H) in enumerate(keys):
                         sel = (gkey[ig][pg] == ki).nonzero(as_tuple=True)[0]
@@ -885,18 +817,17 @@ class GpuBranch:
                         out[sel] = o
                         moves += mv
                     sc_k[pg, po, ps] = out[:, 0]
-                    for c in range(int(reps.max())):  # sums[k] += sc[k], seed by seed (the TypeScript's order)
+                    for c in range(int(reps.max())):
                         at = (pc == c).nonzero(as_tuple=True)[0]
                         sums[pg[at], po[at]] = sums[pg[at], po[at]] + out[at]
                     got[gi, oi] += c_r[gi]
-                # halve the others of games with a next round (the teacher's move always stays)
                 if r + 1 < rmax:
                     nxt = sizes[:, r + 1]
                     go = nxt > 0
                     pr = priority()
                     others = live & (cols[None, :] > 0)
                     prm = torch.where(others, pr, float("-inf"))
-                    ordr = torch.sort(-prm, dim=1, stable=True).indices  # priority descending, ties by option index
+                    ordr = torch.sort(-prm, dim=1, stable=True).indices
                     os_ = others.gather(1, ordr)
                     rk = torch.cumsum(os_.long(), 1)
                     keep = os_ & (rk <= (nxt - 1)[:, None])
@@ -905,10 +836,10 @@ class GpuBranch:
                     newlive[:, 0] = live[:, 0]
                     live = torch.where(go[:, None], newlive, live)
             pr = priority()
-            mean = sums / got.clamp(min=1).double()[:, :, None]  # true division, as JavaScript's
+            mean = sums / got.clamp(min=1).double()[:, :, None]
             mean[:, :, 0] = torch.where(got > 0, mean[:, :, 0], float("nan"))
             bi = torch.zeros(k, dtype=torch.long, device=dev)
-            for j in range(1, K):  # the first live candidate with the highest priority
+            for j in range(1, K):
                 better = live[:, j] & (pr[:, j] > pr.gather(1, bi[:, None]).squeeze(1))
                 bi = torch.where(better, j, bi)
             gain = mean[:, :, 0].gather(1, bi[:, None]).squeeze(1) - mean[:, 0, 0]
@@ -923,10 +854,6 @@ class GpuBranch:
 
     @torch.inference_mode()
     def _net_rollouts(self, S: int, sd, a1, a2, me, out, mv, mode: int, horizon: int, max_rows: int = 262_144):
-        """k_branch_sim with the network playing its seats: the copies start (k_branch_start), then, in lockstep, the
-        teacher plays the other seats on (k_branch_roll) and every copy whose network seat is to move gets the
-        network's top move (one batched forward pass per step; ties to the first candidate, as net-agent.ts), until
-        every copy's rollout is over; then each is scored (k_branch_score)."""
         se, dev, cfg, L = self.sims.e, self.e.dev, self.cfg, self.sims.e.L
         ar = torch.zeros(S, dtype=torch.long, device=dev)
         stop = torch.zeros(S, dtype=torch.long, device=dev)
@@ -934,9 +861,9 @@ class GpuBranch:
         se._launch_t("k_branch_start", S, *se._state(), sd, a1, a2, ar, mv, stop, live, horizon, S)
         per = max(1, max_rows // se.m.T)
         act = torch.full((S,), -1, dtype=torch.long, device=dev)
-        grid, block = ((S + se.BLOCK - 1) // se.BLOCK, 1, 1), (se.BLOCK, 1, 1)  # the rules kernels over the S copies only
+        grid, block = ((S + se.BLOCK - 1) // se.BLOCK, 1, 1), (se.BLOCK, 1, 1)
         scode = self._style_codes(sd, me) if self.roll == ROLL_STYLES else self.scode
-        crow = torch.arange(S, device=dev)  # copy index (rows below is the encoder's)
+        crow = torch.arange(S, device=dev)
         while True:
             if self.roll in (ROLL_SELF, ROLL_STYLES):
                 se._launch_t("k_branch_roll", S * se.sim_lanes, *se._state(), *se._tp(), ar, mv, stop, live, me, self.roll, scode, S)
@@ -952,7 +879,7 @@ class GpuBranch:
             se.k["k_legal"](grid=grid, block=block, args=[*se._state(), se._mask, S])
             mask = se._mask
             nl = mask[idx].sum(1)
-            live[idx[nl == 0]] = 0  # no move: the rollout ends (branch.ts: no candidates)
+            live[idx[nl == 0]] = 0
             act.fill_(-1)
             one = idx[nl == 1]
             act[one] = mask[one].long().argmax(1)
@@ -967,17 +894,16 @@ class GpuBranch:
                 full = torch.full((g.numel(), mask.shape[1]), float("-inf"), device=dev)
                 full[bi, a] = lg.float()
                 act[g] = first_max(full, self.roll_order)
-            mv += ((act >= 0) & ~((act >= L.FFROM) & (act < L.FTO))).long()  # a fortify is one move of two steps
+            mv += ((act >= 0) & ~((act >= L.FFROM) & (act < L.FTO))).long()
             se.k["k_step"](grid=grid, block=block, args=[*se._state(), act, S, BIG_TURNS])
             self.roll_steps += 1
         se._launch_t("k_branch_score", S, *se._state(), a1, me, self.w, mode, self.place, self.rw, out, S)
 
 
-GUMBEL_C_VISIT, GUMBEL_C_SCALE = 50.0, 1.0  # branch.ts GUMBEL_C_VISIT / GUMBEL_C_SCALE
+GUMBEL_C_VISIT, GUMBEL_C_SCALE = 50.0, 1.0
 
 
 def gumbel_schedule(m: int, budget: int) -> list[tuple[int, int]]:
-    """branch.ts gumbelSchedule: per round (candidates searched, new copies each) for m candidates within `budget`."""
     sizes, others = [], m - 1
     while True:
         sizes.append(1 + others)
@@ -988,20 +914,15 @@ def gumbel_schedule(m: int, budget: int) -> list[tuple[int, int]]:
 
 
 def cpu_order(L, device) -> torch.Tensor:
-    """The action space in actions.ts candidate order for a first step: capitals, trades, placements, then the rest."""
     idx = list(range(L.CAP, L.A)) + list(range(L.TRADE, L.ATTACK)) + list(range(L.PLACE, L.TRADE)) + list(range(L.ATTACK, L.CAP))
     return torch.tensor(idx, dtype=torch.long, device=device)
 
 
 def first_max(lg: torch.Tensor, order: torch.Tensor) -> torch.Tensor:
-    """argmax over the last dim with ties going to the first candidate in `order` (net-agent.ts argmax)."""
     return order[lg[:, order].argmax(1)]
 
 
 def net_ranker(enc, net, adj, precision: str = "fp32", max_rows: int = 262_144):
-    """ranker(games, mask): a Delove network's logits over the legal moves of `games` (after enc.encode()). Games are
-    scored in chunks of at most `max_rows` territory rows (games x territories), so big maps fit in GPU memory (a
-    chunk's size can change float rounding, as any batch size can: near-ties only, like ONNX against PyTorch)."""
     dtype = torch.float16 if precision == "fp16" else torch.float32
     T = adj.shape[0]
     per = max(1, max_rows // T)

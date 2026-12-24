@@ -1,10 +1,3 @@
-"""A finished game's outcome as self-play records it (packages/selfplay/src/game.ts, log v3): z, and the leaderboard's
-final placements, kills and points (packages/engine/src/ranking.ts finalPlacements / gamePoints).
-
-The points table (placementPoints for every table size) and KILL_POINTS are read from the built engine, so the
-scoring itself is never re-implemented; only finalPlacements' ordering is mirrored here, from the GPU state (the
-kernel records who eliminated whom and in which order). The replay test compares all of it with v3 logs.
-"""
 from __future__ import annotations
 
 import json
@@ -29,8 +22,6 @@ def ranking_constants() -> dict:
 
 def outcome(winner: int | None, alive: list[bool], elim_seq: list[int], elim_by: list[int], turn_pos: list[int],
             territories: list[int], armies: list[int]) -> dict:
-    """Per seat: z, placement, kills, points, points01 (as export.ts scales them). Seats are 0..n-1; elim_by may name
-    the Neutral (an index >= n), which credits nobody."""
     n = len(alive)
     c = ranking_constants()
 
@@ -59,7 +50,6 @@ def outcome(winner: int | None, alive: list[bool], elim_seq: list[int], elim_by:
 
 
 def game_outcome(e, b: int) -> dict:
-    """outcome() of game b of a FusedEngine (state copied to the host)."""
     n = e.n
     won = int(e.phase[b]) == 6
     owner = e.owner[b].tolist()

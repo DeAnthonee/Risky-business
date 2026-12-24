@@ -1,16 +1,3 @@
-"""Decision records and GPU game states as flat integer vectors, for replaying many games quickly.
-
-`pack_record` turns a logged record (log.ts encodeState plus the header fields) into one int64 vector, `pack_states`
-turns every GPU game's state into the same layout at once, so a whole batch is compared in a few numpy operations per
-step. Candidates are [kind, x, y, z] rows in the log's order (`cand_rows`), compared with the GPU's legal moves in
-actions.ts order (FusedEngine.cand_tuples): the same list in the same order, which is what the training arrays and
-every network's tie-breaking rely on.
-
-Layout (W = 13 + 7 * seats + H + 3 * T): phase, turn, round, seat, tradeCount, conquered, fortified, fortifyFrom,
-pending (from, to, min, max; -1s when none), hand size, then per seat order, capitals, personal trades, alive, cards,
-armies to place, income (0 when out); the decider's hand (card ids, -1 padded to H); owner (seat, -1 none or
-blizzard, -2 Neutral), armies, blizzard flags.
-"""
 from __future__ import annotations
 
 import numpy as np
@@ -77,7 +64,6 @@ def cand_rows(cands: list) -> np.ndarray:
 
 
 def pack_states(e) -> torch.Tensor:
-    """Every game's state in pack_record's layout, on the device ([B, W] int64)."""
     B, n, T, H = e.B, e.n, e.m.T, e.H
     ar = e.ar
     me = e.cur

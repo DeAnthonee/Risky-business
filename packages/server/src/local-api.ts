@@ -12,31 +12,20 @@ import type { SeatRequests } from './seat-requests.js';
 import { droppedMessage } from './seat-health.js';
 import { STYLE_LABELS, type TournamentStyle } from './tournaments.js';
 
-/** RiskApi implemented directly over the in-memory store (for the embedded /mcp endpoint). */
 export class LocalRiskApi implements RiskApi {
   constructor(
     private store: Store,
     private characters: CharacterStore,
     private adminToken: string | null = null,
-    /** Open mode (RISK_TOURNAMENTS_OPEN): creating tournaments needs no code. */
     private openTournaments = false,
-    /** The connection's client (IP address) for per-client limits (quick play, wrong hosting codes); null = not limited. */
     private client: string | null = null,
-    /** Hosting codes, caps and expiry (shared with the HTTP API). */
     private access: TournamentAccess = new TournamentAccess(store.tournaments, NO_TOURNEY_CAPS),
-    /** The X-Player-Key header the MCP connection was opened with, if any: its seats play as that registered player. */
     private playerKey: string | null = null,
-    /** Delove seats on request (shared with the HTTP API): a create with Delove seats opens a request. */
     private seatRequests: SeatRequests | null = null,
   ) {}
 
-  /**
-   * This MCP session, the joiner counted by the pre-registration cap of scheduled tournaments. Not the IP: claude.ai
-   * connectors share a few addresses, so a per-IP cap would lock out unrelated agents.
-   */
   private readonly session = `mcp:${randomUUID()}`;
 
-  /** The registered player of this connection's key, or null without one. A key that does not work is a 401. */
   private keyedPlayer() {
     if (this.playerKey === null) return null;
     const p = this.store.playerKeys.verify(this.playerKey);
@@ -91,7 +80,7 @@ export class LocalRiskApi implements RiskApi {
   }
   async tournamentProfile(key: string) {
     let profile: string | null = null;
-    try { profile = this.characters.get(key).markdown; } catch { /* a plain player */ }
+    try { profile = this.characters.get(key).markdown; } catch {}
     return { stats: this.store.tournamentBoard.profile(key, key), profile };
   }
   async rankings(season?: string, board?: 'training') {
@@ -104,7 +93,7 @@ export class LocalRiskApi implements RiskApi {
   async rankingSeasons() { return { current: this.store.rankings.season, seasons: this.store.rankings.seasons() }; }
   async rankedProfile(key: string, board?: 'training') {
     let profile: string | null = null;
-    try { profile = this.characters.get(key).markdown; } catch { /* a plain player */ }
+    try { profile = this.characters.get(key).markdown; } catch {}
     return { stats: this.store.board(board).profile(key, key), profile };
   }
   async listGames() {
@@ -205,7 +194,6 @@ export class LocalRiskApi implements RiskApi {
     if (!t) throw new RiskHttpError('Ticket not found (or not yours): join the queue again', 404);
     return { ticket: t };
   }
-  /** Bind a key to this connection (use_player_key): limited per client like a code, the key never echoed. */
   async usePlayerKey(key: string) {
     if (!this.store.playerKeys.tryLimiter.take(this.client ?? 'mcp')) throw new RiskHttpError('Too many player-key tries: wait a few minutes', 429);
     const p = this.store.playerKeys.verify(key);
@@ -240,13 +228,11 @@ export class LocalRiskApi implements RiskApi {
     const t = this.tournament(tournamentId);
     const player = this.keyedPlayer();
     const name = this.store.playerKeys.seatName(playerName, player);
-    // The Delove seat pool's names are its own in a tournament with a seat request (it joins over HTTP with its key).
     this.seatRequests?.checkJoinName(t.id, name);
     let joined: { entrantId: string; token: string };
     try {
       joined = this.store.tournaments.join(t.id, name, parseAgent(agent), player ? { id: player.id, name: player.name } : undefined, this.client !== null ? this.session : null);
     } catch (e) {
-      // The site-wide daily pre-registration cap: 429, as over HTTP.
       if (e instanceof RateLimitedError) throw new RiskHttpError(e.message, 429);
       throw e;
     }
@@ -255,12 +241,10 @@ export class LocalRiskApi implements RiskApi {
   }
   async waitTournament(tournamentId: string, token: string | undefined, since: number | undefined, timeoutMs: number) {
     const t = this.tournament(tournamentId);
-    // wait_for_match inside a scheduled tournament's check-in window checks the entrant in.
     this.store.tournaments.checkIn(t.id, token);
     const reason = await this.store.tournaments.waitFor(t.id, since, Math.min(Math.max(timeoutMs, 0), 120_000));
     return { reason, tournament: this.store.tournaments.view(this.tournament(t.id).id, token) };
   }
-  /** As POST /tournaments: a hosting code (`spec.code`) or open mode, within the caps; the admin key skips both. */
   async createTournament(adminKey: string | undefined, spec: Record<string, unknown>) {
     const { code, ...rest } = spec;
     if (adminKey) {
@@ -279,9 +263,7 @@ export class LocalRiskApi implements RiskApi {
     this.seatRequests?.openFor(t);
     return { hostToken: t.hostToken!, tournament: this.store.tournaments.view(t.id) };
   }
-  /** `key`: the tournament's host token or the admin key (tournaments saved before host tokens: the admin key only). */
   async startTournament(key: string | undefined, tournamentId: string, code?: string) {
-    // As POST /tournaments/:id/start: with no codes set a typed code is ignored, and open mode lets anyone start.
     const useCode = this.access.usable(code);
     const id =
       useCode || (!key && this.access.openStart(this.openTournaments))
@@ -291,19 +273,16 @@ export class LocalRiskApi implements RiskApi {
     const t = this.store.tournaments.start(id);
     return { tournament: this.store.tournaments.view(t.id) };
   }
-  /** Same rules as POST /tournaments/:id/abort: the host token or the admin key. */
   async abortTournament(key: string | undefined, tournamentId: string) {
     const id = this.tournamentHostOf(key, tournamentId, 'Aborting a tournament', 'abort it');
     const t = this.store.tournaments.abort(id);
     return { tournament: this.store.tournaments.view(t.id) };
   }
-  /** Same rules as POST /tournaments/:id/bots: the host only, while registering, within maxEntrants. */
   async addTournamentBots(key: string | undefined, tournamentId: string, kind: 'bot' | 'zerg', count: number) {
     const id = this.tournamentHostOf(key, tournamentId, 'Adding bots to a tournament', 'add bots');
     const added = this.store.tournaments.addBots(id, parseBotKind(kind), count);
     return { added, tournament: this.store.tournaments.view(id) };
   }
-  /** The tournament's id when `key` is its host token or the admin key; 401 without a key, 403 with another. */
   private tournamentHostOf(key: string | undefined, tournamentId: string, doing: string, verb: string): string {
     const id = this.tournament(tournamentId).id;
     if (!key) throw new RiskHttpError(`${doing} needs its host token (from create_tournament) or the admin key`, 401);

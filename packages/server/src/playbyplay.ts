@@ -1,13 +1,5 @@
-// A human-readable play-by-play of a finished game record, turn by turn: reinforcements, card trades, attacks,
-// conquests, fortifies, knockouts, surrenders and the end. Pure: it only reads the record. Served behind the records
-// key (GET /api/records/:id/playbyplay), since a record holds hidden hands and boards; see docs/game-records.md.
 import { getMap, type AnyGameEvent, type GameEvent, type GameRecord, type PlayerId, type RecordStep } from '@risk/engine';
 
-/**
- * A decision note on a step (G1, `step.note`: a string or any JSON the seat sent, no schema enforced). The fields
- * below are rendered as a line when present (`chosen`/`top` are Delove's names for `chose`/`alternatives`; `model`
- * and `preset` tag the player); other keys are appended as compact JSON, and a note with none of them is shown as JSON.
- */
 export interface StepNote {
   text?: string;
   chose?: string;
@@ -22,7 +14,6 @@ export interface StepNote {
 
 const NOTE_KEYS = new Set(['text', 'chose', 'chosen', 'score', 'alternatives', 'top', 'value', 'model', 'preset']);
 
-/** A candidate's label and score: a string, or an object with label/move/name/id and score/p/q. */
 function candidate(c: unknown): { label: string; score?: number } | null {
   if (typeof c === 'string') return { label: c };
   if (!c || typeof c !== 'object') return null;
@@ -48,13 +39,11 @@ export interface PlayByPlay {
 }
 
 export interface NarrateOptions {
-  /** Extra header lines (e.g. the Zerg summary, from a later PR). */
   summary?: (record: GameRecord) => string[];
 }
 
 const num = (x: number) => (Math.round(x * 100) / 100).toString().replace(/^0\./, '.');
 
-/** One decision note as a line ("↳ Delove chose Peru (.62) over Chile (.58), value .41"). */
 export function noteLine(who: string, note: unknown): string {
   if (note === null || note === undefined) return '';
   if (typeof note === 'string') return `  ↳ ${note}`;
@@ -80,7 +69,6 @@ export function noteLine(who: string, note: unknown): string {
   return `  ↳ ${line}`;
 }
 
-/** The play-by-play of a game record, as structured lines. */
 export function narrate(record: GameRecord, opts: NarrateOptions = {}): PlayByPlay {
   let map: ReturnType<typeof getMap> | null = null;
   try {
@@ -111,7 +99,6 @@ export function narrate(record: GameRecord, opts: NarrateOptions = {}): PlayByPl
     turns.push(entry);
   }
 
-  // Setup placements are summarised per player, not listed one by one.
   const setupArmies = new Map<string, number>();
   for (const s of record.steps) {
     const me = who(s.player);
@@ -133,7 +120,6 @@ export function narrate(record: GameRecord, opts: NarrateOptions = {}): PlayByPl
 
   function describe(s: RecordStep, me: string): string {
     const a = s.action;
-    // The turn timer (#174) marks steps it made for the player; read tolerantly so older engines still type-check.
     const timed = (s as RecordStep & { timeout?: true }).timeout ? ' (timed out)' : '';
     switch (a.type) {
       case 'place': {
@@ -170,7 +156,6 @@ export function narrate(record: GameRecord, opts: NarrateOptions = {}): PlayByPl
   }
 
   function eventLine(e: GameEvent): string {
-    // The stall relievers' own events (engine stall.ts), past GameEvent.
     const se = e as AnyGameEvent;
     if (se.type === 'storm') {
       const hit = Object.entries(se.losses);
@@ -196,7 +181,6 @@ export function narrate(record: GameRecord, opts: NarrateOptions = {}): PlayByPl
   return { header, setup, turns, end };
 }
 
-/** The play-by-play as plain text. */
 export function playByPlayText(p: PlayByPlay): string {
   const out = [...p.header, ''];
   if (p.setup.length) out.push('Setup', ...p.setup.map((l) => `  ${l}`), '');

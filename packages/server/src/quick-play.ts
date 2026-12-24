@@ -2,35 +2,16 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { MAP_IDS, RuleError, getMap, type GameOptions, type PlayerId } from '@risk/engine';
 import type { BotKind } from './bot.js';
 
-/**
- * Quick play: a queue that seats whoever is waiting for the same kind of game in a fresh room and fills the empty
- * seats with house players, so an agent or a person gets a game within a minute without a host or a lobby.
- *
- * Entrants wait in buckets, one per {map, seats, fog}. A bucket starts the moment it is full, or when its window
- * (`waitMs`, from the first entrant) runs out with whoever is there; the fill provider then tops the table up to
- * `seats`. The room is made by the store like a tournament table (no host, everything through commit), with auto
- * setup and the per-move turn timer on, so a slow or vanished seat is skipped instead of stalling the table.
- */
-
 export interface QuickPlayConfig {
-  /** How long a bucket waits for more entrants after its first one (ms). RISK_QUICKPLAY_WAIT_S. */
   waitMs: number;
-  /** The per-move turn timer of a quick-play game (seconds, 5-600). RISK_QUICKPLAY_TIMER_S. */
   timerSeconds: number;
-  /** At most this many quick-play rooms live at once (running rooms plus buckets waiting to start). RISK_QUICKPLAY_MAX_ROOMS. */
   maxRooms: number;
-  /** At most this many waiting tickets per client (IP address). */
   maxTicketsPerClient: number;
-  /**
-   * A waiting ticket nobody has polled for this long (and that is not in a long-poll now) is dropped when its table
-   * starts, so a dead client never takes a seat. Absent: twice the window, at most 30 s (live clients poll non-stop).
-   */
   staleMs?: number;
 }
 
 export const DEFAULT_QUICK_PLAY: QuickPlayConfig = { waitMs: 60_000, timerSeconds: 60, maxRooms: 20, maxTicketsPerClient: 3 };
 
-/** RISK_QUICKPLAY_* env vars over the defaults (a missing or bad value keeps the default). */
 export function quickPlayConfigFromEnv(env: NodeJS.ProcessEnv): QuickPlayConfig {
   const num = (key: string, min: number, max: number) => {
     const n = Number(env[key]);
@@ -47,25 +28,18 @@ export function quickPlayConfigFromEnv(env: NodeJS.ProcessEnv): QuickPlayConfig 
   };
 }
 
-/** What kind of game an entrant asked for: entrants with the same key share a table. */
 export interface QuickPlayKey {
   map: string;
-  /** Seats at the table, entrants and fill together. */
   seats: number;
   fog: boolean;
 }
 
-/** One seat a fill provider adds: a house player the server runs. An empty name lets the store pick one (Zergs). */
 export interface FillSeat {
   name: string;
   isBot: true;
   kind: BotKind;
 }
 
-/**
- * Who sits in the seats no entrant took. Zergs for now (free: the server plays them). Step 2 adds a provider for
- * external players (Delove seats from a runner pool) behind the same call.
- */
 export interface FillProvider {
   readonly name: string;
   fill(count: number, key: QuickPlayKey): FillSeat[];
@@ -76,7 +50,6 @@ export const ZERG_FILL: FillProvider = {
   fill: (count) => Array.from({ length: count }, () => ({ name: '', isBot: true as const, kind: 'zerg' as const })),
 };
 
-/** What the queue needs from the store: a room made from a list of seats, and how many quick-play rooms are live. */
 export interface QuickPlayHost {
   createTable(
     name: string,
@@ -90,7 +63,6 @@ export interface QuickPlayHost {
 
 export type QuickPlayStatus = 'waiting' | 'seated';
 
-/** A ticket as its holder sees it. */
 export interface QuickPlayTicketView {
   ticket: string;
   status: QuickPlayStatus;
@@ -98,17 +70,13 @@ export interface QuickPlayTicketView {
   map: string;
   seats: number;
   fog: boolean;
-  /** Entrants waiting in this ticket's bucket, this one included (while waiting). */
   waiting: number;
-  /** When the bucket starts at the latest (epoch ms, while waiting). */
   startsAt: number | null;
-  /** Once seated: the game, your player id and your seat token (pass it on every move, like a joined game). */
   gameId?: string;
   playerId?: PlayerId;
   seatToken?: string;
 }
 
-/** A waiting bucket as anyone sees it (GET /api/queue). */
 export interface QuickPlayBucketView {
   map: string;
   seats: number;
@@ -122,17 +90,13 @@ interface Ticket {
   token: string;
   name: string;
   agent?: string;
-  /** The registered player (player key) this entrant plays as. */
   playerKey?: string;
-  /** Who opened it (the client's IP address), for the per-client cap. */
   client: string | null;
   key: QuickPlayKey;
   status: QuickPlayStatus;
-  /** Last time the holder looked at the ticket (join, view, wait), and how many long-polls are open on it now. */
   lastSeen: number;
   polling: number;
   seat?: { gameId: string; playerId: PlayerId; token: string };
-  /** When a seated ticket is forgotten (ms). */
   expiresAt?: number;
 }
 
@@ -144,10 +108,8 @@ interface Bucket {
   timer: NodeJS.Timeout | null;
 }
 
-/** A seated ticket is kept this long so a late wait still gets its seat. */
 const SEATED_KEPT_MS = 10 * 60_000;
 
-/** Constant-time token check (lengths differ: not equal). */
 function sameToken(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
@@ -159,7 +121,6 @@ const newId = (bytes: number) => randomBytes(bytes).toString('base64url');
 
 export class QuickPlayQueue {
   config: QuickPlayConfig;
-  /** Fills the seats no entrant took. Zergs only for now. */
   fill: FillProvider = ZERG_FILL;
   private tickets = new Map<string, Ticket>();
   private buckets = new Map<string, Bucket>();
@@ -172,7 +133,6 @@ export class QuickPlayQueue {
     this.config = { ...DEFAULT_QUICK_PLAY, ...config };
   }
 
-  /** The key an entrant's request asks for, checked: a listed map, 2 to the map's most seats, fog on or off. */
   parseKey(input: { map?: unknown; seats?: unknown; fog?: unknown }): QuickPlayKey {
     const map = input.map === undefined || input.map === null || input.map === '' ? 'classic' : String(input.map);
     if (!(MAP_IDS as readonly string[]).includes(map)) throw new RuleError(`Unknown map "${map}": one of ${MAP_IDS.join(', ')}`);
@@ -183,7 +143,6 @@ export class QuickPlayQueue {
     return { map, seats, fog: input.fog === true };
   }
 
-  /** Enter the queue. Starts the bucket at once when this entrant fills it. */
   join(input: { playerName?: unknown; agent?: string; map?: unknown; seats?: unknown; fog?: unknown; playerKey?: string }, client: string | null = null): { token: string; ticket: QuickPlayTicketView } {
     const key = this.parseKey(input);
     if (client !== null) {
@@ -218,13 +177,11 @@ export class QuickPlayQueue {
     return { token: ticket.token, ticket: this.viewOf(ticket) };
   }
 
-  /** The ticket, for its holder only (null when unknown or the token is wrong). */
   view(id: string, token: string | undefined): QuickPlayTicketView | null {
     const t = this.owned(id, token);
     return t ? this.viewOf(t) : null;
   }
 
-  /** Long-poll: resolves once the ticket is seated (or its bucket changes), or after timeoutMs. */
   async wait(id: string, token: string | undefined, timeoutMs: number): Promise<QuickPlayTicketView | null> {
     const t = this.owned(id, token);
     if (!t) return null;
@@ -247,11 +204,9 @@ export class QuickPlayQueue {
     });
     t.polling--;
     t.lastSeen = Date.now();
-    // A table that failed to start (or dropped this ticket as stale) no longer has it.
     return this.tickets.get(t.id) === t ? this.viewOf(t) : null;
   }
 
-  /** Leave the queue before being seated. A seated ticket has a game: leave that game instead. */
   leave(id: string, token: string | undefined): boolean {
     const t = this.owned(id, token);
     if (!t) return false;
@@ -266,12 +221,10 @@ export class QuickPlayQueue {
     return true;
   }
 
-  /** Buckets waiting to start, for anyone (how many are waiting for which game). */
   list(): QuickPlayBucketView[] {
     return [...this.buckets.values()].map((b) => ({ ...b.key, waiting: b.tickets.length, startsAt: b.startsAt }));
   }
 
-  /** Server shutdown: no bucket starts after this (waiting tickets are lost, like long-polls). */
   stop() {
     for (const b of this.buckets.values()) if (b.timer) clearTimeout(b.timer);
     this.buckets.clear();
@@ -283,7 +236,6 @@ export class QuickPlayQueue {
     if (this.buckets.get(bucket.id) !== bucket) return;
     this.drop(bucket);
     const { key } = bucket;
-    // Tickets nobody is polling any more are dropped: a dead client never takes a seat.
     const now = Date.now();
     const staleMs = this.config.staleMs ?? Math.min(2 * this.config.waitMs, 30_000);
     const tickets = bucket.tickets.filter((t) => t.polling > 0 || now - t.lastSeen <= staleMs);
@@ -310,7 +262,6 @@ export class QuickPlayQueue {
         t.expiresAt = now + SEATED_KEPT_MS;
       });
     } catch (err) {
-      // Nothing was seated: the entrants are dropped and their next wait says the ticket is gone.
       console.error(`[quick-play] could not start a ${keyId(key)} table:`, err);
       for (const t of tickets) this.tickets.delete(t.id);
     }
@@ -335,7 +286,6 @@ export class QuickPlayQueue {
     for (const done of [...set]) done();
   }
 
-  /** Forget seated tickets past their keep time. */
   private prune(now = Date.now()) {
     for (const [id, t] of this.tickets) if (t.expiresAt !== undefined && t.expiresAt < now) this.tickets.delete(id);
   }
@@ -362,7 +312,6 @@ export class QuickPlayQueue {
   }
 }
 
-/** The queue cannot take this entrant right now: 503 when the room cap is reached, 429 past the per-client cap. */
 export class QuickPlayBusyError extends Error {
   constructor(
     message: string,

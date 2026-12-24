@@ -2,30 +2,16 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFile
 import { basename, dirname, join } from 'node:path';
 import { finalPlacements, rankLeaderboard, uniqueBoardNames, type GameState, type RankedGame, type RankingRow } from '@risk/engine';
 
-/**
- * The live leaderboard's season in code. Bump it to wipe the board on the next deploy: on start, a `rankings.json` from
- * an older season is moved to `rankings.season-<old>.json` (kept, never deleted) and the ladder starts empty.
- * The admin route `POST /api/admin/rankings/new-season` does the same without a deploy. The season in force is the
- * higher of this number and the one saved in `rankings.json.season`: a code season at or below the saved one changes
- * nothing, a newer one starts that season on the next start.
- * Season 1 was everything before the first wipe (including the Gen 5 seed from #92); season 2 ran from #107 to #119;
- * season 3 from #119 to #135.
- */
 export const RANKINGS_SEASON = 4;
 
-/** One leaderboard season: the current one, or an archive. `id` is the season, plus `-<n>` for a rare second archive. */
 export interface RankingSeason { id: string; season: number; current: boolean; games: number }
 
 const ARCHIVE = /\.season-(\d+)(?:-(\d+))?\.json$/;
 
-/** Server-owned, append-only results, kept independently of expiring game rooms. */
 export class Rankings {
   private games: RankedGame[] = [];
-  /** Every game id ever recorded, archives included, so a finished room still open is never counted twice. */
   private ids = new Set<string>();
-  /** The season in force (see `RANKINGS_SEASON`). */
   season: number;
-  /** Archived boards by id: read from disk on first use (archives never change), or held here when not persisted. */
   private archives = new Map<string, RankedGame[]>();
 
   constructor(
@@ -47,23 +33,14 @@ export class Rankings {
           }
         }
       } catch (e) {
-        // A bad file must not keep the server from starting: set it aside and start empty.
         console.error(`rankings: could not read ${file} (${(e as Error).message}); moved to ${file}.corrupt`);
-        try { renameSync(file, `${file}.corrupt`); } catch { /* keep going */ }
+        try { renameSync(file, `${file}.corrupt`); } catch {}
       }
     }
-    // A newer code season starts a new one, archiving the old board first. If that fails the season file is left
-    // alone and it is retried on the next start.
     if (codeSeason > saved) this.archiveTo(codeSeason);
     for (const id of this.archiveIds()) for (const g of this.archive(id) ?? []) this.ids.add(g.gameId);
   }
 
-  /**
-   * Archive the current board and start `next` empty: the deploy-time bump and the admin route both come here.
-   * The board is saved, then moved beside it under a free name (never over an archive), then the season file is
-   * replaced atomically; if that last step fails the board is moved back and nothing changes. It is synchronous, so a
-   * game finishing at the same moment is recorded wholly before (archived) or wholly after (new season) it.
-   */
   private archiveTo(next: number): boolean {
     const from = this.season;
     if (!this.file) {
@@ -90,7 +67,7 @@ export class Rankings {
       renameSync(`${seasonFile}.tmp`, seasonFile);
     } catch (e) {
       console.error(`rankings: could not save ${seasonFile} (${(e as Error).message}); still on season ${from}`);
-      if (archived) try { renameSync(archived, this.file); } catch { /* the archive is kept either way */ }
+      if (archived) try { renameSync(archived, this.file); } catch {}
       return false;
     }
     this.games = [];
@@ -99,7 +76,6 @@ export class Rankings {
     return true;
   }
 
-  /** Admin: archive the board now and start the next season. Throws if the archive could not be made. */
   newSeason(): { archived: number; season: number } {
     const archived = this.season;
     if (!this.archiveTo(archived + 1)) throw new Error('Could not archive the leaderboard; see the server log');
@@ -119,10 +95,8 @@ export class Rankings {
     }
   }
 
-  /** `rankings.season-<id>.json` beside the live file. */
   private archivePath(id: string) { return join(dirname(this.file!), `${basename(this.file!).replace(/\.json$/, '')}.season-${id}.json`); }
 
-  /** The first unused archive id for a season: `<season>`, then `<season>-2`, `<season>-3`... */
   private freeArchiveId(season: number): string {
     const taken = (id: string) => this.file ? existsSync(this.archivePath(id)) : this.archives.has(id);
     let id = String(season);
@@ -130,7 +104,6 @@ export class Rankings {
     return id;
   }
 
-  /** Every season, current first, then archives newest first. */
   seasons(): RankingSeason[] {
     const out: RankingSeason[] = [{ id: String(this.season), season: this.season, current: true, games: this.games.length }];
     for (const id of this.archiveIds()) {
@@ -149,13 +122,12 @@ export class Rankings {
           const m = name.startsWith(`${stem}.season-`) ? ARCHIVE.exec(name) : null;
           if (m) ids.add(m[2] ? `${m[1]}-${m[2]}` : m[1]);
         }
-      } catch { /* no data dir yet */ }
+      } catch {}
     }
     const order = (id: string) => { const [s, n] = id.split('-').map(Number); return [s, n || 1]; };
     return [...ids].sort((a, b) => { const [x, y] = [order(a), order(b)]; return y[0] - x[0] || y[1] - x[1]; });
   }
 
-  /** An archived board, or null when there is none by that id. */
   private archive(id: string): RankedGame[] | null {
     if (!/^\d+(?:-\d+)?$/.test(id)) return null;
     const cached = this.archives.get(id);
@@ -174,10 +146,8 @@ export class Rankings {
     }
   }
 
-  /** The board, every row with its own display name (see `uniqueBoardNames`). */
   rows(): RankingRow[] { return uniqueBoardNames(rankLeaderboard(this.games), this.games); }
 
-  /** A season's board by id (current when omitted or equal to the current season); null when there is none. */
   seasonRows(season?: string): RankingRow[] | null {
     if (season === undefined || season === '' || season === String(this.season)) return this.rows();
     const games = this.archive(season);
@@ -188,13 +158,8 @@ export class Rankings {
     return (this.seasonRows(season) ?? []).find(r => r.key === key) ?? { key, name, rank: 0, points: 0, games: 0, wins: 0, losses: 0, winRate: 0, avgPlacement: 0, kills: 0, victims: {} };
   }
 
-  /** The ranked result of a game on the current board, or null. */
   result(gameId: string): RankedGame | null { return this.games.find((g) => g.gameId === gameId) ?? null; }
 
-  /**
-   * Admin: take a game's result off the current board (it is moving to the training board). Its id stays known, so
-   * the same game is never recorded here again. Returns the result, or null when it is not on the current board.
-   */
   remove(gameId: string): RankedGame | null {
     const i = this.games.findIndex((g) => g.gameId === gameId);
     if (i < 0) return null;
@@ -206,7 +171,6 @@ export class Rankings {
     return game;
   }
 
-  /** Admin: add a result taken off another board (see `remove`). False when this game is already here. */
   add(game: RankedGame): boolean {
     if (this.ids.has(game.gameId)) return false;
     this.games.push(game);
@@ -224,7 +188,6 @@ export class Rankings {
       const p = byId.get(id)!;
       return identities[p.id] ?? `${p.isBot ? 'bot' : 'player'}:${p.name.trim().toLowerCase()}`;
     };
-    // Kills: ranked players this seat eliminated (surrenders and neutral armies credit nobody).
     const result = {
       gameId: state.id,
       seats: standings.map((s) => ({ key: keyOf(s.id), name: byId.get(s.id)!.name, placement: s.placement, killed: s.killed.map(keyOf) })),

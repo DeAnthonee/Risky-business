@@ -7,14 +7,12 @@ export interface BuildInfo {
   commit: string;
   branch: string;
   builtAt: string;
-  /** Unique per build: "<commit>.<timestamp>" */
   build: string;
   node: string;
 }
 
 let cached: BuildInfo | null = null;
 
-/** Build metadata written by scripts/write-build-info.mjs next to the compiled server. */
 export function buildInfo(): BuildInfo {
   if (cached) return cached;
   const fallback: BuildInfo = {

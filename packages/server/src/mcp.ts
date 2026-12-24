@@ -16,12 +16,6 @@ interface McpSession {
 
 const SESSION_IDLE_MS = Number(process.env.RISK_MCP_SESSION_IDLE_MS ?? 6 * 3600_000);
 
-/**
- * Remote MCP endpoint (Streamable HTTP) at /mcp, so claude.ai connectors and other remote
- * MCP clients can play without installing anything. One MCP session = one agent seat holder:
- * its game identities live in memory for the life of the session; tools also accept an explicit
- * token, and resume_game recovers a seat after a reconnect.
- */
 export function createMcpRouter(store: Store, characters: CharacterStore, label: string, adminToken: string | null = null, openTournaments = true, access?: TournamentAccess, seatRequests?: SeatRequests) {
   const router = express.Router();
   const sessions = new Map<string, McpSession>();
@@ -55,8 +49,6 @@ export function createMcpRouter(store: Store, characters: CharacterStore, label:
         if (transport.sessionId) sessions.delete(transport.sessionId);
       };
       const server = createRiskMcpServer({
-        // Per connection, so quick play can cap tickets by the client's address.
-        // Per connection: the client's address for per-client limits, and its player key (X-Player-Key header) if any.
         api: new LocalRiskApi(store, characters, adminToken, openTournaments, req.ip ?? null, access, playerKeyHeader(req), seatRequests),
         identities: new MemoryIdentityStore(),
         defaultName: 'Agent',
@@ -105,7 +97,6 @@ export function createMcpRouter(store: Store, characters: CharacterStore, label:
   return { router, sessions, closeAll };
 }
 
-/** The X-Player-Key header of an MCP request (never a query string), or null. */
 function playerKeyHeader(req: Request): string | null {
   const raw = req.headers['x-player-key'];
   const v = Array.isArray(raw) ? raw[0] : raw;

@@ -1,13 +1,3 @@
-"""Checks for fog_guess.py (no GPU, no data): python packages/delove/python/test_fog_guess.py [--fixture]
-
-1. army_bin puts armies in the right bins.
-2. GuessNet gives [B, T, OWNERS + BINS] and the ONNX export gives the same numbers as PyTorch (with onnxruntime).
-3. The (view, truth) examples: only hidden territories are targets, their owner is never the decider, every target
-   owner is allowed, and the memory columns are set only on hidden territories.
-
---fixture rewrites packages/delove/test/fixtures/tiny-guess.{onnx,json}, the untrained tiny guesser the TypeScript
-tests load (test/fog-search.test.ts).
-"""
 import json
 import os
 import sys
@@ -21,7 +11,6 @@ from fog_guess import ARMY_BINS, BINS, FOG_GUESS_VERSION, MEMORY, OWNERS, Data, 
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIXTURES = os.path.join(HERE, "..", "test", "fixtures")
-# the feature widths of the encoder (ENCODER_VERSION 2) plus the fog columns
 F_TERRITORY, F_GLOBAL = 27 + 1, 95 + 1
 
 
@@ -39,7 +28,7 @@ def test_export_matches():
     assert y.shape == (2, T, OWNERS + BINS)
     try:
         import onnxruntime as ort
-    except ImportError:  # the training venv may not have it; the TypeScript tests load the exported model anyway
+    except ImportError:
         return
 
     with tempfile.TemporaryDirectory() as d:
@@ -53,7 +42,7 @@ def test_export_matches():
 def test_examples(folder):
     d = Data(folder, 200, np.random.default_rng(0))
     v = d.parts["train"]
-    hidden = v["t"][:, :, d.fm.TF] == 1  # the fog column (memory columns follow it)
+    hidden = v["t"][:, :, d.fm.TF] == 1
     owner = v["owner"]
     assert ((owner >= 0) <= hidden).all(), "a target outside the hidden territories"
     assert (owner != 0).all(), "the decider's own territory is never hidden"
@@ -80,7 +69,7 @@ if __name__ == "__main__":
         sys.exit(0)
     test_bins()
     test_export_matches()
-    data = os.environ.get("FOG_GUESS_DATA")  # a dataset folder (e.g. data/delove/c17-a1/classic), optional
+    data = os.environ.get("FOG_GUESS_DATA")
     if data:
         test_examples(data)
     print("fog_guess ok" + ("" if data else " (set FOG_GUESS_DATA=<dataset folder> to check the examples too)"))

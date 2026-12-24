@@ -1,38 +1,6 @@
-"""Verify the GPU mirror against the engine in this checkout, and record it in engine-fingerprint.json.
-
-Run it on the training PC whenever `python packages/delove-gpu/delove_gpu/fingerprint.py check` (or the CI warning,
-or a StaleMirror error) says the engine changed:
-
-    .venv/Scripts/python packages/delove-gpu/verify.py [--games 500] [--model models/delove/delove@2.pt] [--models models/delove]
-
-1. builds the engine, self-play and Delove packages (skip with --no-build if they are current);
-2. plays fresh logged games with the current engine, new seeds every run (teacher vs teacher, risky@1 vs teacher,
-   random vs random to the turn limit, and delove@N vs teacher when --model is given), plus a small log exported
-   with the TypeScript encoder;
-3. replays every log through engine.py and fused.py (tests/replay.py): board, cards, phase and legal moves must be
-   identical at every step; checks the GPU encoder against the export, and the GPU network against the logged
-   network moves with --model;
-   with --models (a folder with delove-teacher@N.json and the ranker's .pt and .onnx), also the GPU teachers
-   (tests/teacher_replay.py: the logged pick at every step of the newest Sensei and of Jacob Sensei, jacob-sensei@1;
-   the matrix jacob2 suite for jacob-sensei@2 on every map, table size and setting, and as the rollout teacher),
-   branch and score at branch.ts's defaults and at the cycle settings, with Sensei and with Jacob as the rollout
-   teacher, with the points, kills and range scores at four seats, and with the ranker playing the rollouts
-   (DELOVE_BRANCH_ROLLOUT: every seat at two seats, the decider's seat at four) (tests/branch_replay.py against the
-   CPU's DELOVE_BRANCH_TRACE: options, exact mean scores, picks; rollout copies decided by a network near-tie
-   reported apart), the training-array writer (tests/export_check.py: bit for
-   bit against export) and the kernel's Math.log1p (tests/log1p_check.py);
-   with a CUDA device, generate.py's fast path too: k_teacher_run (8 lanes per game), where teacher seats whose decisions
-   are not recorded play their moves, which no replay reaches; three small tables (Classic 2p, Skirmish 4p, Greater
-   Europe 10p, Jacob Sensei 1 and 2 and the tuned Sensei in the fast seats) generated on the GPU must give the same training arrays,
-   game for game, as CPU play + export with the same seeds (tests/dataset_compare.py);
-4. only if everything matches, writes engine-fingerprint.json (hashes of the engine files the mirror copies, and
-   what was replayed). Commit it with the mirror changes.
-
-A mismatch means the mirror is wrong for this engine: fix packages/delove-gpu (never packages/engine), and run this
-again. Logs go to runs/gpu-verify/<date>-<seed>/ (ignored by git). On a shared machine, --parallel caps the CPU
-processes playing logs and --gpu-parallel the matrix replays on the GPU.
-"""
 from __future__ import annotations
+
+__doc__ = "Verify the GPU mirror against the engine in this checkout, and record it in engine-fingerprint.json."
 
 import argparse
 import datetime as dt
@@ -51,7 +19,7 @@ from delove_gpu import fingerprint  # noqa: E402
 
 REPO = fingerprint.REPO
 JACOB = "jacob-sensei@1"
-T2_STYLES = "net:0.4,aggr:0.2,turtle:0.2,zerg:0.2"  # T2's first mix (the Lord of training, 2026-10-22)
+T2_STYLES = "net:0.4,aggr:0.2,turtle:0.2,zerg:0.2"
 JACOB2 = "jacob-sensei@2"
 
 
@@ -68,16 +36,10 @@ def npm() -> str:
 
 
 def teacher_run_check(out: Path, seed: int, g: int, models: str | None, teacher_id: str | None, node: str, rel) -> dict | None:
-    """generate.py's fast path: teacher seats whose decisions are not recorded play inside k_teacher_run (8 lanes per
-    game, teacher_pick_g8), which no replay above reaches. A few tables played on the GPU by generate.py and on the CPU
-    by play + export (same tables and seeds) must give the same training arrays, game for game (tests/dataset_compare.py).
-    delove-teacher@1 is the recorded seat (one move per step, as replayed above); Jacob and the tuned Sensei (with
-    --models) are the fast seats, several in a row at the bigger tables. None on a mismatch."""
     T1 = "delove-teacher@1"
     tt = teacher_id or JACOB
-    # jacob-sensei@2 first: alone at 2 seats (its duel numbers), then with @1 and the tuned Sensei (its main numbers)
     seats = lambda n: ",".join([T1] + [(JACOB2, JACOB, tt)[i % 3] for i in range(n - 1)])  # noqa: E731
-    tables = [  # name, games, agents, options (one map each: generate.py and export write one folder per map)
+    tables = [
         ("run-classic-2p", max(20, g // 2), seats(2), {"map": "classic"}),
         ("run-skirmish-4p", max(10, g // 5), seats(4), {"map": "skirmish", "capitals": True, "cardValues": "exponential"}),
         ("run-greater_europe-10p", max(4, g // 25), seats(10), {"map": "greater_europe", "blizzards": 6, "balancedBlitz": True}),
@@ -93,8 +55,6 @@ def teacher_run_check(out: Path, seed: int, g: int, models: str | None, teacher_
         procs.append((name, subprocess.Popen(cmd, cwd=REPO, env=env, stdout=subprocess.DEVNULL)))
     jobs = out / "run-jobs.txt"
     jobs.write_text("".join(f"{name} {n} {agents} {json.dumps(o)}\n" for name, n, agents, o in tables), encoding="utf8")
-    # no branch seat, so no ranker network: a teacher id as --ranker keeps generate.py from loading one; the fingerprint
-    # is what this run is about to write, so --allow-unverified
     gen = [sys.executable, "-u", "-m", "delove_gpu.generate", "--jobs", str(jobs), "--seed", str(tseed), "--ranker", JACOB,
            "--export-agents", T1, "--out", str(out / "run-gpu"), "--allow-unverified", *(["--models", str(Path(models).resolve())] if models else [])]
     print("  $", " ".join(gen), flush=True)
@@ -192,31 +152,25 @@ def main() -> int:
                                 ("branch-jacob", "1", "0.01", JACOB), ("branch-points", "1", "0.01", teacher_id),
                                 ("branch-kills", "1", "0.01", teacher_id), ("branch-range", "1", "0.01", JACOB),
                                 ("branch-gumbel", "1", "0.01", JACOB)]:
-            # branch-points / branch-kills / branch-range: DELOVE_BRANCH_SCORE at four seats, where places and kills count
-            # (range: long at 4 alive, then mid and close as players fall)
             score = name.split("-")[1] if name in ("branch-points", "branch-kills", "branch-range") else None
-            gumbel = name == "branch-gumbel"  # the Gumbel root (DELOVE_BRANCH_ROOT=gumbel, 8 candidates within 5 x 6 copies)
+            gumbel = name == "branch-gumbel"
             logs[name] = (",".join(["delove-branch@1"] + [rt] * (3 if score or gumbel else 1)), nb)
             extra_env[name] = {"DELOVE_BRANCH_RANKER": args.ranker, "DELOVE_BRANCH_TRACE": str(out / f"trace-{name}.jsonl"),
                                "DELOVE_BRANCH_TEACHER": rt, **({"DELOVE_BRANCH_HORIZON": h, "DELOVE_BRANCH_MARGIN": mg} if h else {}),
                                **({"DELOVE_BRANCH_SCORE": score} if score else {}),
                                **({"DELOVE_BRANCH_ROOT": "gumbel", "DELOVE_BRANCH_K": "8", "DELOVE_BRANCH_OPTIONS": "5"} if gumbel else {})}
-        # network rollouts (DELOVE_BRANCH_ROLLOUT, the ranker playing them): every seat at two seats, the decider's at
-        # four (Jacob in the others); slower on the CPU (one ONNX call per rollout move), so fewer games
         for name, seats, n_seats in [("branch-netroll", "", 1), ("branch-netself", ":self", 3)]:
             logs[name] = (",".join(["delove-branch@1"] + [JACOB] * n_seats), max(6, nb // 4))
             extra_env[name] = {"DELOVE_BRANCH_RANKER": args.ranker, "DELOVE_BRANCH_TRACE": str(out / f"trace-{name}.jsonl"),
                                "DELOVE_BRANCH_TEACHER": JACOB, "DELOVE_BRANCH_HORIZON": "1", "DELOVE_BRANCH_MARGIN": "0.01",
                                "DELOVE_BRANCH_ROLLOUT": args.ranker + seats}
-        # T2 (the bootstrapped teacher): the ranker's top move as the incumbent, opponent styles in the rollouts (the
-        # ranker in 'net' seats and the decider's, style teachers in the others); four seats, network rollouts: few games
         logs["branch-t2"] = (",".join(["delove-branch@1"] + [JACOB] * 3), max(6, nb // 4))
         extra_env["branch-t2"] = {"DELOVE_BRANCH_RANKER": args.ranker, "DELOVE_BRANCH_TRACE": str(out / "trace-branch-t2.jsonl"),
                                   "DELOVE_BRANCH_TEACHER": JACOB, "DELOVE_BRANCH_HORIZON": "1", "DELOVE_BRANCH_MARGIN": "0.01",
                                   "DELOVE_BRANCH_ROLLOUT": args.ranker, "DELOVE_BRANCH_INCUMBENT": "net", "DELOVE_BRANCH_STYLES": T2_STYLES}
     if args.model:
         model = Path(args.model).resolve()
-        net_agent = model.stem  # delove@N, as net-agent.ts registers models/delove/<id>.onnx
+        net_agent = model.stem
         if not model.with_suffix(".onnx").exists():
             sys.exit(f"{model.with_suffix('.onnx')} missing: the Node side plays the ONNX export of the same weights")
         if args.models and model.parent != Path(args.models).resolve():
@@ -273,7 +227,6 @@ def main() -> int:
             m = re.search(r"TOTAL: (\d+)/(\d+) games identical, (\d+) steps[^\n]*?, (\d+) failed", text)
             ok = r.returncode == 0 and m and m.group(1) == m.group(2) and m.group(4) == "0"
             if net_agent and "--net" in opts:
-                # every top move the same, except fp32 near-ties between ONNX Runtime and PyTorch (replay.py NEAR_TIE)
                 n = re.search(r"network: .* on (\d+)/(\d+) decisions.*?; (\d+) of the (\d+) others are near-ties", text)
                 ok = ok and n and n.group(3) == n.group(4)
             if not ok:
@@ -307,11 +260,7 @@ def main() -> int:
                          r"(\d+) games, (\d+) branch-player decisions .*means identical on \d+, different on 0;", 2))
         jobs.append(("branch", [str(tests / "export_check.py"), str(out / "branch-cycle"), str(out / "branch-export")],
                      r"(\d+) decisions, .*differs from the log at 0 steps; IDENTICAL", 1))
-        # stage games (a lead-in to N players alive, positions from game records): the GPU generator's games and
-        # arrays against the CPU's play + export of the same tables
-        # T2's opponent styles: the draws and the style teachers' numbers, Node against the GPU branch (CPU)
         jobs.append(("branch", [str(tests / "styles_check.py")], r"styles: CPU and GPU agree on (\d+) copies", 1))
-        # the stage check's near-tie rule and its caps, on made-up datasets (CPU)
         jobs.append(("branch", [str(tests / "stage_near_tie_check.py")], r"stage near-tie rule: (\d+) of \1 cases as expected", 1))
         jobs.append(("branch", [str(tests / "stage_check.py"), "--models", str(models), "--ranker", args.ranker, "--seed", str(seed),
                                 "--out", str(out / "stage")], r"(\d+) stage games identical", 1))
@@ -326,7 +275,7 @@ def main() -> int:
                 return 1
             results.append({"engine": engine, "check": Path(cmd[0]).name, "logs": [rel(c) for c in cmd[1:2] if Path(c).is_dir()],
                             "decisions": int(m.group(group))})
-            if f := re.search(r"ranker near-tie flips (\d+)", text):  # stage_check: games tolerated as near-ties (capped there)
+            if f := re.search(r"ranker near-tie flips (\d+)", text):
                 results[-1]["nearTieFlips"] = near_tie_flips = int(f.group(1))
         engines += ["teacher", "branch"]
 
@@ -366,7 +315,6 @@ def main() -> int:
         if "teacher" not in engines:
             engines.append("teacher")
 
-    # a cloud pod's tree is a git archive (no .git): its worker passes the commit in DELOVE_COMMIT
     commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=REPO, capture_output=True, text=True).stdout.strip() or os.environ.get("DELOVE_COMMIT", "")
     dirty = subprocess.run(["git", "status", "--porcelain", "--", *fingerprint.RULE_FILES], cwd=REPO, capture_output=True, text=True).stdout.strip()
     fingerprint.write({

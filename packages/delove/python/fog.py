@@ -1,12 +1,3 @@
-"""Fog inputs for training: packages/selfplay/src/fog.ts on numpy batches (fog dropout, train.py --fog-dropout).
-
-The seat view of a decision under fog of war, computed from its full-board features alone: hidden territories (not
-the decider's, not next to one of its, not a blizzard) lose owner, armies and capital marks; continent holders, borders,
-neighbour army sums and each seat slot's territory and army shares are recomputed from what is visible; one column is
-appended to each territory (`hidden`) and to the globals (`hidden_share`). A decision that is not fogged keeps its
-features with the two new columns at 0, so a network widened with zero weights for them (widen_state) plays exactly as
-before. fog.ts is the definition (the seat player uses it); test_fog.py checks this file against it, bit for bit.
-"""
 import json
 import os
 
@@ -20,7 +11,6 @@ GENERATED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
 
 
 def map_continents(map_id, territory_ids):
-    """Continent membership (territory indexes) from the engine's generated map file."""
     with open(os.path.join(GENERATED, f"{map_id}.json"), encoding="utf8") as f:
         raw = json.load(f)
     idx = {t: i for i, t in enumerate(territory_ids)}
@@ -28,8 +18,6 @@ def map_continents(map_id, territory_ids):
 
 
 class FogMap:
-    """What the transform needs about one dataset's map and feature layout (from its features.json)."""
-
     def __init__(self, info):
         tf, gf = info["territoryFeatures"], info["globalFeatures"]
         self.TF, self.GF = len(tf), len(gf)
@@ -54,8 +42,6 @@ def _log1(x):
 
 
 def fog_inputs(territory, glob, fogged, fm):
-    """territory [B, T, TF], glob [B, GF] (full-board features), fogged [B] bool -> territory [B, T, TF + 1],
-    glob [B, GF + 1]: the seat view for fogged rows, the features with zero fog columns for the others."""
     territory = np.asarray(territory, dtype=np.float32)
     glob = np.asarray(glob, dtype=np.float32)
     B, T, TF = territory.shape
@@ -79,7 +65,6 @@ def fog_inputs(territory, glob, fogged, fm):
     armies = np.where(lin < 1, np.round(lin.astype(np.float64) * 30), np.round(np.expm1(territory[rows][:, :, ti["armies_log"]].astype(np.float64) * 5)))
     armies = np.where(hidden, 0.0, armies)
 
-    # continent holders over open territories; none while any open territory of it is hidden
     K = fm.cont_member.shape[0]
     holder = np.full((len(rows), K), NONE, dtype=np.int64)
     for c in range(K):
@@ -93,12 +78,11 @@ def fog_inputs(territory, glob, fogged, fm):
         lo = np.where(op, o, big).min(1)
         ok = (n_open > 0) & ~any_hidden & (hi == lo)
         holder[:, c] = np.where(ok, hi, NONE)
-    hold_t = holder[:, fm.cont_of]  # [R, T]
+    hold_t = holder[:, fm.cont_of]
 
-    usable = ~bliz & ~hidden  # neighbours that count
-    nb = fm.adj[None, :, :] & usable[:, None, :]  # [R, T, T]: i's neighbour j counts
+    usable = ~bliz & ~hidden
+    nb = fm.adj[None, :, :] & usable[:, None, :]
     same = owner[:, :, None] == owner[:, None, :]
-    # army sums stay exact in float32 (integers far below 2^24), then go to float64 for the log as in fog.ts
     a32 = armies.astype(np.float32)
     own = np.einsum("rij,rj->ri", (nb & same).astype(np.float32), a32).astype(np.float64)
     enemy = np.einsum("rij,rj->ri", (nb & ~same).astype(np.float32), a32).astype(np.float64)
@@ -134,8 +118,6 @@ def fog_inputs(territory, glob, fogged, fm):
 
 
 def widen_state(state, f_territory, f_global):
-    """A checkpoint's weights for the fog input width: the first layers of t_in and g_in gain zero columns for the
-    new inputs, so the widened network computes exactly what it did on any decision whose fog columns are 0."""
     out = dict(state)
     for key, width in (("t_in.0.weight", f_territory), ("g_in.0.weight", f_global)):
         w = state[key]

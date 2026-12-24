@@ -1,4 +1,3 @@
-"""Checks for confidence.py (CPU, no data): python packages/delove/python/test_confidence.py"""
 import math
 
 import numpy as np
@@ -9,7 +8,6 @@ NAN = float("nan")
 
 
 def test_gaps():
-    # 4 decisions: compared 3 options; one compared option (no gap); none compared; a tie at the top
     q = np.array([0.50, 0.53, NAN, 0.40, 0.7, NAN, NAN, NAN, 0.6, 0.6, 0.1], dtype=np.float32)
     offset = np.array([0, 4, 6, 8, 11])
     g = decision_gaps(q, offset)
@@ -25,7 +23,6 @@ def test_chunks_match():
     q = rng.random(offset[-1]).astype(np.float32)
     q[rng.random(len(q)) < 0.4] = np.nan
     assert np.allclose(decision_gaps(q, offset), decision_gaps(q, offset, chunk=7), equal_nan=True)
-    # against a plain loop
     for k in range(len(counts)):
         v = q[offset[k] : offset[k + 1]]
         v = np.sort(v[np.isfinite(v)])[::-1]

@@ -1,60 +1,3 @@
-"""Train a Delove version on exported self-play decisions (`npm run delove -- export`).
-
-    .venv/Scripts/python packages/delove/python/train.py --data data/delove/teacher-01/classic \
-        --out models/delove/delove@1 [--init models/delove/delove@0] [--epochs 3]
-
-    # Stage 2: several exports of the same map; ":winners" learns the policy mostly from the side that won
-    .venv/Scripts/python packages/delove/python/train.py --data data/delove/s2-teacher/classic \
-        --data data/delove/s2-self/classic:winners --init models/delove/delove@1.pt --out models/delove/delove@2
-
-Policy: cross-entropy on the candidate that was played, weighted per decision (mode "imitate": every move counts
-fully; mode "winners": weight loser_weight + (1 - loser_weight) * z, so mostly the winner's moves; mode
-"advantage": weight exp((z - V) / beta), V the model's own current value for the position (no gradient), so a move
-counts more the better the game went than expected from there, and weights are normalised per batch; mode "value":
-policy weight 0, so only the value head learns from those positions, for data whose moves should not be copied). Value: binary
-cross-entropy on the game result `z`, on every decision.
-Writes <out>.pt (weights + config) and <out>.json (training settings and validation metrics).
-
-A dataset spec can end in #F (e.g. data/delove/c4-classic2/classic#0.4): each epoch then trains on a fresh random F of
-that dataset's training decisions, so older cycles keep their influence at a fraction of their cost. --amp runs the
-network in bfloat16 (mixed precision; losses, optimizer and weights stay float32). --branch-weights W0,W1,W2 weights
-the policy loss by what branch and score did at each decision (branch_tag.npy, written by delove_gpu.generate): 0 the
-teacher's move played without comparing options, 1 options compared and the teacher's move kept, 2 the move changed;
-datasets without branch_tag.npy keep weight 1.
-
-Soft targets (--soft-targets C, soft.py): at every branched decision the policy learns branch and score's whole
-comparison instead of only the played move: target = softmax(prior logit + C x the compared candidates' scores scaled
-0..1 within the decision, or by an absolute gap with --soft-scale S; the uncompared ones get the prior-weighted mean), the per-option scores read from
-branch_q.npy (delove_gpu.generate, or branch_q.py for a CPU export). The prior is a frozen network (--soft-prior,
-default the --init weights; "uniform" for none). Other decisions, and datasets without branch_q.npy, keep the played
-move as the target; --branch-weights, range credit and :modes weight soft and hard decisions alike.
-
-Growing the network (--grow-rounds N, with --init): the network gets N message-passing rounds instead of its own
-count; the new rounds are added after the old ones with their last layer at zero, so each passes its input through
-and training starts from exactly the same player (network surgery, as OpenAI Five changed its architecture over ten
-months without restarting). Adding rounds is exact; widening the hidden size is not (LayerNorm's statistics change).
-
-Rollout head (--aux-rollout W): an extra head learns each branched decision's 1-round result, the played option's mean
-rollout score from branch_q.npy (0..1, from the decider's side), with weight W on a squared-error loss. A one-round
-outcome is far less noisy than the game's final points, so it gives the shared trunk a sharper position signal (the
-auxiliary-target idea from KataGo). Decisions without a branch score add nothing. Starting from a model without the
-head (--init) adds a fresh one; the policy and the value head, and so the ONNX export, are unchanged.
-
-Range specialists (--range long|mid|close) each learn their own objective from the same pool of games (targets.py):
-the decisions with that many players alive, a value target of their own (long: leaderboard points; mid: finishing top
-2, plus credit for steering the strongest rival's threat onto the third player; close: winning the duel), and range
-credit: every copied move is weighted by exp((target - V) / credit_beta), V the model's own value of the position, so
-each specialist copies most the moves that went well *for its objective*. The first --credit-warmup steps copy every
-move evenly while the value head learns the new target.
-
-Fog dropout (--fog-dropout P, fog.py; docs/delove-fog.md section 3): the network gets fog inputs (two more columns,
-territory `hidden` and global `hidden_share`), and each training decision is shown as its seat would see it under fog
-of war with probability P, else as the full board (fog columns 0). Any full-board dataset serves, no new games. A
-checkpoint from before fog (--init) is widened with zero weights for the new columns, so it starts as exactly the same
-player. Validation also reports the same decisions all fogged (`fog`). The model's .json gets `fogInputs`, which the
-seat player and self-play read (net-agent.ts) to give the model fog inputs; in a fog game every model plays on its
-seat view. --fog-dropout 0 with a fog-input --init keeps the inputs and trains on full boards only.
-"""
 import contextlib
 import argparse
 import json
@@ -95,12 +38,10 @@ class Data:
         tag_path = os.path.join(folder, "branch_tag.npy")
         if branch_weights is not None and os.path.exists(tag_path):
             self.tag_weight = np.asarray(branch_weights, dtype=np.float32)[np.asarray(np.load(tag_path, mmap_mode="r")).clip(0, 2)]
-        # Per candidate row: the branch score of its option at a branched decision, NaN elsewhere (--soft-targets).
         q_path = os.path.join(folder, "branch_q.npy")
         self.q = load("branch_q") if os.path.exists(q_path) else None
         if self.q is not None and len(self.q) != len(self.cand):
             raise SystemExit(f"{folder}: branch_q.npy has {len(self.q)} rows, cand.npy {len(self.cand)}")
-        # --confidence TAU,FLOOR: near-tie labels (top two compared scores within TAU) count less (confidence.py).
         self.conf_weight = None
         if confidence is not None and self.q is not None:
             self.conf_weight = confidence_weights(decision_gaps(self.q, self.offset), *confidence)
@@ -110,11 +51,8 @@ class Data:
             adj[i, ns] = 1.0
         self.adj = adj
         self.alive = alive_counts(self.glob, self.info["globalFeatures"])
-        # What the value head (and :advantage / :winners / range-credit weights) learn instead of win/loss z
-        # (targets.py): "points" leaderboard points scaled 0..1 (log v3; v2 decisions keep z), "top2" finishing 1st or
-        # 2nd (Mid Range; `threat` mixes in the credit for deflecting the strongest rival), "win" a sole win (Close Range).
         self.z, self.target, self.target_note = range_target(self, target, threat)
-        self.fog = None  # FogMap when the network takes fog inputs (set in main)
+        self.fog = None
         self.fog_p = 0.0
         self.fog_rng = None
 
@@ -123,7 +61,7 @@ class Data:
 
     def policy_weight(self, ks):
         z = self.z[ks].astype(np.float32)
-        if self.mode == "value":  # positions and outcomes only: the value head learns, the policy ignores these moves
+        if self.mode == "value":
             return np.zeros_like(z)
         w = self.loser_weight + (1 - self.loser_weight) * z if self.mode == "winners" else np.ones_like(z)
         if self.tag_weight is not None:
@@ -131,7 +69,6 @@ class Data:
         return w * self.conf_weight[ks] if self.conf_weight is not None else w
 
     def batch(self, ks, device):
-        """Tensors for decisions `ks` (sorted for faster memmap reads)."""
         ks = np.sort(ks)
         starts, ends = self.offset[ks], self.offset[ks + 1]
         counts = (ends - starts).astype(np.int64)
@@ -141,7 +78,7 @@ class Data:
         target = first + self.choice[ks]
         t = lambda a, dt=torch.float32: torch.as_tensor(np.ascontiguousarray(a), dtype=dt, device=device)
         territory, glob = self.territory[ks], self.glob[ks]
-        if self.fog is not None:  # fog inputs: these decisions' seat view with probability fog_p (fog_p 1: all of them)
+        if self.fog is not None:
             fogged = np.ones(len(ks), dtype=bool) if self.fog_p >= 1 else self.fog_rng.random(len(ks)) < self.fog_p
             territory, glob = fog_inputs(territory, glob, fogged, self.fog)
         return dict(
@@ -163,7 +100,6 @@ class Data:
 
 
 def alive_mask(d, lo, hi):
-    """Decisions of dataset d with lo..hi players still alive (the slot<i>_alive global features)."""
     return (d.alive >= lo) & (d.alive <= hi)
 
 
@@ -176,15 +112,12 @@ def split_by_game(game, val_fraction, seed=0):
 
 
 def blocks(idx, block, rng):
-    """Shuffle in contiguous blocks of decisions: random enough for SGD, sequential enough for a memmap on disk."""
     chunks = [idx[i : i + block] for i in range(0, len(idx), block)]
     order = rng.permutation(len(chunks))
     return [chunks[i] for i in order]
 
 
 class Soft:
-    """--soft-targets: the scale C on the scaled branch scores, and the frozen prior network (None: uniform prior)."""
-
     def __init__(self, c, prior=None, scale=None):
         self.c, self.prior, self.scale = c, prior, scale
 
@@ -199,9 +132,6 @@ class Soft:
 
 
 def step_loss(model, b, adj, value_weight, beta=0.3, amp=False, credit_beta=None, soft=None, aux_rollout=0.0):
-    """credit_beta (range credit): every copied move is also weighted by exp((target - V) / credit_beta). soft (Soft):
-    branched decisions learn the soft target from branch_q instead of the played move. aux_rollout: weight of the
-    rollout head's squared error against the played option's branch score (decisions that have one)."""
     ctx = torch.autocast("cuda", dtype=torch.bfloat16) if amp else contextlib.nullcontext()
     aux = aux_rollout > 0 and b.get("rq") is not None
     with ctx:
@@ -218,7 +148,6 @@ def step_loss(model, b, adj, value_weight, beta=0.3, amp=False, credit_beta=None
         w = w * c / c.mean()
     policy_loss = (policy_losses(logp, b["target"], b["cand_batch"], b["n"], tgt, is_soft) * w).sum() / w.sum().clamp(min=1e-6)
     value_loss = F.binary_cross_entropy(value.clamp(1e-6, 1 - 1e-6), b["z"])
-    # Top-1: the played candidate has the highest logit in its decision.
     mx = torch.full((b["n"],), float("-inf"), device=logits.device).scatter_reduce(0, b["cand_batch"], logits, reduce="amax")
     acc = (logits[b["target"]] >= mx).float().mean()
     total = policy_loss + value_weight * value_loss
@@ -232,7 +161,6 @@ def step_loss(model, b, adj, value_weight, beta=0.3, amp=False, credit_beta=None
 
 @torch.no_grad()
 def evaluate(model, data, idx, device, batch_size, value_weight, beta=0.3, amp=False, credit_beta=None, soft=None, aux_rollout=0.0, fog_p=None):
-    """fog_p (fog inputs only): show these decisions fogged with this probability (0: full board, 1: all fogged)."""
     adj = torch.as_tensor(data.adj, device=device)
     if fog_p is not None:
         saved = data.fog_p, data.fog_rng
@@ -336,7 +264,6 @@ def main():
 
     datasets = [parse(d) for d in args.data]
     first = datasets[0]
-    # Maps can differ between datasets: every batch comes from one dataset and uses that map's adjacency.
     adjs = [torch.as_tensor(d.adj, device=device) for d in datasets]
     alive_range = tuple(int(x) for x in args.alive.split("-")) if args.alive else None
     splits = []
@@ -350,11 +277,9 @@ def main():
         if len(va) > cap:
             va = np.sort(rng.choice(va, cap, replace=False))
         splits.append((tr, va))
-    # Decisions per epoch: a dataset with a fraction contributes that share of its training decisions.
     n_train = int(sum(len(tr) * d.fraction for d, (tr, _) in zip(datasets, splits)))
     f_t, f_g, f_c = first.territory.shape[-1], first.glob.shape[-1], first.cand.shape[-1]
     init_ck = torch.load(args.init, map_location=device) if args.init else None
-    # Fog inputs: asked for (--fog-dropout), or the --init network already has them (its input is one column wider).
     fog = args.fog_dropout is not None or (init_ck is not None and init_ck["config"]["f_territory"] == f_t + 1)
     if args.fog_dropout is not None and not 0 <= args.fog_dropout <= 1:
         raise SystemExit("--fog-dropout must be between 0 and 1")
@@ -377,7 +302,7 @@ def main():
             if args.grow_rounds <= old_rounds:
                 raise SystemExit(f"--grow-rounds {args.grow_rounds}: {args.init} already has {old_rounds} rounds")
             cfg["rounds"] = args.grow_rounds
-        if fog and cfg["f_territory"] < f_t:  # a network from before fog: zero weights for the fog columns
+        if fog and cfg["f_territory"] < f_t:
             cfg["f_territory"], cfg["f_global"] = f_t, f_g
             state = widen_state(state, f_t, f_g)
             print(json.dumps(dict(widened=args.init, f_territory=f_t, f_global=f_g)), flush=True)
@@ -400,7 +325,7 @@ def main():
         if prior_path and prior_path != "uniform":
             pk = torch.load(prior_path, map_location=device)
             pcfg, pstate = dict(pk["config"]), pk["state"]
-            if fog and pcfg["f_territory"] < f_t:  # a prior from before fog reads the fog inputs with zero weights
+            if fog and pcfg["f_territory"] < f_t:
                 pcfg["f_territory"], pcfg["f_global"] = f_t, f_g
                 pstate = widen_state(pstate, f_t, f_g)
             prior = DeloveNet(**pcfg).to(device)
@@ -424,14 +349,13 @@ def main():
 
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     step, t0, history = 0, time.time(), []
-    block = 32  # decisions per contiguous read
+    block = 32
 
     def batches():
-        """One epoch: every dataset's blocks shuffled together; each batch comes from a single dataset."""
         tagged = []
         for di, (tr, _) in enumerate(splits):
             bl = blocks(tr, block, rng)
-            if datasets[di].fraction < 1:  # a fresh random share of this dataset's blocks each epoch
+            if datasets[di].fraction < 1:
                 bl = bl[: max(1, round(len(bl) * datasets[di].fraction))]
             tagged += [(di, blk) for blk in bl]
         buffers = [[] for _ in datasets]
@@ -443,7 +367,6 @@ def main():
                 buffers[di] = []
 
     def label(d):
-        # "<dataset>/<map>" (one dataset can hold several maps, e.g. a GPU step's big tables).
         parts = os.path.normpath(d.name).split(os.sep)
         return "/".join(parts[-2:]) if len(parts) >= 2 else d.name
 
@@ -458,7 +381,7 @@ def main():
             n += len(va)
         loss, pl, vl, acc = tot / max(1, n)
         out = dict(loss=loss, policy_loss=pl, value_loss=vl, top1=acc, per_dataset=per)
-        if fog:  # the same decisions, all as their seat would see them under fog
+        if fog:
             ft, fn = np.zeros(4), 0
             for d, (_, va) in zip(datasets, splits):
                 m = evaluate(model, d, va, device, args.batch, args.value_weight, args.beta, amp, args.credit_beta, soft, args.aux_rollout, fog_p=1.0)

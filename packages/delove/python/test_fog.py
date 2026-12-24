@@ -1,11 +1,3 @@
-"""Checks for fog.py (no GPU): python packages/delove/python/test_fog.py
-
-1. fog.py against fog.ts, bit for bit: packages/delove/scripts/fog-fixture.mjs (needs `npm run build`) dumps decisions
-   from built-in bot games on five maps and settings with their full-board features and fog.ts's seat view; fog.py must
-   rebuild the seat view from the full-board features exactly.
-2. A decision that is not fogged keeps its features, with the fog columns at 0.
-3. widen_state: a network widened for the fog inputs gives the same outputs on decisions whose fog columns are 0.
-"""
 import json
 import os
 import subprocess

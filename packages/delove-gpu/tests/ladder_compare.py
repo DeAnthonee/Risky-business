@@ -1,14 +1,3 @@
-"""Compare a ladder match played on the CPU (`npm run delove -- ladder ... --log DIR`) with the same match on the GPU
-(`python -m delove_gpu.ladder ... --results FILE`): game by game (winner, turns, placements, kills, points) and the two
-printed results.
-
-    python tests/ladder_compare.py CPU_LOG_DIR GPU_RESULTS.jsonl [--match gI-K] [--cpu-json CPU.json --gpu-json GPU.json]
-
-A game that differs is a fail unless it is explained by a network near-tie (ONNX Runtime and PyTorch sum in different
-orders, so two moves whose logits are within ~1e-5 can swap; the game then diverges, equally valid). Without the
-decision log replayed through the GPU network the two cannot be told apart here, so the script reports how many
-games differ; `tests/replay.py --net` on the CPU log settles whether each one is a near-tie.
-"""
 from __future__ import annotations
 
 import argparse

@@ -1,16 +1,3 @@
-"""Replay logged games and check that the GPU teacher (delove_gpu/teacher.py) picks the logged candidate at every step
-the teacher decided, on any map, table size and covered setting (the map and seats from the records, the settings from
-options.json in the log dir, as replay.py reads them).
-
-Each game runs on the GPU from its seed (the rules mirror is checked by replay.py; the board is compared here too).
-At every step decided by AGENT (a teacher version: delove-teacher@2 with its tuned numbers in --params or --models,
-jacob-sensei@1 with the numbers in jacob.ts), the GPU teacher picks from the same position with the seat's own seeded stream (mixSeed(seed, 0x5eed + seat), as
-playGame gives it), so the tie-break jitter must come out the same too. Then the logged choice is played, whoever
-made it. Zero mismatches expected.
-
-    python tests/teacher_replay.py runs/gpu-verify/t2t2 --agent delove-teacher@2 --params models/delove/delove-teacher@2.json
-    python tests/teacher_replay.py runs/gpu-verify/jj-world-10p --agent jacob-sensei@1
-"""
 from __future__ import annotations
 
 import argparse
@@ -49,7 +36,6 @@ def replay_batch(recs, agent: str, params, stats: dict, max_turns: int, check_bo
         mask = e.legal()
         snap = Snapshot(e) if check_board else None
         if snap is None:
-            # what cand_to_action needs, without the full snapshot
             snap = _LightSnap(e)
         active = torch.tensor([not failed[b] and i < lens[b] and recs[b][i]["agent"] == agent for b in range(B)], device=e.dev)
         pick = e.teacher(active).cpu().numpy()

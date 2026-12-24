@@ -1,19 +1,3 @@
-"""Stage-focused games for the Delove range specialists (packages/selfplay/src/positions.ts on the GPU).
-
-A stage table's agents are written `LEAD>STAGE`:
-
-- `A,B,C,D,E,F>X,Y,Z`: a lead-in. Seats A..F play a normal game until 3 real players are left (as many as STAGE
-  lists), then X, Y, Z take the survivors' seats and only from then on are decisions recorded.
-- `pos:FILE>X,Y`: games start from a positions file's moments with 2 players alive (`npm run selfplay -- positions`
-  writes them from game records). Game i plays position i mod count, with its own dice from the game seed.
-- `split:60/40>X,Y` (the options name the table size as maxPlayers): ratio scenarios, synthetic boards where the
-  survivors hold the board in that split (packages/selfplay/src/scenario.ts splitPosition). Game i's position is drawn
-  from its seed alone, so no file is needed (they run on rented GPUs too): SplitSource asks the built self-play
-  package for it through node, so the CPU and the GPU start from the very same position, played as a position.
-
-Who plays which survivor (stage_seats) and how a position is reseeded (load_positions) match positions.ts, so a
-stage game here is the same game as `npm run selfplay -- play` plays (tests/stage_check.py compares the data).
-"""
 from __future__ import annotations
 
 import json
@@ -26,12 +10,10 @@ import torch
 from .config import COVERED, GameConfig
 from .fingerprint import REPO
 NEUTRAL = "neutral"
-PHASE_NAMES = ["lobby", "setup", "capitals", "reinforce", "attack", "fortify", "finished"]  # engine.py LOBBY..FINISHED, log.ts PHASES
+PHASE_NAMES = ["lobby", "setup", "capitals", "reinforce", "attack", "fortify", "finished"]
 
 
 def parse_agents(token: str) -> tuple[list[str] | None, str | None, list[str] | None]:
-    """'A,B>X,Y' -> (lead-in agents, None, stage agents); 'pos:FILE>X,Y' -> (None, FILE, stage agents); 'A,B' ->
-    (agents, None, None)."""
     lead, sep, stage = token.partition(">")
     st = [a.strip() for a in stage.split(",")] if sep else None
     if lead.startswith("pos:"):
@@ -42,7 +24,6 @@ def parse_agents(token: str) -> tuple[list[str] | None, str | None, list[str] | 
 
 
 def parse_split(token: str) -> tuple[list[int] | None, list[str] | None]:
-    """'split:60/40>X,Y' -> ([60, 40], [X, Y]); anything else -> (None, None). Shares as scenario.ts parseSplit."""
     if not token.startswith("split:"):
         return None, None
     lead, sep, stage = token.partition(">")
@@ -58,14 +39,11 @@ def parse_split(token: str) -> tuple[list[int] | None, list[str] | None]:
     return shares, st
 
 
-# Reads a JSON list of {shares, options, seats, seed} on stdin, writes one SplitPosition per line (no shell metacharacters:
-# on Windows the command line goes through cmd.exe)
 SPLIT_JS = ("import * as s from './packages/selfplay/dist/index.js'; import { readFileSync } from 'node:fs';"
             " for (const r of JSON.parse(readFileSync(0, 'utf8'))) console.log(JSON.stringify(s.splitPosition(r.shares, r.options, r.seats, r.seed)));")
 
 
 def split_positions(requests: list[dict]) -> list[dict]:
-    """scenario.ts splitPosition for each request ({shares, options, seats, seed}), from the built self-play package."""
     if not requests:
         return []
     r = subprocess.run(["node", "--input-type=module", "-e", SPLIT_JS], cwd=REPO, input=json.dumps(requests), capture_output=True,
@@ -79,9 +57,6 @@ def split_positions(requests: list[dict]) -> list[dict]:
 
 
 class SplitSource:
-    """Ratio scenarios on demand: one node call draws the asked game's position and those of the next games in the
-    queue (`ahead`), kept until their games start, so a run calls node once per few hundred games."""
-
     def __init__(self):
         self.cache: dict = {}
         self.calls = 0
@@ -96,7 +71,6 @@ class SplitSource:
 
 
 def read_positions(path: str | Path, alive: int) -> list[dict]:
-    """A positions file's moments with `alive` real players left, in file order (positions.ts readPositions)."""
     out = []
     for line in Path(path).read_text(encoding="utf8").splitlines():
         if line.strip():
@@ -109,8 +83,6 @@ def read_positions(path: str | Path, alive: int) -> list[dict]:
 
 
 def position_config(pos: dict) -> GameConfig:
-    """The table a position is played at: its map, seats and the settings the mirror covers (fog is off in every
-    position; the others, e.g. turn timers, do not change a game played by bots)."""
     o = pos["state"]["options"]
     if o.get("fogOfWar"):
         raise ValueError(f"{pos['source']}: fog of war is not mirrored")
@@ -118,7 +90,6 @@ def position_config(pos: dict) -> GameConfig:
 
 
 def mulberry_shuffle(arr: list, seed: int) -> list:
-    """rng.ts shuffle(createRng(seed), arr)."""
     a, st = list(arr), seed & 0xFFFFFFFF
     for i in range(len(a) - 1, 0, -1):
         st = (st + 0x6D2B79F5) & 0xFFFFFFFF
@@ -132,9 +103,6 @@ def mulberry_shuffle(arr: list, seed: int) -> list:
 
 
 def load_positions(e, slots: list[int], positions: list[dict], seeds: list[int]):
-    """Put positions[k] into game slot slots[k] of engine e (every State field), ready to play as game seeds[k]:
-    rngState = the seed and the undrawn deck reshuffled with mulberry32(seed ^ 0x5bd1e995) (positions.ts startState).
-    The agent streams are seeded as for any game (seat_streams)."""
     n, NEU, T, H = e.n, e.NEU, e.m.T, e.H
     tid = {t: i for i, t in enumerate(e.m.territory_ids)}
     seat = {f"s{i}": i for i in range(n)}
@@ -220,7 +188,6 @@ def load_positions(e, slots: list[int], positions: list[dict], seeds: list[int])
 
 
 def stage_seats(order: list[int], cur_pos: int, alive: list[bool], k: int, rotate: int) -> dict[int, int]:
-    """positions.ts stageSeats: the survivors in turn order from the player to move get stage agent (r + rotate) % k."""
     n = len(order)
     out, r = {}, 0
     for j in range(n):

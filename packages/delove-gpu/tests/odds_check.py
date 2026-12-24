@@ -1,9 +1,3 @@
-"""The GPU teacher's blitz odds against packages/engine/src/odds.ts blitzOdds, bit for bit: win, balancedWin and the
-expected losses for random battles of every size (exact tables, fit()'s scaled-down huge stacks) and both defence-dice
-limits (2, and 3 for capitals).
-
-    python tests/odds_check.py [--n 20000]
-"""
 from __future__ import annotations
 
 import argparse
@@ -28,7 +22,6 @@ def main():
     args = ap.parse_args()
     rng = np.random.default_rng(args.seed)
     n = args.n
-    # log-uniform sizes from 1 to ~1e6 attackers and ~1e5 defenders, plus small battles
     a = np.concatenate([np.exp(rng.uniform(np.log(2), np.log(1e6), n // 2)), rng.integers(2, 60, n // 2)]).astype(np.int64)
     d = np.concatenate([np.exp(rng.uniform(0, np.log(1e5), n // 2)), rng.integers(1, 60, n // 2)]).astype(np.int64)
     dl = rng.choice([2, 3], n).astype(np.int64)

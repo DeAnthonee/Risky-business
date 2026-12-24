@@ -1,28 +1,3 @@
-"""Offline checks of the cloud tooling (cloud/merge.py, cloud/remote.py): no GPU, no pods, no API key.
-
-1. merge: a real training-array folder is cut into K worker folders (games dealt round-robin, each written as
-   generate.py would: rows in order, cand_offset from 0, games numbered from 0) and merged back with cloud/merge.py;
-   the merged folder must hold exactly the same games, bit for bit (tests/dataset_compare.py's game hashes), and the
-   same row and candidate counts. Also checks the merged gpu.json tables and branch statistics.
-2. plan: remote.py's split puts every configuration of the jobs files on exactly one lane, and the lane scripts and
-   jobs lines it uploads parse back to the same tables (parse_table).
-3. run: remote.py end to end against a fake RunPod API, fake pods and a fake clock: every pod is terminated on every
-   path and no upload tar (it holds the models) is left behind; a pod that is never reachable, an upload that fails,
-   a worker that fails and a lane that delivers nothing are each replaced, and the run still merges every game into
-   DATA/<name>-<step>/ and OUT/<step>/; a slot that never gets a working pod exits 1 after the healthy pod's lanes
-   were downloaded; Ctrl+C mid-upload terminates everything; with --volume the pods run in the volume's data center,
-   their archives stay on it (only gpu.json, logs and features.json come home unless --home-copy) and volume.json lists
-   them in merge order (with --data and --jobs).
-4. trainer: cloud/trainer.py merges those archives into the same games, keeps the dataset on the volume, unpacks it
-   again for a later cycle and handles an abort (with --data and --jobs).
-5. train: `remote.py train` end to end against a fake API, pod and clock (see check_train); the API key only in the
-   Authorization header.
-6. pack cache: `remote.py train --push-missing` packs from a home cache (cached_pack): packed once, reused while the
-   folder is unchanged, packed again (and the old pack removed) after a change; in check_train's push scenario every
-   pack is made before the first pod is rented.
-
-    python tests/cloud_check.py --data data/delove/c6-micro/skirmish [--games 600] [--jobs packages/delove/scripts/cycles/c6-big.jobs]
-"""
 from __future__ import annotations
 
 import argparse
@@ -33,6 +8,8 @@ import tempfile
 from pathlib import Path
 
 import numpy as np
+
+__doc__ = "Offline checks of the cloud tooling (cloud/merge.py, cloud/remote.py): no GPU, no pods, no API key."
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
@@ -45,7 +22,6 @@ from delove_gpu.npy import NpyWriter  # noqa: E402
 
 
 def cut(src: Path, games: list[int], dst: Path, sources: list[str]):
-    """The rows of `games` (in their order in src) as a folder of their own, numbered from 0 like a fresh writer."""
     L = lambda n: np.load(src / f"{n}.npy", mmap_mode="r")  # noqa: E731
     game, off = np.asarray(L("game")), np.asarray(L("cand_offset"))
     keep = np.isin(game, games)
@@ -132,16 +108,6 @@ def check_plan(jobs: str) -> bool:
 
 
 def check_run(data: Path, jobs: str) -> bool:
-    """remote.run end to end against a fake RunPod API, fake pods and a fake clock (no network, no waiting): each pod
-    'plays' its lanes by returning a cut of `data` per lane and step. In every scenario every pod created is terminated
-    and no upload tar (it holds the models) is left behind. One bad pod never sinks the others: a pod that is never
-    reachable, an upload that fails, a worker that fails and a lane that delivers nothing are each replaced and the run
-    still merges all 20 games; a pod whose first DELETE fails gets no replacement until a DELETE succeeds; a slot that never gets a working pod ends the run with exit 1 after the healthy pod's
-    lanes were downloaded; Ctrl+C mid-upload terminates everything.
-    Issue #152: pods RunPod places only 20 minutes late still play to the end (each pod's time counts from its
-    creation); pods cut at their time limit pack the configurations they finished (worker.sh --salvage), which are kept
-    and listed in gpu.partial.json, and running again plays only the missing ones and merges all 20 games;
-    --accept-partial merges the kept ones at once; no stock of the GPU type launches nothing."""
     import subprocess as sp
     import tarfile as tf
 
@@ -150,7 +116,6 @@ def check_run(data: Path, jobs: str) -> bool:
     game = np.load(data / "game.npy", mmap_mode="r")
     pool = list(dict.fromkeys(np.asarray(game[:20000]).tolist()))
     ok = True
-    # scenario: (pods expected, exit expected, merged games expected)
     scenarios = {"success": (2, 0, 20), "unreachable pod": (3, 0, 20), "upload fails": (3, 0, 20), "worker fails": (3, 0, 20),
                  "lane delivers nothing": (3, 0, 20), "delete fails once": (3, 0, 20), "slot never works": (4, 1, 0), "crash": (2, "interrupted", 0),
                  "volume": (3, 0, 20), "volume, home copy": (2, 0, 20), "late pods": (2, 0, 20), "cut, then rerun": (3, 0, 20),
@@ -159,10 +124,10 @@ def check_run(data: Path, jobs: str) -> bool:
     for scenario, (want_pods, want_rc, want_games) in scenarios.items():
         tmp = Path(tempfile.mkdtemp(prefix="cloud-run-"))
         calls, pods = [], {}
-        volume = tmp / "volume"  # the network volume's /workspace/delove
+        volume = tmp / "volume"
         use_volume = scenario.startswith("volume")
 
-        class Clock:  # remote.time: time() and sleep() on a fake clock, so the 15-minute ready limit passes at once
+        class Clock:
             now = 1.0e9
 
             @classmethod
@@ -173,7 +138,7 @@ def check_run(data: Path, jobs: str) -> bool:
             def sleep(cls, s):
                 cls.now += s
 
-        def bad(pod_id):  # the first pod of slot 1 (pod1) is the bad one; "slot never works" makes every slot-1 pod bad
+        def bad(pod_id):
             return pod_id == "pod1" or (scenario == "slot never works" and pods.get(pod_id, {}).get("name", "").split("-")[-1].startswith("1"))
 
         def api(method, path, body=None):
@@ -192,7 +157,7 @@ def check_run(data: Path, jobs: str) -> bool:
                     return {"publicIp": "", "portMappings": None, "costPerHr": 0.89}
                 return {"publicIp": "203.0.113.1", "portMappings": {"22": 22000}, "costPerHr": 0.89}
             if scenario == "delete fails once" and path == "/pods/pod1" and calls.count(("DELETE", path)) == 1:
-                raise remote.RunPodError("RunPod DELETE /pods/pod1: HTTP 500")  # the bad pod is still there, still billed
+                raise remote.RunPodError("RunPod DELETE /pods/pod1: HTTP 500")
             return {}
 
         class FakeSsh:
@@ -202,20 +167,20 @@ def check_run(data: Path, jobs: str) -> bool:
 
             def run(self, pod, cmd, timeout=0, check=True):
                 if cmd.startswith("cat /root/job/status"):
-                    if scenario == "systematic":  # every lane of every pod failed at once (2026-10-22: a model it could not load)
+                    if scenario == "systematic":
                         return "failed: systematic: every lane failed within 4 s, nothing delivered: every gpu.log is empty\nalive\n"
                     if scenario in ("worker fails", "lane delivers nothing", "volume") and pod.id == "pod1":
                         return "failed: a lane failed\nalive\n"
                     if scenario == "late pods" and Clock.now < pod.started + 45 * 60:
-                        return "running\nalive\n"  # 45 min of games: past the run's old wall limit (60 min from launch)
+                        return "running\nalive\n"
                     if scenario.startswith("cut") and pod.id in ("pod0", "pod1"):
-                        return "running\nalive\n"  # never ends: cut at the slot's limit
+                        return "running\nalive\n"
                     return "done\nalive\n"
                 if "--salvage" in cmd:
                     self.salvaged.add(pod.id)
                 return "ok\n"
 
-            def finished(self, pod, table):  # a cut pod finished its w10* configurations, not its ge6* ones
+            def finished(self, pod, table):
                 return pod.id not in self.salvaged or table.startswith("w10")
 
             def put(self, pod, local, remote_path, timeout=0):
@@ -226,18 +191,17 @@ def check_run(data: Path, jobs: str) -> bool:
                 with tf.open(local) as t:
                     self.lanes[pod.id] = sorted(int(m.name[5:-3]) for m in t.getmembers() if m.name.startswith("lane-") and m.name.endswith(".sh"))
                     self.jobs[pod.id] = json.loads(t.extractfile("job.json").read())
-                    # lanes/<lane>.<step>.<key>.jobs: one per configuration, its first table's name says which games it plays
                     self.units[pod.id] = [(int(m.name.split("/")[1].split(".")[0]), m.name.split(".")[-2],
                                            t.extractfile(m).read().decode().split()[0])
                                           for m in t.getmembers() if m.name.startswith("lanes/") and m.name.endswith(".jobs")]
 
             def get(self, pod, remote_path, local, timeout=0):
                 if scenario == "systematic" or (scenario == "worker fails" and pod.id == "pod1"):
-                    raise sp.CalledProcessError(1, "ssh")  # the worker left nothing
+                    raise sp.CalledProcessError(1, "ssh")
                 stage = tmp / f"stage-{pod.id}"
                 for li, key, table in self.units[pod.id]:
                     if scenario in ("lane delivers nothing", "volume") and pod.id == "pod1" and li == self.lanes[pod.id][-1]:
-                        continue  # this lane failed on this pod; the others delivered
+                        continue
                     if not self.finished(pod, table):
                         continue
                     d = stage / "lanes" / str(li) / "big" / key
@@ -252,7 +216,7 @@ def check_run(data: Path, jobs: str) -> bool:
                 stage.mkdir(parents=True, exist_ok=True)
                 (stage / "env.json").write_text("{}", encoding="utf8")
                 job = self.jobs[pod.id]
-                if job.get("volume"):  # worker.sh: the full archive on the volume; home gets it ("full") or no arrays ("small")
+                if job.get("volume"):
                     full = volume / job["volume"][len(remote.VOL) + 1:]
                     full.parent.mkdir(parents=True, exist_ok=True)
                     with tf.open(full, "w:gz") as t:
@@ -286,8 +250,6 @@ def check_run(data: Path, jobs: str) -> bool:
         (models / "jacob-sensei@1.json").write_text("{}")
         out, dat = tmp / "runs", tmp / "data"
         (out / "big").mkdir(parents=True)
-        # 2 pods x 2 processes: 4 lanes, one configuration each (w10a, w10b, ge6a, ge6b), 5 games per lane
-        # the issue #152 scenarios run with a 60-minute share per pod (2 GPU-hours over 2 pods)
         cap = "2" if scenario in ("late pods", "cut, then rerun", "cut, accept partial") else "10"
         argv = ["run", "--name", "t", "--step", f"big={jobs}", "--only", ",".join(tables), "--pods", "2", "--procs", "2", "--speed", "2",
                 "--models", str(models), "--data", str(dat), "--out", str(out), "--max-gpu-hours", cap, "--cache", str(tmp / "nocache"),
@@ -301,7 +263,7 @@ def check_run(data: Path, jobs: str) -> bool:
                 pf = out / "big" / "gpu.partial.json"
                 partial = json.loads(pf.read_text(encoding="utf8")) if pf.exists() else {}
                 kept_units = len(list((out / "remote" / "units" / "big").glob("*/gpu.json")))
-                scenario = "rerun"  # the same command again: the fake pods now finish everything
+                scenario = "rerun"
                 s0 = fake_ssh["s"]
                 rc = remote.main(argv)
                 s1 = fake_ssh["s"]
@@ -320,31 +282,31 @@ def check_run(data: Path, jobs: str) -> bool:
         got = sum(game_hashes(merged).values()) if merged.exists() else 0
         good = good and res.get("games", 0) == want_games and (got == want_games or scenario == "volume")
         s = fake_ssh.get("s")
-        if scenario == "lane delivers nothing" and s:  # the replacement got only the lane that delivered nothing
+        if scenario == "lane delivers nothing" and s:
             good = good and s.lanes.get("pod2") == s.lanes.get("pod1", [None])[-1:]
-        if scenario == "delete fails once":  # no replacement was rented while the bad pod could still be billed
+        if scenario == "delete fails once":
             deletes = [n for n, c in enumerate(calls) if c == ("DELETE", "/pods/pod1")]
             posts = [n for n, c in enumerate(calls) if c[0] == "POST"]
             good = good and len(deletes) == 2 and len(posts) == 3 and posts[2] > deletes[1]
-        if scenario == "slot never works" and s:  # the healthy pod still played and was downloaded
+        if scenario == "slot never works" and s:
             good = good and "pod0" in s.lanes and ("DELETE", "/pods/pod0") in calls
         if scenario == "success":
             good = good and "watchdog" in json.dumps(pods["pod0"]["dockerStartCmd"]) and "networkVolumeId" not in pods["pod0"]
-        if scenario == "late pods":  # 20 min without stock, then 45 min of games: both pods ran to the end, no cut
+        if scenario == "late pods":
             good = good and not s.salvaged and Clock.now - start > 60 * 60
-        if scenario == "cut, then rerun":  # the cut kept the 2 w10 configurations; the rerun played only the 2 ge6 ones
+        if scenario == "cut, then rerun":
             s0 = fake_ssh.get("first")
             good = good and first_rc == 1 and s0 is not None and s0.salvaged == {"pod0", "pod1"} and kept_units == 2
             good = good and sorted(t for u in partial.get("missing", []) for t in u["tables"]) == ["ge6a", "ge6b"]
             good = good and rerun_units == ["ge6a", "ge6b"] and not (out / "big" / "gpu.partial.json").exists()
-            good = good and not (out / "remote" / "units" / "big").exists()  # merged and cleaned up
+            good = good and not (out / "remote" / "units" / "big").exists()
         if scenario == "cut, accept partial":
             good = good and sorted(t for u in res.get("partial", {}).get("missing", []) for t in u["tables"]) == ["ge6a", "ge6b"]
         if scenario == "no stock":
             good = good and not any(c[0] == "POST" for c in calls)
-        if scenario == "systematic":  # no replacement rented: one POST per planned pod, both terminated
+        if scenario == "systematic":
             good = good and sum(c[0] == "POST" for c in calls) == 2
-        if use_volume and s:  # pinned to the volume's data center; the archives on it are what volume.json says, in merge order
+        if use_volume and s:
             small = scenario == "volume"
             good = good and all(b.get("networkVolumeId") == "vol1" and b.get("dataCenterIds") == ["EU-RO-1"] for b in pods.values())
             good = good and all(j["home"] == ("small" if small else "full") and j["volume"].startswith(f"{remote.VOL}/incoming/t/")
@@ -354,9 +316,9 @@ def check_run(data: Path, jobs: str) -> bool:
             good = good and man["volume"] == "vol1" and len(parts) == 4 and all((volume / x["tar"]).exists() for x in parts)
             good = good and all(x["member"].startswith("lanes/") and x["member"].count("/") == 3 for x in parts)
             good = good and (out / "remote" / "eta").exists()
-            if small:  # no arrays came home: gpu.json counted from features.json; the merge is the trainer's, on the volume
+            if small:
                 good = good and not (dat / "t-big").exists() and res.get("export", [{}])[0].get("games") == 20
-                good = good and sum(x["tar"].endswith("r1.tar.gz") for x in parts) == 1  # the replaced lane: the replacement's archive
+                good = good and sum(x["tar"].endswith("r1.tar.gz") for x in parts) == 1
                 good = good and check_trainer(data, volume, man, pool[:20], tmp)
                 got = 20 if good else 0
         print(f"run ({scenario}): {len(pods)} pods created, {len(deleted)} terminated, exit {rc}, {got} games merged -> {'OK' if good else 'MISMATCH'}")
@@ -366,10 +328,6 @@ def check_run(data: Path, jobs: str) -> bool:
 
 
 def check_trainer(data: Path, volume: Path, manifest: dict, games: list[int], tmp: Path) -> bool:
-    """The training pod's side (cloud/trainer.py) on the archives a volume run left: the step merged from them holds
-    exactly the games a home merge would, is kept on the volume as datasets/<dataset>/<map>.tar.gz, and the incoming
-    archives are gone; a later pod unpacks it again with train.py's --data suffix; merging again does nothing; an
-    aborted go.json fails the job and deletes the models."""
     import trainer
 
     steps = manifest["steps"]
@@ -398,13 +356,6 @@ def check_trainer(data: Path, volume: Path, manifest: dict, games: list[int], tm
 
 
 def check_train() -> bool:
-    """remote.py train end to end against a fake RunPod API, a fake pod and a fake clock: the pod is rented in the
-    volume's data center, gets only the init model, sets up while generation finishes and gets go.json only once
-    generation's files exist; only the candidate's files and train.log come back. Every pod is terminated on every path
-    and no upload tar (it holds the init model) is left behind. A dataset the volume lacks exits 3 before anything
-    private is uploaded, or is pushed with --push-missing; an unreachable pod and a failed setup are replaced (a pod
-    whose DELETE fails gets no replacement until a DELETE succeeds); a failed training is not; generation failing before
-    or after the pod was rented ends it with exit 1; Ctrl+C mid-upload terminates it."""
     import subprocess as sp  # noqa: F401
     import tarfile as tf
 
@@ -524,7 +475,7 @@ def check_train() -> bool:
             fake["s"] = FakeSsh(work)
             return fake["s"]
 
-        packs = []  # pods rented (POSTs) when each pack was made: a push's packs come before any pod
+        packs = []
         real_pack = remote.pack_dataset
 
         def pack(folder, out_):
@@ -550,7 +501,7 @@ def check_train() -> bool:
         good = good and all(b.get("networkVolumeId") == "vol1" and b.get("dataCenterIds") == ["EU-RO-1"] for b in pods.values())
         trained = (models / "c9-candidate.onnx").exists() and (out / "train.log").exists()
         good = good and trained == (want_rc == 0)
-        if want_rc == 0:  # only the init model went up; the cycle's train.py arguments and data specs, repeats kept
+        if want_rc == 0:
             up = s.upload[f"pod{want_pods - 1}"]
             job = s.job[f"pod{want_pods - 1}"]
             good = good and [n for n in up if n.startswith("models/")] == ["models/delove@4.pt"]
@@ -562,7 +513,7 @@ def check_train() -> bool:
             good = good and "/root/upload.tar" not in s.puts
         if scenario == "push":
             good = good and s.puts.index(f"{remote.VOL}/datasets/c6-big/world.tar.gz") < s.puts.index("/root/upload.tar")
-            good = good and packs == [0]  # packed once, before the pod was rented
+            good = good and packs == [0]
         if scenario == "waits for generation":
             good = good and s.go_at is not None and s.go_at >= 3
         if scenario == "abort while waiting":
@@ -578,8 +529,6 @@ def check_train() -> bool:
 
 
 def check_pack_cache() -> bool:
-    """remote.cached_pack: packs a dataset folder once, reuses the pack while the folder is unchanged, packs it again
-    after a change (removing the older pack), and the pack holds the folder."""
     import tarfile as tf
     import time as t
 
@@ -593,7 +542,7 @@ def check_pack_cache() -> bool:
     a, packed_a = remote.cached_pack(folder, cache, "c6-big", "world")
     b, packed_b = remote.cached_pack(folder, cache, "c6-big", "world")
     t.sleep(0.05)
-    (folder / "game.npy").write_bytes(b"y" * 101)  # the folder changes: a new key
+    (folder / "game.npy").write_bytes(b"y" * 101)
     c, packed_c = remote.cached_pack(folder, cache, "c6-big", "world")
     with tf.open(c) as f:
         names = sorted(f.getnames())
@@ -605,7 +554,6 @@ def check_pack_cache() -> bool:
 
 
 def check_api_key() -> bool:
-    """remote.api sends RUNPOD_API_KEY only in the Authorization header (not in the URL or the body)."""
     import os
     import urllib.request
 

@@ -1,31 +1,3 @@
-"""The proof for stage games (delove_gpu/stage.py): the GPU generator plays the same stage games as the CPU and writes
-the same training arrays, bit for bit.
-
-For each case, the same table is played twice: on the CPU (`npm run selfplay -- play` with the TypeScript engine and
-agents, logged, then `export --only-agents delove-branch@1`) and on the GPU (generate.py). Then:
-- every game must end the same way on both: winner, turns, the turn the stage began and who played each seat in it;
-- the two datasets must hold the same games, row for row (tests/dataset_compare.py's game hashes: board, global and
-  candidate features, choices, z, points, seats).
-
-One exception, a ranker near-tie: the branch seat's options come from the ranker network (ONNX in Node, PyTorch here,
-and different GPUs round differently), so two logits within --near-tie of each other can swap order and the seat picks
-another move. Such a game is reported, with the logits and the margin, and does not fail when all of these hold: it ends
-the same way (winner, turns, stage, points), its rows are identical up to the first one that differs, only the choice
-differs there, and the smallest gap between the ranker's top logits at that position (the branch's options and the next
-one, recomputed here from the row) is below --near-tie. Anything else fails. So that systematic drift cannot pass as
-near-ties, at most --max-flips-case games per case (1) and --max-flips-share of all the run's games (2%) may be
-tolerated: past either cap the check fails even when every flip qualifies. The last line counts them ("ranker near-tie
-flips N"), and verify.py's summary reports it. (Seen once on an RTX 4090 on 2026-10-22: result unchanged; one late pick
-flipped on a ranker near-tie, 1 game of 36 in lead-classic-4p-2, which the 4060 at home did not reproduce.)
-
-Cases cover a lead-in by teachers (the fast kernel's stop at N players alive), a lead-in with network seats (the
-step-by-step path), settings (capitals, exponential cards, blizzards), and positions from game records
-(tests/stage_records.mjs writes them; `positions` extracts the 3- and 2-alive moments; fog switched off), and ratio
-scenarios (`split:`, packages/selfplay/src/scenario.ts: 2 and 3 survivors at 6-10 seat tables, Capital Conquest,
-blizzards, card modes; the GPU asks node for the same positions).
-
-    python tests/stage_check.py --models <models> --out runs/gpu-verify/stage [--scale 1] [--seed 5]
-"""
 from __future__ import annotations
 
 import argparse
@@ -38,14 +10,15 @@ import time
 from collections import Counter
 from pathlib import Path
 
+__doc__ = "The proof for stage games (delove_gpu/stage.py): the GPU generator plays the same stage games as the CPU and writes"
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from delove_gpu.fingerprint import REPO  # noqa: E402
 from tests.dataset_compare import Dataset, first_difference, pair_differing  # noqa: E402
 
 BR, J, T2 = "delove-branch@1", "jacob-sensei@1", "delove-teacher@2"
-NETP = "delove@3"  # the default ranker, also a network seat in some cases (--ranker)
-# the records the positions come from: map, seats, games, settings (fog on in some: positions switch it off)
+NETP = "delove@3"
 RECORDS = ["classic 4 12", "world 6 8 {\"fogOfWar\":true}", "europe 5 6 {\"cardValues\":\"fixed\",\"capitals\":true}",
            "skirmish 4 10 {\"blizzards\":2,\"neutrals\":2}"]
 
@@ -61,7 +34,7 @@ def cases(scale: float, positions: Path, NETP: str = NETP) -> list[tuple[str, in
         ("lead-classic-4p-2", g(40), seats(4, J, T2) + f">{BR},{J}", {}),
         ("lead-skirmish-4p-3-settings", g(40), seats(4, J) + f">{BR},{J},{T2}", {"map": "skirmish", "capitals": True, "cardValues": "exponential", "blizzards": 2}),
         ("lead-classic-4p-net-2", g(30), seats(4, NETP, J) + f">{BR},{J}", {}),
-        ("lead-classic-3p-3", g(30), seats(3, J) + f">{BR},{J},{T2}", {}),  # already 3 alive: the stage is the whole game
+        ("lead-classic-3p-3", g(30), seats(3, J) + f">{BR},{J},{T2}", {}),
         ("pos-2", g(40), f"pos:{positions}>{BR},{J}", {}),
         ("pos-3", g(30), f"pos:{positions}>{BR},{J},{NETP}", {}),
         ("split-classic-6p-60-40", g(30), f"split:60/40>{BR},{J}", {"maxPlayers": 6}),
@@ -102,8 +75,6 @@ def same_end(cpu: dict, gpu: dict) -> str | None:
 
 
 class NearTie:
-    """The ranker's logits at a dataset row, recomputed on the GPU (loaded on first use)."""
-
     def __init__(self, models: Path, ranker: str, options: int, near: float):
         self.models, self.ranker, self.options, self.near = models, ranker, options, near
         self.net, self.adj = None, {}
@@ -126,7 +97,6 @@ class NearTie:
         return lg.float().tolist()
 
     def check(self, cpu: Dataset, ga: int | None, gpu: Dataset, gb: int | None, map_id: str) -> tuple[bool, str]:
-        """(a near-tie, what was found) for CPU game ga and GPU game gb, which differ (pair_differing)."""
         g = f"cpu game {ga} / gpu game {gb}"
         if ga is None or gb is None:
             return False, f"{g}: no game to pair with"
@@ -146,8 +116,6 @@ class NearTie:
 
 
 def compare_datasets(cpu_dir: Path, gpu_dir: Path, maps: list[str], near: NearTie, max_case: int, bad: list[str]) -> tuple[int, list[str], int]:
-    """One case's datasets, map by map: (games with recorded decisions, notes, games tolerated as near-tie flips).
-    Failures go to `bad`, which already holds the games that did not end the same way (no near-tie then)."""
     rows, notes, case_flips = 0, [], 0
     for m in maps:
         da, db = (Dataset(side / m) if (side / m).is_dir() else None for side in (cpu_dir, gpu_dir))
@@ -160,7 +128,7 @@ def compare_datasets(cpu_dir: Path, gpu_dir: Path, maps: list[str], near: NearTi
         if bad or da is None or db is None:
             bad.append(head)
             continue
-        found = [near.check(da, ga, db, gb, m) for ga, gb in pair_differing(da, db)]  # the games end the same way (bad is empty)
+        found = [near.check(da, ga, db, gb, m) for ga, gb in pair_differing(da, db)]
         if all(t for t, _ in found):
             case_flips += len(found)
             notes += [f"{head}: ranker near-tie, not a failure: {w}" for _, w in found]
@@ -172,7 +140,6 @@ def compare_datasets(cpu_dir: Path, gpu_dir: Path, maps: list[str], near: NearTi
 
 
 def over_share(flips: int, total: int, share: float) -> str | None:
-    """Why the run's near-tie games are too many (more than `share` of its games), or None."""
     if total and flips > share * total:
         return f"{flips} of {total} games differ by ranker near-ties, more than --max-flips-share {share:g}: too many to be chance"
     return None

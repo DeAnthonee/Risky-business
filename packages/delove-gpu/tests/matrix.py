@@ -1,15 +1,3 @@
-"""The replay proof over every map, table size and covered setting: plays logged CPU games for each case of a suite
-(the TypeScript engine and agents, in parallel over the CPU's threads), then replays every log through the GPU
-(tests/replay.py --fused: board, cards, phase and legal moves at every step; the teacher's logged pick at every step
-of delove-teacher@1, delove-teacher@2, jacob-sensei@1 and jacob-sensei@2 seats; tests/branch_replay.py for branch games) and prints one
-table.
-
-    python tests/matrix.py --suite rules --out runs/gpu-verify/matrix [--seed 7] [--scale 1] [--models models/delove]
-    python tests/matrix.py --suite rules --out ... --only greater_europe   # cases whose name contains this
-
-A case is `name map seats agents games [options JSON]`. Logs go to OUT/<name>/ with the case's options in
-options.json (replay.py reads them). Re-running skips logs that are complete and replays again.
-"""
 from __future__ import annotations
 
 import argparse
@@ -22,6 +10,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+__doc__ = "The replay proof over every map, table size and covered setting: plays logged CPU games for each case of a suite"
+
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from delove_gpu.fingerprint import REPO  # noqa: E402
@@ -32,12 +22,9 @@ J2 = "jacob-sensei@2"
 
 
 def seats(n: int, *agents: str) -> str:
-    """n seats filled with the agents in rotation."""
     return ",".join(agents[i % len(agents)] for i in range(n))
 
 
-# Every map at 2 seats, a middle size and its largest table; random players reach the turn limit and every corner of
-# the rules, teachers play real games (eliminations, card captures, conquests of whole continents).
 def rules_suite(scale: float) -> list[tuple]:
     g = lambda n: max(4, int(n * scale))  # noqa: E731
     maps = {"classic": 6, "world": 10, "world_large": 10, "europe": 8, "greater_europe": 10, "europe_classic": 6, "usa": 10,
@@ -52,7 +39,6 @@ def rules_suite(scale: float) -> list[tuple]:
     return cases
 
 
-# The settings, each on two or three maps and table sizes (and together at the end).
 def settings_suite(scale: float) -> list[tuple]:
     g = lambda n: max(4, int(n * scale))  # noqa: E731
     sets = [
@@ -62,7 +48,7 @@ def settings_suite(scale: float) -> list[tuple]:
         ("expo", {"cardValues": "exponential"}),
         ("adjacent", {"fortifyMode": "adjacent"}),
         ("balanced", {"balancedBlitz": True}),
-        ("blizzards", {"blizzards": -1}),  # -1: the map's maximum
+        ("blizzards", {"blizzards": -1}),
         ("nofrb", {"firstRoundBonus": False}),
         ("batch3", {"setupBatch": 3}),
         ("batch40", {"setupBatch": 40}),
@@ -83,8 +69,6 @@ def settings_suite(scale: float) -> list[tuple]:
     return cases
 
 
-# Branch and score (delove-branch@1 with the CPU's DELOVE_BRANCH_TRACE) on the cycle's tables and beyond: the GPU must
-# compare the same options, get the same mean scores (same doubles) and pick the same move. Rules and teacher checked too.
 BR, NETP = "delove-branch@1", "delove@3"
 
 
@@ -105,18 +89,14 @@ def branch_suite(scale: float) -> list[tuple]:
          {"capitals": True, "chooseCapitals": True, "randomDeal": False, "setupBatch": 3, "blizzards": 5}),
         ("br-greater_europe-6p-settings-branch", "greater_europe", 6, seats(6, BR, T2, NETP), g(12),
          {"autoSetup": True, "balancedBlitz": True, "neutrals": 10, "neutralArmies": 4, "fortifyMode": "adjacent"}),
-        # the points score (DELOVE_BRANCH_SCORE=points): 2 seats, the league's table sizes, neutrals (never ranked)
         ("br-classic-2p-points-branch", "classic", 2, f"{BR},{T2}", g(100), {}),
         ("br-classic-4p-points-branch", "classic", 4, f"{BR},{T2},{NETP},{T1}", g(100), {}),
         ("br-world-6p-points-branch", "world", 6, seats(6, BR, T2, NETP), g(30), {}),
         ("br-fantasy-10p-points-branch", "fantasy", 10, seats(10, BR, T2, T1, NETP), g(12), {}),
         ("br-skirmish-3p-points-settings-branch", "skirmish", 3, f"{BR},{T2},{NETP}", g(100), {"neutrals": 3, "capitals": True}),
-        # the kills score (DELOVE_BRANCH_SCORE=kills: share score + kill credit)
         ("br-classic-4p-kills-branch", "classic", 4, f"{BR},{T2},{NETP},{T1}", g(100), {}),
         ("br-world-6p-kills-branch", "world", 6, seats(6, BR, T2, NETP), g(30), {}),
         ("br-greater_europe-10p-kills-branch", "greater_europe", 10, seats(10, BR, T2, T1, NETP), g(12), {}),
-        # the range scores (DELOVE_BRANCH_SCORE=range: long at 4+ alive, mid at 3 with the threat deflection, close at 2
-        # with closeRollouts x closeHorizon), and each fixed range score
         ("br-classic-2p-range-branch", "classic", 2, f"{BR},{T2}", g(100), {}),
         ("br-skirmish-3p-range-branch", "skirmish", 3, f"{BR},{T2},{NETP}", g(100), {}),
         ("br-classic-4p-range-branch", "classic", 4, f"{BR},{T2},{NETP},{T1}", g(100), {}),
@@ -126,7 +106,6 @@ def branch_suite(scale: float) -> list[tuple]:
         ("br-skirmish-3p-mid-settings-branch", "skirmish", 3, f"{BR},{T2},{NETP}", g(100), {"neutrals": 3, "fortifyMode": "adjacent"}),
         ("br-classic-4p-long-branch", "classic", 4, f"{BR},{T2},{NETP},{T1}", g(100), {}),
         ("br-skirmish-2p-close-branch", "skirmish", 2, f"{BR},{NETP}", g(100), {}),
-        # the Gumbel root (DELOVE_BRANCH_ROOT=gumbel: 8 candidates, sequential halving within options x rollouts copies)
         ("br-classic-2p-gumbel-branch", "classic", 2, f"{BR},{T2}", g(100), {}),
         ("br-classic-4p-gumbel-branch", "classic", 4, f"{BR},{T2},{NETP},{T1}", g(100), {}),
         ("br-world-6p-gumbel-branch", "world", 6, seats(6, BR, T2, NETP), g(30), {}),
@@ -135,8 +114,6 @@ def branch_suite(scale: float) -> list[tuple]:
     ]
 
 
-# Games with Delove network seats: the rules replay, and (slow path) the GPU network's top move against the logged ONNX
-# move at every network decision.
 def net_suite(scale: float) -> list[tuple]:
     g = lambda n: max(2, int(n * scale))  # noqa: E731
     return [
@@ -148,9 +125,6 @@ def net_suite(scale: float) -> list[tuple]:
     ]
 
 
-# Jacob Sensei (jacob-sensei@1, src/jacob.ts): self-play on every map at 2 seats, a middle size and the largest table;
-# mixed with Sensei 2 and risky@1 (several teacher versions in one game); every setting; and branch and score with
-# Jacob as the rollout teacher (cases named jb-*: DELOVE_BRANCH_TEACHER on the CPU, --teacher on the GPU).
 MAPS = {"classic": 6, "world": 10, "world_large": 10, "europe": 8, "greater_europe": 10, "europe_classic": 6, "usa": 10,
         "asia": 8, "fantasy": 10, "skirmish": 4, "bohemia": 6, "nine_realms": 8, "hexworld": 10}
 
@@ -182,8 +156,6 @@ def jacob_suite(scale: float) -> list[tuple]:
     return cases
 
 
-# Jacob Sensei 2 (jacob-sensei@2: @1 plus the section 7-21 terms): jacob_suite's cases with @2 in Jacob's seats, mixed
-# with @1 (two Jacob versions in one game) where @1 sat with others; branch cases (j2b-*) with @2 as the rollout teacher.
 def jacob2_suite(scale: float) -> list[tuple]:
     cases = []
     for name, m, n, agents, games, o in jacob_suite(scale):
@@ -211,13 +183,10 @@ def resolve_options(m: str, o: dict) -> dict:
 
 
 def branch_score(name: str) -> str | None:
-    """DELOVE_BRANCH_SCORE for a case named ...-points-..., ...-kills-..., ...-range-... (or -long-, -mid-, -close-);
-    None: the default."""
     return next((sc for sc in ("points", "kills", "range", "long", "mid", "close") if f"-{sc}-" in name), None)
 
 
 def branch_root(name: str) -> str | None:
-    """DELOVE_BRANCH_ROOT=gumbel for a case named ...-gumbel-... (None: the top options)."""
     return "gumbel" if "-gumbel-" in name else None
 
 
@@ -278,8 +247,6 @@ def flatten(case_dir: Path) -> list[str]:
 
 
 def replay_case(name: str, d: Path, args) -> dict:
-    """One case: every chunk through replay.py --fused, with the teacher picks checked at teacher seats. The result
-    is saved in the case's folder (replay.json); with --resume a case already replayed identically is not replayed again."""
     done = d / "replay.json"
     if args.resume and done.exists():
         res = json.loads(done.read_text(encoding="utf8"))
@@ -287,7 +254,7 @@ def replay_case(name: str, d: Path, args) -> dict:
             return res
     res = {"case": name}
     logs = flatten(d)
-    for lg in logs:  # chunk dirs inherit the case's options
+    for lg in logs:
         shutil.copy(d / "options.json", Path(lg) / "options.json")
     cmd = [PYTHON, str(HERE / "replay.py"), *logs, "--fused", "--batch", str(args.batch)]
     if args.models:

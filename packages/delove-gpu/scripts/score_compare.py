@@ -1,23 +1,3 @@
-"""Compare two branch-and-score settings on the GPU by leaderboard points: one delove-branch@1 seat against a fixed
-field (delove@3 and one Sensei 2), the same games (seeds, seats, opponents) played once per setting, so each game is a paired comparison.
-
-    python scripts/score_compare.py jobs OUT.jobs [--scale 1]       # the tables: 2p Classic, 4/6/10p on four maps
-    python -m delove_gpu.generate --jobs OUT.jobs --seed 7 --horizon 1 --margin 0.01 --ranker delove@3 \\
-        --teacher delove-teacher@2 --score share  --results share.jsonl
-    python -m delove_gpu.generate ... --score points --results points.jsonl
-    python scripts/score_compare.py report share.jsonl points.jsonl
-
-Or head to head, every score at the same tables (GPU-only seats delove-branch@1:share / :points / :kills, spread
-round the table in every order, from every seat; one run instead of one per score, and each game is still a pair):
-
-    python scripts/score_compare.py h2h-jobs OUT.jobs [--variants share,points,kills] [--sizes 4:520,6:528] [--maps world]         [--net delove@6 --other jacob-sensei@1]
-    python -m delove_gpu.generate --jobs OUT.jobs ... --results h2h.jsonl
-    python scripts/score_compare.py h2h-report h2h.jsonl
-
-The report gives, per table size, the branch seat's mean points (placement + kills, finalPlacements / gamePoints as
-the leaderboard scores them; a turn-limit game scores last place for everyone), the paired difference B - A with a
-95% interval, win share, kills per game and the turn-limit rate.
-"""
 from __future__ import annotations
 
 import argparse
@@ -25,9 +5,9 @@ import json
 import math
 from collections import defaultdict
 
+__doc__ = "Compare two branch-and-score settings on the GPU by leaderboard points: one delove-branch@1 seat against a fixed"
+
 BR = "delove-branch@1"
-# The field: delove@3 seats and one Sensei 2 (the seat after the branch player). Fields with Sensei 2 in half the seats
-# stall: 35% of World 4-player games reached the 500-turn limit, and each table took 4x as long.
 NET, SENSEI = "delove@3", "delove-teacher@2"
 MAPS = {2: ["classic", "world"], 3: ["classic", "world"], 4: ["world", "classic", "fantasy", "greater_europe"], 6: ["world", "classic", "fantasy", "greater_europe"],
         10: ["world", "fantasy", "greater_europe"]}
@@ -35,12 +15,10 @@ MAPS = {2: ["classic", "world"], 3: ["classic", "world"], 4: ["world", "classic"
 
 def make_jobs(scale: float) -> list[str]:
     lines = []
-    # 2 players, Classic: against the network and against Sensei 2, the branch player first and second
     for opp, tag in [("delove@3", "n"), ("delove-teacher@2", "t")]:
         for k in range(2):
             seats = [BR, opp] if k == 0 else [opp, BR]
             lines.append(f"c2{tag}{k} {int(250 * scale)} {','.join(seats)} {k * 100000} {{}}")
-    # 4, 6 and 10 players: the branch player in every seat in turn, then Sensei 2, the other seats delove@3
     for n, maps in MAPS.items():
         per_map = {4: 260, 6: 264, 10: 340}[n]
         for m in maps:
@@ -55,9 +33,6 @@ def make_jobs(scale: float) -> list[str]:
 
 def make_h2h_jobs(scale: float, variants: list[str], sizes: dict[int, int], maps: dict[int, list[str]], net: str = NET,
                   other: str = SENSEI) -> list[str]:
-    """Every variant at each table, spread evenly round it (variant j at seat k + j * n / V), in every cyclic order
-    and from every seat k; the seat after the first variant's is `other` (Sensei 2), the rest `net` (delove@3). With
-    2 variants at 2 or 3 seats the variants sit next to each other (at 2 seats: a duel between them)."""
     lines = []
     V = len(variants)
     for n, per_map in sizes.items():
@@ -94,7 +69,6 @@ def h2h_report(paths: list[str]):
             seat = [r["agents"].index(f"{BR}:{v}") for r in rs]
             st[v] = ([r["points"][i] for r, i in zip(rs, seat)], sum(r["winner"] == i for r, i in zip(rs, seat)) / len(rs),
                      sum(r["kills"][i] for r, i in zip(rs, seat)) / len(rs),
-                     # finished 1st or 2nd (a turn-limit game: no one)
                      [float(r["winner"] is not None and r["placement"][i] <= 2) for r, i in zip(rs, seat)])
         cells = [f"{ci(st[v][0])[0]:+.3f} ± {ci(st[v][0])[1]:.3f}" for v in variants]
         for v in variants[1:]:
@@ -153,7 +127,6 @@ def report(a_path: str, b_path: str, a_name: str, b_name: str):
         (mb, eb), wb, kb, lb, _ = stats[b_name]
         print(f"| {n} | {len(ks)} | {ma:+.3f} ± {ea:.3f} | {mb:+.3f} ± {eb:.3f} | **{diff[0]:+.3f} ± {diff[1]:.3f}** | {wa:.3f} | {wb:.3f}"
               f" | {ka:.2f} | {kb:.2f} | {la:.1%} | {lb:.1%} |")
-    # per map and size, for the multiplayer tables
     print(f"\n| table | games | {b_name} - {a_name} points (95%) | {a_name} turn limit | {b_name} turn limit |")
     print("|---|---|---|---|---|")
     groups = defaultdict(list)

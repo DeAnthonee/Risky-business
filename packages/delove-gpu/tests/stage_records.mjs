@@ -1,8 +1,3 @@
-// Game records for testing stage games from positions (tests/stage_check.py): built-in bot games played through the
-// engine and written as the server's GameRecord files (record.ts), so `npm run selfplay -- positions` reads them like
-// an archive's. From the repo root, after `npm run build`:
-//
-//   node packages/delove-gpu/tests/stage_records.mjs OUT_DIR SEED 'MAP SEATS GAMES [OPTIONS JSON]' ...
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { addPlayer, applyAction, assembleRecord, chooseBotAction, createGame, recordHeader, recordStep, startGame } from '../../engine/dist/index.js';

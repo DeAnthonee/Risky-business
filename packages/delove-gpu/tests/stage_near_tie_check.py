@@ -1,10 +1,3 @@
-"""stage_check.py's ranker near-tie rule on small made-up datasets (CPU only, no network: the ranker's logits are stubbed).
-
-A choice that differs on a near-tie in one game of a case is a note; two such games in one case fail (--max-flips-case
-1); a near-tie share above --max-flips-share of the run fails; a gap above --near-tie fails; a board that differs fails.
-
-    python tests/stage_near_tie_check.py
-"""
 from __future__ import annotations
 
 import shutil
@@ -23,7 +16,6 @@ GAMES, ROWS, CANDS, T = 6, 4, 3, 5
 
 
 def write(d: Path) -> None:
-    """A dataset of GAMES games, ROWS rows each, CANDS candidates per row; every row differs from every other."""
     n = GAMES * ROWS
     rng = np.random.default_rng(1)
     d.mkdir(parents=True)
@@ -41,7 +33,6 @@ def write(d: Path) -> None:
 
 
 def plant(d: Path, games: list[int], board: bool = False) -> None:
-    """Change the choice (or the board) in the last row of each of `games`."""
     for name in ("territory",) if board else ("choice",):
         a = np.load(d / f"{name}.npy")
         for g in games:

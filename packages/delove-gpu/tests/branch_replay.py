@@ -1,25 +1,3 @@
-"""Replay logged branch-and-score games and check the GPU branch (delove_gpu/branch.py) against the CPU's decisions.
-
-The log must come from `play` with delove-branch@1 at the table and DELOVE_BRANCH_TRACE set (branch.ts then writes,
-per branched decision, the options it compared and each one's mean score). Every game is replayed from its seed with
-the logged choices. At each decision of delove-branch@1 the GPU runs the whole branch-and-score decision from the same
-position and the seat's own stream (teacher pick, ranker options, fortify completions, seeds, rollouts, scores) and is
-compared with the CPU: the options (in order), the mean score of every option (exactly: same doubles), the pick.
-
-The options come from the ranker network (ONNX in Node, PyTorch here; fp32 both): a near-tie in its logits can order
-the 2nd and 3rd options differently. Such a decision is reported as an option-order difference, and the game keeps
-being checked only until the seat's random stream could have diverged (a fortify option draws from it).
-
-With network rollouts (`--rollout MODEL[:self]`, the log made with DELOVE_BRANCH_ROLLOUT) the trace also holds each
-copy's score and the smallest gap between the top two logits of the network's picks in that copy. A copy whose score
-differs is a near-tie when that gap is below --near-tie (ONNX and PyTorch round differently, so a near-tie can flip a
-pick and the rest of the copy plays differently); a decision whose only differences are such copies is reported as a
-rollout near-tie (its pick may differ), any other difference fails. Rollouts never draw from the seat's stream, so the
-game stays checked after a rollout near-tie.
-
-    python tests/branch_replay.py runs/gpu-verify/branch3/c2t --trace "runs/gpu-verify/branch3/trace-c2t-*.jsonl" \\
-        --models models/delove --ranker c2-candidate --horizon 1 --margin 0.01 [--score points]
-"""
 from __future__ import annotations
 
 import argparse
@@ -64,8 +42,6 @@ def name(e, a):
 
 
 def copy_check(t, gpu_scores, near: float, stats) -> str | None:
-    """Network rollouts: compare the CPU's and the GPU's scores copy by copy. None when every differing copy is a
-    near-tie (and counts it), else what differs."""
     real = []
     for o, (cs, gs, gaps) in enumerate(zip(t["scores"], gpu_scores, t["gaps"])):
         for r, (c, g, gap) in enumerate(zip(cs, gs, gaps)):
@@ -92,8 +68,8 @@ def replay_batch(recs, traces, e_args, ranker_pt, cfg, stats, gcfg=None, roll_pt
     e.seat_streams(g, seeds)
     ptr = [0] * B
     tptr = [0] * B
-    expect2 = [None] * B  # (act2 the GPU branch chose, GPU decision agreed) for the logged fortify_to step
-    trusted = [True] * B  # the seat's stream is still in step with the CPU's
+    expect2 = [None] * B
+    trusted = [True] * B
     while True:
         live = [b for b in range(B) if ptr[b] < len(recs[b])]
         if not live:
@@ -122,7 +98,7 @@ def replay_batch(recs, traces, e_args, ranker_pt, cfg, stats, gcfg=None, roll_pt
                 logged = acts[b][r["choice"]]
                 stats["decisions"] += 1
                 why = None
-                near_tie = False  # a branched decision whose only differences are rollout near-ties
+                near_tie = False
                 if branched[k]:
                     stats["branched"] += 1
                     tl = traces[r["game"]]
@@ -136,7 +112,7 @@ def replay_batch(recs, traces, e_args, ranker_pt, cfg, stats, gcfg=None, roll_pt
                         if cpu_opts != gpu_opts:
                             stats["opt_diff"] += 1
                             why = f"options differ: cpu {[name(e, x) for x in cpu_opts]} gpu {[name(e, x) for x in gpu_opts]}"
-                            lg_k = rank(dg[k:k + 1], mask)[0]  # the GPU ranker's logits there, to tell a near-tie
+                            lg_k = rank(dg[k:k + 1], mask)[0]
                             why += f" (GPU ranker logits: {dict((name(e, x), round(float(lg_k[x]), 7)) for x in dict.fromkeys(cpu_opts + gpu_opts))})"
                             if sorted(cpu_opts) == sorted(gpu_opts) or cpu_opts[0] == gpu_opts[0]:
                                 stats["opt_rank"] += 1
@@ -163,11 +139,10 @@ def replay_batch(recs, traces, e_args, ranker_pt, cfg, stats, gcfg=None, roll_pt
                     stats["same_pick"] += 1
                 else:
                     stats["diff_pick"] += 1
-                    if not near_tie:  # a rollout near-tie's pick is counted in near_pick; the stream is still in step
+                    if not near_tie:
                         why = (why or "") + f" | picks: cpu {name(e, logged)} gpu {name(e, a1[k])}"
                 if why:
                     stats["fail"].append(f"{r['game']} (seed {r['seed']}) turn {r['turn']} rec {ptr[b]}: {why.strip()}")
-                    # the seat's stream stays in step only if the decision drew the same numbers
                     trusted[b] = False
                     stats["untrusted_games"] += 1
                 L = e.L

@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# A branch-and-score cycle step on the CPU and on the GPU, timed, from the repo root:
-#
-#   bash packages/delove-gpu/bench/bench_cycle.sh packages/delove-gpu/bench/micro.jobs runs/bench/micro [cpu|gpu|both]
-#
-# CPU: generate.sh's pool over every thread but one (PARALLEL, default threads - 1) with logs, then export of the
-# branch player's decisions (what cycle.sh does). GPU: delove_gpu.generate on the same tables and seed, writing the
-# training arrays directly. Branch settings as in the cycles: ranker delove@3, horizon 1, margin 0.01; the rollout
-# teacher DELOVE_BRANCH_TEACHER (e.g. jacob-sensei@1) on both sides. Prints seconds and games/s of each;
-# DELOVE_MODELS is the models folder, PYTHON the venv's python.
 set -euo pipefail
 jobs=$1; out=$2; which=${3:-both}
 seed=${SEED:-404}

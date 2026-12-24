@@ -14,62 +14,37 @@ import {
 } from '@risk/engine';
 import { stepAgent, type Candidate, type StepContext } from '@risk/selfplay';
 
-/**
- * delove-teacher@1: the hand-coded player Delove learns from first (see docs/delove.md, Stage 0).
- *
- * It picks only from the self-play candidates (never off-list), so every decision it makes is a clean training label.
- * Strategy, in short: pick a continent to take and stack on the territory that attacks into it; defend held
- * continents' borders against real players (the Neutral never attacks); attack when the odds and the payoff
- * (a card, a continent, breaking a bonus, an elimination) beat the expected losses; move armies forward after a
- * conquest; fortify idle interior stacks toward the most threatened border.
- *
- * Deterministic given the context: the only randomness is ctx.random, used to break ties.
- */
 export const TEACHER_ID = 'delove-teacher@1';
 
-/**
- * Every number the teacher's judgement rests on. DEFAULT_TEACHER_PARAMS is delove-teacher@1; stronger teachers
- * (delove-teacher@2, ...) are found by tuning these with self-play (src/tune.ts) and saved as JSON.
- */
 export interface TeacherParams {
-  /** Target continent: weight of my share, of bonus per border, of enemy-to-mine army ratio, per territory missing. */
   targetShare: number;
   targetBonusPerBorder: number;
   targetEnemyRatio: number;
   targetMissing: number;
-  /** Border need: armies of margin wanted over the threat; base weight; held-continent bonus divisor. */
   defenseGapPad: number;
   defenseBase: number;
   defenseStakeDiv: number;
-  /** A card is worth max(cardFloor, next set value / cardDiv) armies. */
   cardFloor: number;
   cardDiv: number;
-  /** Capture value: base; x bonus for completing a continent; in the target continent; x bonus for breaking one. */
   captureBase: number;
   completeBonus: number;
   targetCapture: number;
   breakBonus: number;
-  /** Eliminating a player: base, plus their cards at card value. */
   elimBase: number;
   capitalValue: number;
-  /** Placement: offense penalty per army the target outnumbers us by; weight of defense against offense. */
   placeOffenseArmy: number;
   placeDefenseMult: number;
-  /** Worth of one army lost: a rival's (one rival / several), the Neutral's, mine. */
   rivalLoss2: number;
   rivalLossMulti: number;
   neutralLoss: number;
   ownLoss: number;
-  /** Attack only with at least this win chance and expected value; exposure of a failed blitz. */
   minWin: number;
   minEv: number;
   exposureBase: number;
   exposureThreat: number;
   exposureNeed: number;
-  /** Fortify: weight of raw threat on top of need; bonus for moving a fully interior stack. */
   fortifyThreat: number;
   interiorBonus: number;
-  /** Late game: from this round on, every round lowers the attack bar by lateRamp and discounts own losses by it. */
   lateRound: number;
   lateRamp: number;
 }
@@ -110,13 +85,11 @@ export const DEFAULT_TEACHER_PARAMS: TeacherParams = {
 interface MapInfo {
   map: MapDef;
   continentOf: Map<TerritoryId, ContinentDef>;
-  /** Per continent: its territories that touch a territory outside it. */
   borders: Map<string, TerritoryId[]>;
 }
 
 const mapInfoCache = new Map<string, MapInfo>();
 
-/** Battle odds depend only on the three numbers; late-game stacks make them worth caching. */
 const oddsCache = new Map<number, BlitzOdds>();
 
 function odds(from: number, to: number, defenseLimit: number): BlitzOdds {
@@ -146,13 +119,11 @@ function mapInfo(map: MapDef): MapInfo {
   return info;
 }
 
-/** Read-only helpers over one position, from one player's side. */
 class Board {
   readonly info: MapInfo;
   readonly adj: Record<TerritoryId, TerritoryId[]>;
   private readonly heldCache = new Map<string, boolean>();
   private targetCache: ContinentDef | null | undefined;
-  // The board never changes under a Board, so per-territory answers are worked out once.
   private readonly enemyCache = new Map<TerritoryId, TerritoryId[]>();
   private readonly threatCache = new Map<TerritoryId, number>();
   private readonly needCache = new Map<TerritoryId, number>();
@@ -177,12 +148,10 @@ class Board {
     return this.state.territories[t].armies;
   }
 
-  /** A player who takes turns and can attack: not me, not the Neutral, not nobody. */
   isRival(p: PlayerId | null): p is PlayerId {
     return p !== null && p !== this.me && p !== NEUTRAL_ID;
   }
 
-  /** Neighbours I could attack (anyone else's, the Neutral included). */
   enemyNeighbours(t: TerritoryId): TerritoryId[] {
     let v = this.enemyCache.get(t);
     if (v === undefined) {
@@ -192,7 +161,6 @@ class Board {
     return v;
   }
 
-  /** Armies rival players could throw at t next turn (each stack keeps one behind). */
   threat(t: TerritoryId): number {
     let sum = this.threatCache.get(t);
     if (sum === undefined) {
@@ -203,7 +171,6 @@ class Board {
     return sum;
   }
 
-  /** A continent's open territories (callers only read the list). */
   continentTerritories(c: ContinentDef): TerritoryId[] {
     if (!this.state.blizzards?.length) return c.territories;
     return c.territories.filter((t) => !isBlizzard(this.state, t));
@@ -230,7 +197,6 @@ class Board {
     return n;
   }
 
-  /** The continent I am trying to take: a good bonus for its borders, mostly mine already, lightly defended. */
   target(): ContinentDef | null {
     if (this.targetCache !== undefined) return this.targetCache;
     let best: ContinentDef | null = null;
@@ -257,7 +223,6 @@ class Board {
     return best;
   }
 
-  /** How badly a held continent's border territory needs armies (0 when it does not). */
   defenseNeed(t: TerritoryId): number {
     let v = this.needCache.get(t);
     if (v === undefined) this.needCache.set(t, (v = this.computeDefenseNeed(t)));
@@ -274,7 +239,6 @@ class Board {
     return gap * (this.p.defenseBase + atStake / this.p.defenseStakeDiv);
   }
 
-  /** Rough worth of one card in armies: a third of a set, more as progressive sets grow. */
   cardValue(): number {
     if (this.cardValueCache === undefined) this.cardValueCache = this.computeCardValue();
     return this.cardValueCache;
@@ -290,7 +254,6 @@ class Board {
     return this.state.players.filter((p) => p.alive && !p.isNeutral && p.id !== this.me).length;
   }
 
-  /** What taking territory u is worth beyond the territory itself. */
   captureValue(u: TerritoryId, cardStillToEarn: boolean): number {
     const key = cardStillToEarn ? `1${u}` : `0${u}`;
     let v = this.captureCache.get(key);
@@ -321,7 +284,6 @@ class Board {
 
 type Pick = (ctx: StepContext) => number;
 
-/** Index of the candidate with the highest score (ties broken by ctx.random), or -1 if every score is -Infinity. */
 function argmax(cands: Candidate[], score: (c: Candidate) => number, random: () => number): number {
   let best = -1;
   let bestScore = -Infinity;
@@ -341,7 +303,6 @@ function indexOfKind(cands: Candidate[], kind: Candidate[0]): number {
 function placementScore(b: Board, t: TerritoryId): number {
   const owner = b.owner(t);
   if (owner === null) {
-    // Claiming phase: grow next to my territories, inside continents I can hope to hold.
     const c = b.info.continentOf.get(t);
     const mineNear = b.adj[t].filter((n) => b.owner(n) === b.me).length;
     let mineIn = 0;
@@ -368,7 +329,6 @@ function pickPlace(b: Board, cands: Candidate[], random: () => number): number {
     if (s === undefined) scores.set(t, (s = placementScore(b, ids[t])));
     return s;
   };
-  // Concentrate: every armies-to-place option on the best territory, the largest amount first.
   return argmax(cands, (c) => (c[0] === 'place' ? score(c[1]) + c[2] * 1e-6 : -Infinity), random);
 }
 
@@ -382,10 +342,8 @@ function bestAttack(b: Board, cands: Candidate[], random: () => number): AttackP
   const me = b.state.players.find((p) => p.id === b.me)!;
   const cardStillToEarn = !me.conqueredThisTurn;
   const balanced = b.state.options.balancedBlitz;
-  // Armies a rival loses are worth almost as much as my own; with several rivals the others gain from the fight.
   const P = b.p;
   const rivalLossWorth = b.rivalsAlive() <= 1 ? P.rivalLoss2 : P.rivalLossMulti;
-  // Stall breaker: the longer the game drags on past lateRound, the more readily it attacks.
   const late = Math.max(0, b.state.round - P.lateRound) * P.lateRamp;
   const minEv = P.minEv - late;
   const ownLoss = P.ownLoss / (1 + late);
@@ -401,7 +359,6 @@ function bestAttack(b: Board, cands: Candidate[], random: () => number): AttackP
     const p = balanced ? o.balancedWin : o.win;
     if (p < P.minWin) continue;
     const value = b.captureValue(to, cardStillToEarn);
-    // A failed blitz leaves `from` on one army: costly when rivals sit next to it.
     const exposure = (1 - p) * (P.exposureBase + b.threat(from) * P.exposureThreat + b.defenseNeed(from) * P.exposureNeed);
     const defenderWorth = b.isRival(b.owner(to)) ? rivalLossWorth : P.neutralLoss;
     const ev = p * value + o.expectedDefenderLosses * defenderWorth - o.expectedAttackerLosses * ownLoss - exposure + random() * 1e-3;
@@ -417,7 +374,6 @@ function pickOccupy(b: Board, cands: Candidate[]): number {
   const min = Math.min(...amounts.filter((n) => n >= 0));
   const middle = amounts.find((n) => n !== max && n !== min) ?? max;
   const fromExposed = b.threat(pc.from) > 0 || b.enemyNeighbours(pc.from).some((n) => n !== pc.to);
-  // After the move `to` is mine; enemyNeighbours already ignores it as a target from `from`.
   const toFront = b.adj[pc.to].some((n) => n !== pc.from && b.owner(n) !== null && b.owner(n) !== b.me && !isBlizzard(b.state, n));
   let want: number;
   if (!fromExposed) want = max;
@@ -438,7 +394,6 @@ function bestFortify(b: Board, legal: StepContext['legal']): FortifyPlan | null 
   const anyRealThreat = b.info.map.territoryIds.some((t) => b.owner(t) === b.me && b.threat(t) > 0);
   for (const f of legal.fortifies) {
     if (f.from === f.to || f.maxArmies < 1) continue;
-    // Only move armies that are not needed where they stand.
     if (b.threat(f.from) > 0) continue;
     if (!anyRealThreat && b.enemyNeighbours(f.from).length > 0) continue;
     let score: number;
@@ -456,7 +411,6 @@ function bestFortify(b: Board, legal: StepContext['legal']): FortifyPlan | null 
   return best;
 }
 
-/** The teacher's move picker with the given judgement numbers. */
 export function teacherPickWith(params: TeacherParams): Pick {
   return (ctx) => pickWith(ctx, params);
 }
@@ -508,7 +462,6 @@ function pickWith(ctx: StepContext, params: TeacherParams): number {
 
 export const teacher = stepAgent(TEACHER_ID, teacherPick);
 
-/** A teacher version with its own judgement numbers (missing keys fall back to delove-teacher@1's). */
 export function makeTeacher(id: string, params: Partial<TeacherParams>) {
   return stepAgent(id, teacherPickWith({ ...DEFAULT_TEACHER_PARAMS, ...params }));
 }

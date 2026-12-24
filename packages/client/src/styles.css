@@ -138,7 +138,6 @@ input[type='range'] {
   padding: 0;
 }
 
-/* ---------- Home ---------- */
 .center {
   min-height: 100%;
   display: grid;
@@ -269,7 +268,6 @@ footer {
   margin-top: 24px;
 }
 
-/* ---------- Lobby ---------- */
 .lobby {
   max-width: 640px;
 }
@@ -297,13 +295,11 @@ footer {
   margin-right: 6px;
 }
 
-/* ---------- Game layout ---------- */
 .game {
   display: grid;
   grid-template-columns: 1fr 320px;
   height: 100%;
 }
-/* Mobile layout lives at the end of this file (".game.mobile"). */
 .map-area {
   position: relative;
   display: flex;
@@ -358,8 +354,6 @@ footer {
   display: flex;
   overflow: hidden;
 }
-/* Absolutely sized so a tall board (Europe, USA, Asia) letterboxes inside the available space
-   instead of growing the page; preserveAspectRatio=meet keeps the whole board visible. */
 .map {
   position: absolute;
   inset: 0;
@@ -410,12 +404,9 @@ footer {
   flex-wrap: wrap;
 }
 
-/* ---------- Map ---------- */
 .ocean {
   fill: #0b1b2b;
 }
-/* Wave marks: cream strokes (the page's paper colour) drifting one tile east while two offset
-   layers take turns fading in, so little waves seem to come and go. Transform/opacity only. */
 #ocean-waves path,
 #ocean-waves-b path {
   fill: none;
@@ -705,7 +696,6 @@ footer {
   }
 }
 
-/* ---------- Dice ---------- */
 .dice-panel {
   position: absolute;
   left: 50%;
@@ -789,7 +779,6 @@ footer {
   opacity: 1;
 }
 
-/* ---------- Banner / toast ---------- */
 .banner {
   position: absolute;
   left: 50%;
@@ -834,7 +823,6 @@ footer {
   animation: slide-down 0.2s ease-out;
 }
 
-/* ---------- Sidebar ---------- */
 .sidebar {
   display: flex;
   flex-direction: column;
@@ -847,18 +835,15 @@ footer {
   overflow-y: auto;
   min-height: 0;
 }
-/* The resizable wrapper around the scoreboard in the desktop sidebar. */
 .players-slot {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  /* A height saved on a taller window must not squeeze the log/chat out of a shorter one. */
   max-height: calc(100% - 140px);
 }
 .players-slot > .players-panel {
   flex: 1;
 }
-/* Drag handle between the scoreboard and the log/chat. */
 .sidebar-splitter {
   flex: none;
   height: 7px;
@@ -951,7 +936,6 @@ footer {
 .log-line.turn_started {
   color: var(--accent);
 }
-/* One line per attack: headline, then start → end armies and losses for each side (rolls on hover). */
 .log-line.battle-summary {
   cursor: help;
 }
@@ -988,7 +972,6 @@ footer {
   padding: 2px 0;
 }
 
-/* ---------- Cards modal ---------- */
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1073,7 +1056,6 @@ footer {
   align-items: center;
 }
 
-/* ---------- Spectating / presence ---------- */
 .spectator-badge {
   margin-left: 8px;
   padding: 2px 8px;
@@ -1128,7 +1110,6 @@ button.link {
   padding: 4px 8px;
 }
 
-/* ---------- Fog, capitals, hands ---------- */
 .territory.fog {
   fill-opacity: 0.6;
   stroke: rgba(255, 255, 255, 0.08);
@@ -1193,14 +1174,10 @@ label.check input {
   width: auto;
 }
 
-/* Blizzards: impassable frozen territories */
 .territory.blizzard { stroke: #c9d8e8; cursor: not-allowed; opacity: 1; filter: none; }
 .badge.blizzard .blizzard-icon line { stroke: #2f5577; stroke-width: 2.5; stroke-linecap: round; }
 .badge.blizzard { pointer-events: none; }
 
-/* ---------- Capture pour (liquid) ---------- */
-/* Phase 1 (--pour): drops cross the border and a rippling front fills the territory, pushing the old colour out.
-   Phase 2 (after --pour): the pour is removed and a rim flash, a small pop and a ripple lock the new colour in. */
 .sweep {
   pointer-events: none;
 }
@@ -1275,7 +1252,6 @@ label.check input {
   0% { transform: scale(0.08); stroke-opacity: 0.9; }
   100% { transform: scale(1); stroke-opacity: 0; }
 }
-/* Reduced motion: no pour or drops, just the lock-in flash fading out. */
 @media (prefers-reduced-motion: reduce) {
   .pour,
   .pour-drops {
@@ -1294,7 +1270,6 @@ label.check input {
   }
 }
 
-/* Spectator fog toggle */
 .fog-toggle kbd,
 .action-group button kbd {
   font: inherit;
@@ -1306,15 +1281,12 @@ label.check input {
   opacity: 0.7;
 }
 
-/* Spectator chat */
 .chat-msg.spectator { opacity: 0.85; font-style: italic; }
 .chat-msg.spectator .chat-spectator-name { color: #b9c3d6; font-style: normal; }
-/* Whispers: private between two players (spectators see them all) */
 .chat-msg.whisper { background: rgba(167, 139, 250, 0.12); border-left: 2px solid #a78bfa; border-radius: 4px; padding-left: 6px; font-style: italic; }
 .chat-msg.whisper[title^='Whisper: tap'] { cursor: pointer; }
 .chat-msg.whisper .whisper-tag { font-style: normal; color: #c4b5fd; }
 .chat-form select.chat-to { width: 100%; }
-/* A player named in a chat message, in that player's colour; your own name stands out more */
 .chat-msg .mention { font-weight: 700; font-style: normal; }
 .chat-msg .mention-you { background: rgba(255, 255, 255, 0.14); border-radius: 3px; padding: 0 3px; }
 .chat-msg .mention-all { color: #f6c453; background: rgba(246, 196, 83, 0.18); border-radius: 3px; padding: 0 3px; }
@@ -1323,7 +1295,6 @@ label.check input {
 .chat-form .chat-name { width: 100%; }
 .chat-error { color: #ff7a7a; }
 
-/* ---------- Card animations: earn, trade in, take on elimination ---------- */
 .card-fx {
   position: absolute;
   left: 50%;
@@ -1372,7 +1343,6 @@ label.check input {
 .fx-card-kind { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
 .fx-card-backmark { font-size: 22px; }
 
-/* Earn: a card is dealt down from above and flips face up. */
 .fx-deal { animation: fx-deal 1.1s cubic-bezier(0.2, 0.8, 0.3, 1) both; }
 @keyframes fx-deal {
   0% { transform: translateY(-70px) rotateY(180deg) scale(0.6); opacity: 0; }
@@ -1381,7 +1351,6 @@ label.check input {
   100% { transform: translateY(0) rotateY(0) scale(1); }
 }
 
-/* Trade: three cards fan out, collapse together, and burst into the army count. */
 .fx-fan { animation: fx-fan 1.6s ease-in-out both; }
 .fx-fan-0 { --fx-x: -64px; --fx-r: -14deg; }
 .fx-fan-1 { --fx-x: 0px; --fx-r: 0deg; animation-delay: 0.08s; }
@@ -1411,7 +1380,6 @@ label.check input {
   100% { transform: scale(1); opacity: 0.9; }
 }
 
-/* Taken on elimination: face-down cards slide across to the new owner. */
 .fx-steal { top: 6px; animation: fx-steal 1.3s ease-in-out both; }
 @keyframes fx-steal {
   0% { transform: translateX(-90px) rotate(-8deg); opacity: 0; }
@@ -1423,16 +1391,8 @@ label.check input {
   .fx-deal, .fx-fan, .fx-burst, .fx-steal { animation-duration: 0.01s; }
 }
 
-/* Player income in the sidebar */
 .pstats .income { color: #8fd18f; font-weight: 600; cursor: help; }
 
-/* =====================================================================
-   Mobile / narrow screens (<= 900px, or a phone held sideways): the board
-   fills the screen, the sidebar becomes a bottom tab bar whose tabs open a
-   panel under the map. The panel splits the screen rather than covering it,
-   so the map always stays visible (and tappable). A phone held sideways
-   (".game.mobile.landscape") gets its own layout after the keyframes below.
-   ===================================================================== */
 .mobile-dock,
 .sheet {
   display: none;
@@ -1457,7 +1417,6 @@ label.check input {
     flex: 1;
     min-height: 0;
   }
-  /* compact top bar: one or two short rows */
   .game.mobile .topbar {
     flex-wrap: wrap;
     gap: 4px 10px;
@@ -1484,7 +1443,6 @@ label.check input {
     margin-left: 0;
     padding: 1px 6px;
   }
-  /* compact action bar with thumb-sized buttons */
   .game.mobile .action-bar {
     padding: 6px 10px;
     min-height: 0;
@@ -1506,26 +1464,22 @@ label.check input {
   .game.mobile .map-hint {
     display: none;
   }
-  /* below the two-row top bar, over the empty ocean above the map */
   .game.mobile .dice-panel {
     top: 76px;
     transform: translateX(-50%) scale(0.78);
     transform-origin: top center;
     animation: none;
   }
-  /* card pop-ups share the dice spot so they never cover the action bar */
   .game.mobile .card-fx {
     top: 76px;
     bottom: auto;
     min-width: 0;
     scale: 0.78;
-    transform-origin: top left; /* scale applies after translateX(-50%); this keeps it centred */
+    transform-origin: top left;
   }
-  /* the top bar already says who is playing */
   .game.mobile .watch-note {
     display: none;
   }
-  /* with a panel open the map is short: keep pop-ups small so it stays visible */
   .game.mobile.has-sheet .dice-panel {
     top: 72px;
     transform: translateX(-50%) scale(0.55);
@@ -1543,7 +1497,6 @@ label.check input {
     padding: 10px 18px;
   }
 
-  /* bottom tab bar */
   .mobile-dock {
     display: flex;
     flex: none;
@@ -1598,7 +1551,6 @@ label.check input {
     line-height: 18px;
   }
 
-  /* panel under the map (in the flex column, so the map shrinks instead of being covered) */
   .sheet {
     display: flex;
     flex-direction: column;
@@ -1675,7 +1627,6 @@ label.check input {
   .sheet .chat-msg {
     padding: 4px 0;
   }
-  /* one-line composer: [name] [message] [Send], so the messages get the height */
   .sheet .chat-form {
     flex-direction: row;
     flex-wrap: wrap;
@@ -1704,7 +1655,6 @@ label.check input {
   .sheet .chat-form .chat-error {
     flex-basis: 100%;
   }
-  /* 16px inputs stop iOS from zooming the page when a field is focused */
   .game.mobile input,
   .game.mobile select,
   .lobby input,
@@ -1725,12 +1675,6 @@ label.check input {
   }
 }
 
-/* =====================================================================
-   Phone held sideways (".game.mobile.landscape", set by Game.tsx): the
-   screen is wide but only ~320-430px tall, so nothing may stack vertically.
-   One-line top bar, the tab bar becomes a rail down the right edge, and a
-   panel opens as a column beside the map instead of under it.
-   ===================================================================== */
 .game.mobile.landscape {
   flex-direction: row;
 }
@@ -1738,7 +1682,6 @@ label.check input {
   min-width: 0;
   padding-left: env(safe-area-inset-left);
 }
-/* one row: name · phase steps · whose turn; the extras that only fit in portrait go */
 .game.mobile.landscape .topbar {
   flex-wrap: nowrap;
   gap: 8px;
@@ -1777,7 +1720,6 @@ label.check input {
   min-width: 0;
   overflow: hidden;
 }
-/* with a panel open the top bar is half as wide: keep whose turn it is, drop the set value */
 .game.mobile.landscape.has-sheet .set-value {
   display: none;
 }
@@ -1785,7 +1727,6 @@ label.check input {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* action bar: one scrolling row of short buttons; never taller than a third of the screen */
 .game.mobile.landscape .action-bar {
   padding: 3px 8px;
   font-size: 0.8em;
@@ -1814,12 +1755,10 @@ label.check input {
 .game.mobile.landscape .blitz-planner input[type='range'] {
   width: 120px;
 }
-/* "of 22 · 1 stays" and average losses: the slider and odds say enough on a short screen */
 .game.mobile.landscape .blitz-planner > label .muted,
 .game.mobile.landscape .blitz-odds > .small {
   display: none;
 }
-/* pop-ups: small, and tucked under the one-line top bar */
 .game.mobile.landscape .dice-panel,
 .game.mobile.landscape.has-sheet .dice-panel {
   top: 30px;
@@ -1846,7 +1785,6 @@ label.check input {
   width: 30px;
   height: 30px;
 }
-/* panel: a column between the map and the rail */
 .game.mobile.landscape .sheet {
   order: 1;
   height: auto;
@@ -1868,7 +1806,6 @@ label.check input {
   flex-basis: 100%;
   width: 100%;
 }
-/* tab bar: a narrow rail down the right edge */
 .game.mobile.landscape .mobile-dock {
   order: 2;
   flex-direction: column;
@@ -1887,7 +1824,6 @@ label.check input {
   top: 2px;
   left: calc(50% + 6px);
 }
-/* the cards dialog scrolls inside the short screen instead of running off it */
 .game.mobile.landscape .modal {
   max-height: calc(100dvh - 16px);
   overflow-y: auto;
@@ -1903,7 +1839,6 @@ label.check input {
   }
 }
 
-/* Troops landing: a "+N" that pops in like the card-trade burst, holds, then drifts up */
 .float.burst {
   font-size: 22px;
   font-weight: 900;
@@ -1924,7 +1859,6 @@ label.check input {
 .map.dense .float.burst { font-size: 17px; }
 @media (prefers-reduced-motion: reduce) { .float.burst { animation-name: fadeout; } }
 
-/* Scoreboard: List / Who's winning toggle and chart */
 .players-view-toggle { display: flex; gap: 2px; margin-bottom: 8px; background: var(--panel2); border-radius: 7px; padding: 2px; }
 .players-view-toggle button { flex: 1; border: 0; background: transparent; color: var(--muted); padding: 4px 6px; font-size: 0.85em; border-radius: 5px; }
 .players-view-toggle button.active { background: var(--panel); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3); }
@@ -1953,9 +1887,8 @@ label.check input {
 .score-tip div { color: var(--muted); margin-top: 2px; }
 .score-note { margin-top: 2px; }
 @media (prefers-reduced-motion: reduce) { .score-seg { transition: none; } }
-.score-row:nth-last-child(-n + 2) .score-tip { top: auto; bottom: 100%; margin: 0 0 2px; } /* open upward near the bottom of the scrolling scoreboard */
+.score-row:nth-last-child(-n + 2) .score-tip { top: auto; bottom: 100%; margin: 0 0 2px; }
 
-/* Bonuses view: regions colour-coded with their bonus, no armies */
 .territory.bonus-fill { stroke: rgba(10, 16, 28, 0.55); stroke-width: 0.8; fill-opacity: 0.88; cursor: default; }
 .continent-outline.bonus { stroke-width: 4; stroke-opacity: 1; stroke: #0a101c !important; fill: none; }
 .zone-outline { fill: none; stroke-linejoin: round; }
@@ -1970,12 +1903,10 @@ label.check input {
 .map-controls .bonus-toggle { width: auto; padding: 0 10px; font-size: 13px; }
 .map-controls .bonus-toggle.active { background: var(--accent, #3b82f6); color: #fff; }
 
-/* Blitz counter in the dice panel */
 .dice-vs { display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .dice-blitz { font-size: 10px; font-weight: 800; letter-spacing: 1px; color: #ffd166; white-space: nowrap; }
 .dice-balanced { font-size: 10px; font-weight: 700; letter-spacing: 0.5px; color: #9ad1ff; white-space: nowrap; text-transform: uppercase; }
 
-/* Blitz planner: commit slider, live odds (random and balanced), armies needed for common win chances. */
 .blitz-planner {
   flex-basis: 100%;
   display: flex;
@@ -2015,7 +1946,6 @@ label.check input {
   opacity: 0.6;
 }
 
-/* ---- tournaments (the page itself is styled in tournament.css; these are the nested view's tables) ---- */
 .tables {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -2051,7 +1981,6 @@ label.check input {
   color: var(--muted);
 }
 
-/* Character profiles stay over the live game; native dialogs manage focus and Escape. */
 .character-name { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: inherit; cursor: pointer; text-decoration: underline; text-decoration-color: #ffffff44; text-underline-offset: 3px; }
 .character-name:hover { color: #ffd166; }
 .character-name:focus-visible { outline: 2px solid #ffd166; outline-offset: 4px; }
@@ -2069,7 +1998,6 @@ label.check input {
 .profile-bio { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; margin-top: 16px; }
 @media (max-width: 540px) { .profile-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .profile-dialog { padding: 16px; } }
 
-/* Spectator auto-redirect banner */
 .auto-redirect-banner {
   display: inline-flex;
   align-items: center;
@@ -2092,14 +2020,10 @@ label.check input {
   animation: pulse-opacity 1.5s infinite;
 }
 
-/* ---------- Whose turn: a still, glassy sheen over the current player's land ---------- */
 .turn-sheen {
   pointer-events: none;
 }
 
-/* ---------- Globe (hex-globe boards, GlobeMap.tsx) ----------
-   The three.js canvas fills the board; badges, region labels, floats and move tokens are HTML laid over it and
-   positioned every frame (transform), hidden on the far side of the globe. */
 .globe-wrap { background: radial-gradient(ellipse at 50% 45%, #10233a 0%, #070e18 70%); }
 .globe-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; outline: none; }
 .globe-canvas:active { cursor: grabbing; }
@@ -2141,7 +2065,6 @@ label.check input {
   .globe-badge .globe-badge-body { animation: none !important; }
   .globe-float { animation-name: fadeout; }
 }
-/* Big-move reactions: a short pop-up over the top of the map (Reactions.tsx). */
 .reaction-popup {
   position: absolute;
   top: 56px;
@@ -2180,7 +2103,6 @@ label.check input {
   .reaction-popup { animation: none; }
 }
 
-/* The stall breaker lifted the fog for the rest of the game (stallFogLift). */
 .fog-lifted-tag {
   font-size: 0.85em;
   padding: 0.1em 0.5em;

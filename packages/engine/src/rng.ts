@@ -1,4 +1,3 @@
-/** Small deterministic PRNG (mulberry32) so games are replayable from a seed. */
 export interface Rng {
   state: number;
 }
@@ -15,7 +14,6 @@ export function nextFloat(rng: Rng): number {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-/** Integer in [0, n). */
 export function nextInt(rng: Rng, n: number): number {
   return Math.floor(nextFloat(rng) * n);
 }

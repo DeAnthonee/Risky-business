@@ -1,24 +1,5 @@
 import { getMap, type Action, type GameState, type LegalMoves, type MapDef, type PlayerId } from '@risk/engine';
 
-/**
- * The discrete action space a learning player chooses from: the engine's legal moves broken into small,
- * enumerable decisions. Territories are indexes into the map's `territoryIds`, so a candidate is plain numbers.
- *
- * - `place`: put n armies on one territory (n = all, half or 1 of what may be placed now).
- * - `trade`: trade one card set (card ids, sorted).
- * - `capital`: choose a capital.
- * - `attack`: blitz from -> to; how many armies move in is the next decision (`occupy`).
- * - `occupy`: move n armies into a conquered territory (n = min, half or max).
- * - `fortify_from`: start a fortify move from this territory. The next decision (same board, see
- *   `candidates(..., fortifyFrom)`) is a `fortify_to`; the engine sees one fortify action. Splitting the move keeps
- *   lists short: connected-mode fortify pairs alone ran into the thousands on big maps.
- * - `fortify_to`: finish the fortify: move n armies to this territory (n = all that may move, or half).
- * - `end_turn`: stop attacking/fortifying and pass.
- * - `fortify` (log v1 only): the old one-step move from -> to. No longer offered.
- *
- * `end_attack` is left out: fortify moves and end_turn are offered during the attack phase already.
- * Only append new kinds: logs store candidates as these tuples and CANDIDATE_KINDS indexes them.
- */
 export type Candidate =
   | ['place', number, number]
   | ['trade', number[]]
@@ -34,7 +15,6 @@ export type CandidateKind = Candidate[0];
 
 export const CANDIDATE_KINDS: CandidateKind[] = ['place', 'trade', 'capital', 'attack', 'occupy', 'fortify', 'end_turn', 'fortify_from', 'fortify_to'];
 
-/** Territory id -> index lookup per map, built once. */
 const indexCache = new Map<string, Map<string, number>>();
 
 export function territoryIndex(map: MapDef): Map<string, number> {
@@ -50,10 +30,6 @@ function amounts(...ns: number[]): number[] {
   return [...new Set(ns.filter((n) => n >= 1))].sort((a, b) => b - a);
 }
 
-/**
- * Every candidate the player may choose now. Empty when it is not their turn. With `fortifyFrom` (a territory id
- * chosen through a `fortify_from` candidate) it lists the `fortify_to` choices for that source instead.
- */
 export function candidates(state: GameState, me: PlayerId, lm: LegalMoves, fortifyFrom?: string): Candidate[] {
   if (!lm.yourTurn) return [];
   const map = getMap(state.options.map);
@@ -86,10 +62,6 @@ export function candidates(state: GameState, me: PlayerId, lm: LegalMoves, forti
   return out;
 }
 
-/**
- * The engine action for a complete choice. A `fortify_to` needs the source picked by the `fortify_from` before it;
- * a `fortify_from` alone is not an action (throws).
- */
 export function candidateToAction(map: MapDef, c: Candidate, fortifyFrom?: number): Action {
   const t = (i: number) => map.territoryIds[i];
   switch (c[0]) {
@@ -115,17 +87,12 @@ export function candidateToAction(map: MapDef, c: Candidate, fortifyFrom?: numbe
   }
 }
 
-/** One decision as logged: the list offered, the index picked, and the fortify source when this is a fortify_to. */
 export interface Step {
   cands: Candidate[];
   choice: number;
   fortifyFrom: number | null;
 }
 
-/**
- * The decisions an action amounts to: one step, or two for a fortify (source, then destination and amount).
- * A step with choice -1 means the action is not in the discrete space (it is then the last step).
- */
 export function actionSteps(state: GameState, me: PlayerId, lm: LegalMoves, action: Action, first = candidates(state, me, lm)): Step[] {
   const map = getMap(state.options.map);
   const idx = territoryIndex(map);
@@ -144,7 +111,6 @@ export function actionSteps(state: GameState, me: PlayerId, lm: LegalMoves, acti
   return [{ cands: first, choice: c ? find(first, c) : -1, fortifyFrom: null }];
 }
 
-/** The candidate a one-step action corresponds to, or null when it falls outside the discrete action space. */
 export function actionToCandidate(map: MapDef, action: Action): Candidate | null {
   const idx = territoryIndex(map);
   const ti = (t: string) => idx.get(t) ?? -1;

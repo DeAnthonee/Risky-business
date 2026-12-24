@@ -3,23 +3,8 @@ import { CANDIDATE_KINDS, territoryIndex, type Candidate } from './actions.js';
 import { CARD_KINDS, encodeRules, encodeState, OWNER_NEUTRAL, OWNER_NONE, PHASES, RULE_KEYS, type DecisionRecord } from './log.js';
 import { TRAIT_KEYS, traitVector, type Traits } from './traits.js';
 
-/**
- * Board encoder: one decision step as fixed-size numbers for the strategy network. It reads the logged form of a
- * decision (DecisionRecord), so training data and live play (encodeState + this) go through the same code.
- *
- * Everything is from the deciding player's point of view: seats are renumbered by turn order starting with the
- * decider (slot 0 = me, slot 1 = next to play, ...), so one network plays every seat.
- *
- * - territory: [T, TERRITORY_FEATURES.length] per territory, in the map's territory order
- * - global:    [GLOBAL_FEATURES.length]
- * - cand:      [C, CANDIDATE_FEATURES.length] per candidate, with candFrom/candTo territory indexes (-1 = none)
- *   so a network can gather the territory embeddings a move is about.
- *
- * Bump ENCODER_VERSION whenever a feature changes meaning; append-only changes too, since tensor widths change.
- */
 export const ENCODER_VERSION = 2;
 
-/** Seat slots (largest player count on any map). */
 export const MAX_SLOTS = 10;
 
 const slotNames = (prefix: string) => Array.from({ length: MAX_SLOTS }, (_, i) => `${prefix}${i}`);
@@ -84,11 +69,6 @@ export interface Features {
 
 export type EncoderInput = Pick<DecisionRecord, 'map' | 'players' | 'seat' | 'phase' | 'turn' | 'round' | 'traits' | 'rules' | 'state' | 'cands'>;
 
-/**
- * The encoder input for a live decision step. The recorder builds every logged record with this too, so a network
- * trained on exported logs sees exactly the features it will get in play. `seatIds` are the player ids in seating
- * order (seat numbers are their indexes).
- */
 export function decisionInput(state: GameState, seatIds: string[], me: string, traits: Traits, cands: Candidate[], fortifyFrom = -1): EncoderInput {
   return {
     map: state.options.map,
@@ -104,7 +84,6 @@ export function decisionInput(state: GameState, seatIds: string[], me: string, t
   };
 }
 
-/** Log scale for counts that can grow without bound (armies, escalating card values): 0 -> 0, 147 -> 1. */
 const log1 = (x: number) => Math.log1p(Math.max(0, x)) / 5;
 
 export function encodeDecision(rec: EncoderInput): Features {
@@ -115,7 +94,6 @@ export function encodeDecision(rec: EncoderInput): Features {
   const order = s.order;
   const n = order.length;
   const myPos = order.indexOf(me);
-  /** Slot of a seat relative to the decider (0 = me), by turn order. */
   const slot = (seat: number) => (order.indexOf(seat) - myPos + n) % n;
   const adj = adjacencyIndex(map);
   const tIdx = territoryIndex(map);
@@ -126,7 +104,6 @@ export function encodeDecision(rec: EncoderInput): Features {
   const capitalOwner = new Map<number, number>();
   s.capitals.forEach((t, seat) => t >= 0 && capitalOwner.set(t, seat));
 
-  // Continents: who holds each one whole (open territories only), and my share of it.
   const contHolder: number[] = [];
   const contMine: number[] = [];
   map.continents.forEach((c, ci) => {
@@ -247,7 +224,6 @@ export function encodeDecision(rec: EncoderInput): Features {
   return { territory, global, cand, candFrom, candTo, territories: T, candidates: C };
 }
 
-/** [from, to, amount, pool the amount is drawn from] of a candidate (-1/0 where it does not apply). */
 function candidateGeometry(c: Candidate, s: DecisionRecord['state'], me: number): [number, number, number, number] {
   switch (c[0]) {
     case 'place':

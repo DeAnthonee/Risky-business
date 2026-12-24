@@ -5,25 +5,12 @@ import { getMap, MAP_IDS, NEUTRAL_ID, reinforcementsFor, type CardKind, type Gam
 import { CANDIDATE_KINDS, territoryIndex, type Candidate } from './actions.js';
 import { TRAIT_KEYS } from './traits.js';
 
-/**
- * Decision log format, version 2. One JSON object per line (JSONL, gzip by default), one line per decision step
- * (a fortify is two steps: fortify_from, then fortify_to with `state.fortifyFrom` set).
- * v2 over v1: fortify split in two steps; `state.order`, `state.fortifyFrom`, per-seat income and `rules` added.
- * A Python trainer reads it with `gzip.open(path, 'rt')` + `json.loads` per line; `meta.json` next to the shards
- * describes the maps (territory order, adjacency, continents) and the order of every enum and vector below.
- *
- * Seats: players are numbered 0..N-1 in the order they were seated (not turn order). Territory owner codes:
- * seat index, OWNER_NONE (unowned or blizzard) or OWNER_NEUTRAL.
- */
-/** v3 adds the outcome's placement, kills and points (the leaderboard's scoring); export still reads v2. */
 export const LOG_VERSION = 3;
-/** Log versions export can read. */
 export const READABLE_LOG_VERSIONS: readonly number[] = [2, 3];
 export const OWNER_NONE = -1;
 export const OWNER_NEUTRAL = -2;
 export const PHASES: Phase[] = ['lobby', 'setup', 'capitals', 'reinforce', 'attack', 'fortify', 'finished'];
 export const CARD_KINDS: CardKind[] = ['infantry', 'cavalry', 'artillery', 'wild'];
-/** Rule flags logged with every decision (0/1, in this order). Only append. */
 export const RULE_KEYS = ['capitals', 'fixedCards', 'adjacentFortify', 'fogOfWar', 'balancedBlitz', 'exponentialCards'] as const;
 
 export function encodeRules(o: GameOptions): number[] {
@@ -39,27 +26,18 @@ export function encodeRules(o: GameOptions): number[] {
 }
 
 export interface EncodedState {
-  /** Owner code per territory, in the map's territory order. */
   owner: number[];
   armies: number[];
-  /** Per seat: [alive 0/1, cards held, armies to place, income] (income: the engine's reinforcements next turn, before cards; 0 when out). */
   seats: [number, number, number, number][];
-  /** The deciding player's cards: [card id, kind index, territory index or -1 for wild]. */
   hand: [number, number, number][];
   tradeCount: number;
-  /** Personal trades by seat; absent in old decision logs means zero. */
   personalTrades?: number[];
-  /** [from, to, min, max] while an occupy decision is pending. */
   pending: [number, number, number, number] | null;
-  /** Capital territory per seat (-1 = none). */
   capitals: number[];
   blizzards: number[];
-  /** The deciding player has conquered this turn (earns a card) / has fortified this turn. */
   conquered: boolean;
   fortified: boolean;
-  /** Seats in turn order. */
   order: number[];
-  /** Source picked by the fortify_from step this fortify_to step completes (-1 otherwise). */
   fortifyFrom: number;
 }
 
@@ -69,39 +47,26 @@ export interface DecisionRecord {
   seed: number;
   map: string;
   players: number;
-  /** Step number within the game (0-based). */
   i: number;
   turn: number;
   round: number;
   phase: number;
   seat: number;
   agent: string;
-  /** In TRAIT_KEYS order. */
   traits: number[];
-  /** RULE_KEYS flags. */
   rules: number[];
   state: EncodedState;
   cands: Candidate[];
-  /** Index into cands; -1 when the agent played an action outside the discrete space (then see `action`). */
   choice: number;
   action?: unknown;
-  /** Filled in when the game ends. */
   outcome: Outcome;
 }
 
 export interface Outcome {
-  /** Winning seat, or null when the game hit the turn limit. */
   winner: number | null;
-  /** Result for the deciding seat: 1 win, 0 loss; at the turn limit survivors share 1 equally, the eliminated get 0. */
   z: number;
   turns: number;
   reason: 'domination' | 'capitals' | 'turn_limit';
-  /**
-   * v3: the deciding seat's final place (engine finalPlacements, the leaderboard's rule), the players it
-   * eliminated, and its leaderboard points for the game (placement points + kills). A game that hits the turn limit
-   * has no winner and counts for nothing on the leaderboard; for training every seat then gets last place's points,
-   * so stalling is never worth it.
-   */
   placement?: number;
   kills?: number;
   points?: number;
@@ -139,7 +104,6 @@ export function encodeState(state: GameState, seats: string[], me: string, forti
   };
 }
 
-/** Static description of the log format and every map, written once per log directory as meta.json. */
 export function logMeta() {
   return {
     v: LOG_VERSION,
@@ -171,7 +135,6 @@ export function writeLogMeta(dir: string): void {
   writeFileSync(join(dir, 'meta.json'), JSON.stringify(logMeta(), null, 1) + '\n');
 }
 
-/** Appends JSON lines to a file, gzipped unless the name does not end in .gz. */
 export class JsonlWriter {
   private file: WriteStream;
   private gzip: Gzip | null;
@@ -182,7 +145,6 @@ export class JsonlWriter {
     if (this.gzip) this.gzip.pipe(this.file);
   }
 
-  /** Write many records as one chunk; resolves once the stream can take more. */
   async write(records: unknown[]): Promise<void> {
     if (records.length === 0) return;
     const chunk = records.map((r) => JSON.stringify(r)).join('\n') + '\n';

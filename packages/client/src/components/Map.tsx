@@ -57,7 +57,6 @@ export interface MapProps {
   onToggleBonusView?: () => void;
 }
 
-/** Region colours (used for unowned land, region outlines and labels). */
 const CONTINENT_PALETTE = [
   '#e8b84a', '#e06377', '#5b9dff', '#f58e4f', '#36c9b5', '#b48cf2', '#8fd14f', '#ff9f1c', '#4cc9f0', '#f72585', '#a3b18a',
   '#ffd166', '#06d6a0', '#c77dff', '#d62828', '#2a9d8f', '#ff8fab', '#8d99ae', '#c5e063', '#9b5de5', '#e9d8a6', '#3a86ff',

@@ -1,8 +1,3 @@
-// balancedWin of packages/engine/src/odds.ts for an array of ordinary win chances (float64 little-endian in, out), so
-// the GPU teacher's balanced-blitz odds are V8's numbers bit for bit (Math.pow differs between C libraries).
-// balanced() and binomial() are copied from odds.ts (not exported there); the fingerprint covers odds.ts, and the
-// teacher replay on balanced-blitz logs checks the result.
-//   node packages/delove-gpu/scripts/balanced_odds.mjs IN.bin OUT.bin
 import { readFileSync, writeFileSync } from 'node:fs';
 import { BALANCED_BLITZ_RUNS } from '../../engine/dist/index.js';
 

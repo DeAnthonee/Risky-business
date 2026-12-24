@@ -1,12 +1,3 @@
-"""Check that blitz outcomes match the dice rules in distribution, for the exact (mulberry32) and the fast sampler.
-
-The exact distribution of a blitz from (attacker armies, defender armies) to (attacker left, defender left, dice in
-the last roll) is computed by dynamic programming over every roll of the dice (engine.ts rollBattle rules: attacker
-min(3, armies - 1) dice, defender min(2, armies), highest against highest, ties to the defender). Each sampler's
-outcomes over many battles are compared with it by a chi-square test (bins with expected count < 5 merged).
-
-    python tests/blitz_stats.py [--n 200000]
-"""
 from __future__ import annotations
 
 import argparse
@@ -26,7 +17,6 @@ PAIRS = [(2, 1), (3, 2), (4, 1), (5, 5), (10, 10), (12, 3), (30, 20), (6, 25), (
 
 @lru_cache(None)
 def roll_probs(ad: int, dd: int) -> dict[tuple[int, int], float]:
-    """{(attacker losses, defender losses): probability} for one roll."""
     out: dict[tuple[int, int], float] = {}
     rolls = list(itertools.product(range(1, 7), repeat=ad + dd))
     for r in rolls:
@@ -43,7 +33,6 @@ def roll_probs(ad: int, dd: int) -> dict[tuple[int, int], float]:
 
 
 def exact(fa: int, ta: int) -> dict[tuple[int, int, int], float]:
-    """Final (fa, ta, last attacker dice) distribution, by DP over the battle's states."""
     dist: dict[tuple[int, int, int], float] = {}
     front = {(fa, ta, 0): 1.0}
     while front:

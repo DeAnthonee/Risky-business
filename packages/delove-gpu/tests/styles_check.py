@@ -1,12 +1,3 @@
-"""T2 opponent styles (packages/delove/src/styles.ts) against the GPU branch (delove_gpu/branch.py), on the CPU, no GPU:
-
-1. the style draws: copyStyles (Node) and copy_styles (here) give every seat of 3,000 copies the same style, at 2 to 10
-   seats, every decider seat, three mixes;
-2. the style teachers: styleParams of jacob-sensei@1, jacob-sensei@2 (both halves) and delove-teacher@1 (Node) equal the
-   rows GpuBranch builds from the rollout teacher's row, number for number.
-
-    python tests/styles_check.py
-"""
 from __future__ import annotations
 
 import json

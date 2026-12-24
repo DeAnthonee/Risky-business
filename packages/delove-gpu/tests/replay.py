@@ -1,24 +1,3 @@
-"""Replay logged self-play games through the GPU engine and check it plays exactly the same game.
-
-For every decision step of every game: the board (owners, armies), every seat's alive flag, card count, armies to
-place and income, the decider's hand (ids, in order), the trade count, the pending conquest, the conquered and
-fortified flags, turn order, phase, turn and round must equal the logged record, and the GPU engine's legal moves
-must be exactly the record's candidate list (as a set). Then the logged choice is played. The GPU engine draws its
-dice and shuffles from the same seeded mulberry32 stream as the TypeScript engine, so it rolls the engine's dice.
-When a game's records end, the GPU game must be over the same way (same winner, or the turn limit).
-
-With --fused the CUDA-kernel engine (fused.py) is replayed instead of the tensor engine (engine.py, Classic 2-player
-with the default settings only). Every map, table size and covered setting replays through fused.py: the game settings
-come from `options.json` in the log dir (written by tests/matrix.py; the engine's defaults when absent), the map and
-the table size from the records.
-With --net AGENT PT the GPU network's top move is compared with AGENT's logged choices.
-With --teacher AGENT[=PARAMS.json] (repeatable) the GPU teacher (teacher.py, with that version's tuned numbers; none =
-the defaults: delove-teacher@1's, or jacob-sensei@1's for jacob-sensei@1 and DEFAULT_JACOB_PARAMS for later Jacobs) must pick AGENT's logged candidate at every step AGENT decided, drawing its tie-break jitter from
-the seat's own stream as playGame seeds it.
-With --export DIR (an `npm run delove -- export` of the same log), the GPU encoder's features are checked too.
-
-    python tests/replay.py runs/gpu-verify/tt [more log dirs] [--batch 500] [--max-turns 500] [--export DIR]
-"""
 from __future__ import annotations
 
 import argparse
@@ -36,8 +15,6 @@ from delove_gpu.logs import Snapshot, cand_to_action, finished_ok, first_diff, g
 
 
 class EncoderCheck:
-    """Compares the GPU encoder with the arrays `export` wrote from the same records (row k = k-th record)."""
-
     def __init__(self, export_dir: str, map_id: str = "classic"):
         d = Path(export_dir) / map_id
         self.territory = np.load(d / "territory.npy", mmap_mode="r")
@@ -72,7 +49,6 @@ class EncoderCheck:
 
 def replay_batch(recs: list[list[dict]], max_turns: int, device: str, enc: EncoderCheck | None, row0: int, stats: dict, net=None, fused: bool = False,
                  cfg: GameConfig | None = None, teachers: dict | None = None) -> int:
-    """Replay a batch of games; returns the export row after them."""
     from delove_gpu.encode import Encoder  # noqa: F401
     from delove_gpu.play import NetPlayer
 
@@ -94,7 +70,6 @@ def replay_batch(recs: list[list[dict]], max_turns: int, device: str, enc: Encod
     encoder = Encoder(e) if enc else None
     player = NetPlayer(e, net[1]) if net else None
     lens = [len(g) for g in recs]
-    # export row of each game's first record
     rows = np.cumsum([0] + lens)[:-1] + row0
     failed = [False] * B
     for i in range(max(lens)):
@@ -176,7 +151,6 @@ def replay_batch(recs: list[list[dict]], max_turns: int, device: str, enc: Encod
             dn = int(e.discard_n[b])
             e.discard[b, dn - 3:dn] = torch.tensor(cards, device=e.dev)
             stats["trade_order"] += 1
-    # games whose last record was the very last step
     snap = Snapshot(e)
     for b in range(B):
         if not failed[b] and lens[b] == max(lens):
@@ -190,8 +164,6 @@ def replay_batch(recs: list[list[dict]], max_turns: int, device: str, enc: Encod
 
 
 def replay_batch_fast(recs: list[list[dict]], max_turns: int, device: str, stats: dict, cfg: GameConfig, teachers: dict | None = None):
-    """replay_batch without the encoder and network checks, vectorised (delove_gpu/packed.py): the same state fields,
-    and the candidate list compared in order (the GPU's legal moves in actions.ts order against the logged list)."""
     from delove_gpu.fused import FusedEngine
     from delove_gpu.outcome import game_outcome
     from delove_gpu.packed import cand_rows, field_name, pack_record, pack_states
@@ -251,7 +223,7 @@ def replay_batch_fast(recs: list[list[dict]], max_turns: int, device: str, stats
         step = np.full(B, -1, dtype=np.int64)
         fixes = []
         for b in live:
-            if i == lens[b]:  # after the last record: the GPU game must be over the same way
+            if i == lens[b]:
                 out = recs[b][-1]["outcome"]
                 if out["winner"] is None:
                     ok = done[b] and phase[b] != 6 and turn[b] >= max_turns
@@ -261,7 +233,7 @@ def replay_batch_fast(recs: list[list[dict]], max_turns: int, device: str, stats
                     fail(b, i, f"end: expected {'the turn limit' if out['winner'] is None else 'seat ' + str(out['winner']) + ' to win'}, "
                                f"gpu phase {phase[b]} turn {turn[b]} winner {winner[b]}")
                     continue
-                if "points" in out:  # log v3: every seat's placement, kills and points (finalPlacements)
+                if "points" in out:
                     go = game_outcome(e, b)
                     for r in recs[b]:
                         s = r["seat"]
@@ -326,21 +298,12 @@ def replay_batch_fast(recs: list[list[dict]], max_turns: int, device: str, stats
     stats["ok_games"] += B - sum(failed)
 
 
-# Agents that send engine actions themselves instead of picking a self-play candidate, and list a trade's cards in
-# hand order (findSets order): risky@1 plays legalMoves().tradeableSets[0] (packages/engine/src/bot.ts).
 HAND_ORDER_TRADERS = {"risky@1"}
 
-# ONNX Runtime in Node and PyTorch here compute the same fp32 network with different kernels (summation order), so two
-# candidates whose logits are this close can swap places. A different top move with a larger gap is a real difference.
 NEAR_TIE = 1e-4
 
 
 def _trade_order_fix(e, snap, b, action, rec):
-    """A trade's card order decides which owned territory gets the +2 (the first card showing one) and the order the
-    cards go on the discard pile (which the next reshuffle depends on). Self-play candidates list the cards by id,
-    and so does the GPU engine. The log keeps only that sorted candidate, so for agents known to send hand order
-    the replay redoes the trade in hand order: returns (territory the GPU engine paid, territory to pay, cards in
-    hand order), or None when nothing differs."""
     if rec["agent"] not in HAND_ORDER_TRADERS:
         return None
     me = int(snap.cur[b])
@@ -378,7 +341,6 @@ def run_batch(batch, args, enc, row, stats, net, cfg, teachers) -> int:
 
 
 def log_options(log: str) -> dict:
-    """The game settings a log was played with (options.json next to the shards), or {} for the defaults."""
     import json
 
     f = Path(log) / "options.json"

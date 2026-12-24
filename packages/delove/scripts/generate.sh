@@ -1,18 +1,4 @@
 #!/usr/bin/env bash
-# Play a mix of self-play games for a Delove training round, in parallel, from the repo root:
-#
-#   bash packages/delove/scripts/generate.sh packages/delove/scripts/round-02.jobs runs/delove/r02 202 [14]
-#
-# Each line of the jobs file is "<name> <games> <agent,agent,...> [start] [options JSON]" (one seat per agent, '#' starts
-# a comment; start: the first game number, default 0; the options are any game settings, e.g. {"map":"skirmish"}). Games are split into chunks of up to 500
-# (CHUNK) played by up to PARALLEL processes (default 14); chunk logs go to OUT/<name>/c<start>, results to
-# OUT/<name>-c<start>.json and a chunk's errors to OUT/<name>-c<start>.err. Exploring versions (delove@N-explore)
-# sample at DELOVE_TEMPERATURE (default here 0.7); branch-and-score stats go to OUT (DELOVE_BRANCH_STATS). A failed
-# chunk is reported as FAILED and the script exits non-zero.
-#
-# Turn cap: a jobs file may hold a line "#@max-turns N" (a comment to anything else) and MAX_TURNS=N in the
-# environment overrides it; either passes --max-turns N to every game (a game that reaches it is a draw). Unset: the
-# self-play default (500), so files without the line play exactly as before.
 set -euo pipefail
 jobs=$1; out=$2; seed=$3; parallel=${4:-14}; chunk=${CHUNK:-500}
 max_turns=${MAX_TURNS:-$(sed -nE 's/^#@max-turns[[:space:]]+([0-9]+).*/\1/p' "$jobs" | tail -n 1)}
@@ -38,5 +24,4 @@ run_chunk() {
     && echo "done $name c$start" || { echo "FAILED $name c$start (see $out/$name-c$start.err)"; exit 1; }
 }
 export -f run_chunk
-# Job lines go through xargs NUL-separated and untouched (xargs would strip the options JSON's quotes).
 tr '\n' '\0' < "$chunks" | xargs -0 -P "$parallel" -I{} bash -c 'run_chunk "$1"' _ {}

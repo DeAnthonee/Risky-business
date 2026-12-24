@@ -1,18 +1,6 @@
 import { parentPort, workerData, type MessagePort } from 'node:worker_threads';
 import * as ort from 'onnxruntime-node';
 
-/**
- * Runs one Delove model off the main thread. Self-play agents answer synchronously, so the main thread posts a job
- * and blocks on `control` (Atomics.wait) until this worker has written the result into shared memory.
- *
- * Two kinds of job:
- * - 'decision': the policy model scores one decision's candidates (logits, then the value in the last slot).
- * - 'values': the batched value model (<model>.value.onnx) rates B positions at once (B values).
- * - 'guess': a fog guesser (fog-guesser.ts) loaded as the main model: its whole `guess` output for one position.
- *
- * control[0]: 0 idle, 1 result ready, -1 error (the message goes to `errors`, read with receiveMessageOnPort).
- * control[1]: number of results written.
- */
 interface Init {
   modelPath: string;
   valuePath: string | null;

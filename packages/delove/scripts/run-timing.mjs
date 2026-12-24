@@ -1,8 +1,3 @@
-// Where a Delove cycle's time went, from the files cycle.sh leaves in its run folder: the phase stamps of every
-// invocation (times.tsv, times-<stamp>.tsv), the CPU chunk and gate chunk files (start = the .err file's birth, end =
-// the .done / .json write), each GPU step's gpu.json and gpu.log, train.log and, when the dashboard was running,
-// dashboard/samples.jsonl. Used by timing-report.mjs (Markdown) and dashboard.mjs (history and run comparison).
-// Read-only.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 
@@ -11,15 +6,12 @@ const json = (p) => { try { return JSON.parse(readFileSync(p, 'utf8')); } catch 
 const lines = (p) => (read(p) ?? '').split(/\r?\n/).filter((l) => l.trim() && !l.trim().startsWith('#'));
 const stat = (p) => { try { return statSync(p); } catch { return null; } };
 const ls = (d) => { try { return readdirSync(d); } catch { return []; } };
-/** When a file was created (Windows and macOS keep it; elsewhere 0, so the caller falls back). */
 const born = (s) => (s && s.birthtimeMs > 0 ? s.birthtimeMs : null);
 
-/** Every invocation of cycle.sh on this run: its phase stamps (seconds from its start) and its start time. */
 export function invocations(dir) {
   const files = ls(dir).filter((f) => /^times(-.+)?\.tsv$/.test(f));
   const out = [];
   const seen = new Set();
-  // Copies first, so times.tsv (the latest invocation, also copied by cycle.sh) is the duplicate that is dropped.
   for (const f of files.sort((a, b) => (a === 'times.tsv') - (b === 'times.tsv') || (a < b ? -1 : 1))) {
     const text = read(join(dir, f)) ?? '';
     if (!text.trim() || seen.has(text)) continue;
@@ -35,7 +27,6 @@ export function invocations(dir) {
   return out.sort((a, b) => a.start - b.start);
 }
 
-/** Phases of one invocation, as [start, end] intervals; a phase shorter than `min` seconds did nothing (a resume). */
 function invocationPhases(inv, min = 10) {
   const at = (s) => inv.start + s * 1000;
   const ph = [];
@@ -59,7 +50,6 @@ function invocationPhases(inv, min = 10) {
   return ph;
 }
 
-/** Union of intervals [[s, e], ...] → sorted, non-overlapping. */
 function union(iv) {
   const s = iv.filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
   const out = [];
@@ -85,16 +75,11 @@ function complement(iv, s0, s1) {
   return out.filter(([a, b]) => b > a);
 }
 
-/**
- * Chunk intervals and the pool's tail: the time from the moment fewer chunks than the pool's peak were running (for
- * good) to its end, when threads sat idle waiting for the last, slowest chunks.
- */
 function poolStats(chunks) {
   if (!chunks.length) return null;
   const ev = chunks.flatMap((c) => [[c.start, 1], [c.end, -1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   let n = 0, peak = 0;
   for (const [, d] of ev) { n += d; peak = Math.max(peak, n); }
-  // The last moment the pool ran at its peak.
   n = 0;
   let lastPeak = ev[0][0];
   for (const [t, d] of ev) { n += d; if (n >= peak) lastPeak = t; }
@@ -103,7 +88,6 @@ function poolStats(chunks) {
   return { start, end, peak, busySeconds: busy / 1000, occupancy: busy / (peak * (end - start) || 1), tailSeconds: (end - lastPeak) / 1000, slowest: [...chunks].sort((a, b) => (b.end - b.start) - (a.end - a.start)).slice(0, 3).map((c) => ({ name: c.name, seconds: (c.end - c.start) / 1000, games: c.games, turnLimit: c.turnLimit })) };
 }
 
-/** A GPU log's per-configuration progress: [seconds, games done, turn-limit games]. */
 function gpuSeries(path) {
   const by = new Map();
   for (const l of (read(path) ?? '').split(/\r?\n/)) {
@@ -125,8 +109,8 @@ function cpuStep(sdir, step) {
     const end = done.mtimeMs;
     const start = born(stat(`${base}.err`)) ?? end - (r.seconds ?? 0) * 1000;
     let map = 'classic';
-    try { map = JSON.parse(options || '{}').map ?? 'classic'; } catch { /* default */ }
-    const seats = agents.split('>')[0].split(',').length; // a stage table: LEAD>STAGE
+    try { map = JSON.parse(options || '{}').map ?? 'classic'; } catch {}
+    const seats = agents.split('>')[0].split(',').length;
     chunks.push({ name: `${g}-c${st}`, start, end, games: r.games, turnLimit: r.turnLimit ?? 0 });
     const k = `${map}/${seats}p`;
     const e = groups.get(k) ?? { cfg: k, tables: new Set(), games: 0, decisions: 0, turnLimit: 0, threadSeconds: 0 };
@@ -141,7 +125,6 @@ function gpuStep(sdir, step) {
   const g = json(join(sdir, 'gpu.json'));
   const series = gpuSeries(join(sdir, 'gpu.log'));
   if (!g) {
-    // Still running (or failed): the log's progress only.
     const cfgs = [...series].map(([cfg, s]) => ({ cfg, games: s.at(-1)[1], total: s.at(-1)[3], seconds: s.at(-1)[0], turnLimit: s.at(-1)[2], running: true }));
     return { step, where: 'gpu', running: true, cfgs, games: cfgs.reduce((a, c) => a + c.games, 0), decisions: 0, turnLimit: cfgs.reduce((a, c) => a + (c.turnLimit ?? 0), 0) };
   }
@@ -149,7 +132,6 @@ function gpuStep(sdir, step) {
   const cfgs = (g.groups ?? []).map((gr) => {
     const ts = (gr.tables ?? []).map((t) => tables.get(t)).filter(Boolean);
     const s = series.get(gr.config) ?? [];
-    // When 95% of the configuration's games had finished; the rest of its time went to the slowest games.
     const t95 = s.find((p) => p[1] >= 0.95 * gr.games)?.[0] ?? null;
     return {
       cfg: gr.config, games: gr.games, seconds: gr.seconds, batch: gr.batch, steps: gr.steps, peakGb: gr.peak_gpu_gb, tables: gr.tables,
@@ -161,7 +143,6 @@ function gpuStep(sdir, step) {
   return { step, where: 'gpu', cfgs, seconds: g.seconds, games: g.games, decisions: cfgs.reduce((a, c) => a + c.decisions, 0), turnLimit: cfgs.reduce((a, c) => a + c.turnLimit, 0) };
 }
 
-/** The cycle config's train_args (next to the jobs files plan.tsv names), for the training batch size. */
 function trainBatch(dir, plan) {
   const jobs = plan.find((p) => p[2] && /\.jobs$/.test(p[2]))?.[2];
   const name = dir.split(/[\\/]/).filter(Boolean).at(-1);
@@ -169,7 +150,6 @@ function trainBatch(dir, plan) {
   for (const c of candidates) {
     const m = (read(c) ?? '').match(/^train_args=.*--batch (\d+)/m);
     if (m) return { batch: +m[1], from: c };
-    // train.py's default when the config gives no --batch.
     if (existsSync(c)) return { batch: 1024, from: c };
   }
   return { batch: null, from: null };
@@ -179,7 +159,7 @@ function trainInfo(dir, phase, batchOpt, plan) {
   const log = read(join(dir, 'train.log'));
   if (log === null) return null;
   let head = null;
-  try { head = JSON.parse(log.split(/\r?\n/).find((l) => l.startsWith('{"device"')) ?? 'null'); } catch { /* none */ }
+  try { head = JSON.parse(log.split(/\r?\n/).find((l) => l.startsWith('{"device"')) ?? 'null'); } catch {}
   const steps = [...log.matchAll(/step (\d+)\/(\d+) .* ([\d.]+) min/g)];
   const last = steps.at(-1);
   const minutes = last ? +last[3] : null;
@@ -217,18 +197,15 @@ function gateInfo(dir) {
   return { chunks, byGate: [...gates.values()], games: chunks.reduce((a, c) => a + c.games, 0), pool: poolStats(chunks) };
 }
 
-/** Saved dashboard samples of a run (dashboard/samples.jsonl). */
 export function runSamples(dir) {
   return (read(join(dir, 'dashboard', 'samples.jsonl')) ?? '').split(/\r?\n/).filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
 }
 
-/** Stretches of at least `minSeconds` where the samples show neither the GPU nor the CPU busy. */
 function sampleIdle(samples, minSeconds = 120) {
   const out = [];
   let s0 = null, prev = null;
   for (const s of samples) {
     const idle = (s.gpu ?? 0) < 10 && (s.cpu ?? 0) < 15;
-    // A hole of more than 5 minutes in the samples is the dashboard being off, not the machine being idle.
     if (prev && s.t - prev.t > 300_000) { if (s0 != null && prev.t - s0 >= minSeconds * 1000) out.push([s0, prev.t]); s0 = null; }
     if (idle && s0 == null) s0 = s.t;
     if (!idle && s0 != null) { if (s.t - s0 >= minSeconds * 1000) out.push([s0, s.t]); s0 = null; }
@@ -240,20 +217,14 @@ function sampleIdle(samples, minSeconds = 120) {
 
 const mins = (s) => s / 60;
 
-/**
- * Everything the timing report and the run comparison need about one run folder. `opts.batch` overrides the
- * training batch size (otherwise read from the cycle config).
- */
 export function runTiming(dir, opts = {}) {
   const name = dir.split(/[\\/]/).filter(Boolean).at(-1);
   const invs = invocations(dir);
   const plan = lines(join(dir, 'plan.tsv')).map((l) => l.split('\t'));
   const phases = invs.flatMap((inv) => invocationPhases(inv).map((p) => ({ ...p, invocation: inv.file })));
-  // Gaps between invocations (a cycle stopped and resumed by hand).
   const gaps = [];
   for (let i = 1; i < invs.length; i++) if (invs[i].start - invs[i - 1].end > 60_000) gaps.push({ name: 'between invocations', kind: 'gap', start: invs[i - 1].end, end: invs[i].start, seconds: (invs[i].start - invs[i - 1].end) / 1000 });
 
-  // Steps: from plan.tsv, else from the step folders (older cycles have no plan).
   let stepList = plan.filter((p) => p[0] !== 'train' && p[0] !== 'gates').map((p) => ({ step: p[0], where: p[1] }));
   if (!stepList.length) stepList = ls(dir).filter((f) => existsSync(join(dir, f, 'chunks.txt')) || existsSync(join(dir, f, 'gpu.json'))).map((f) => ({ step: f, where: existsSync(join(dir, f, 'gpu.json')) ? 'gpu' : 'cpu' }));
   const steps = stepList.map(({ step, where }) => (where === 'gpu' ? gpuStep(join(dir, step), step) : cpuStep(join(dir, step), step)));
@@ -263,13 +234,11 @@ export function runTiming(dir, opts = {}) {
     const ex = phases.find((ph) => ph.kind === 'export' && ph.step === s.step);
     if (ex) s.exportSeconds = ex.seconds;
   }
-  // The CPU steps share one pool of chunks: its tail is where threads waited on the last, slowest chunks.
   const cpuPool = poolStats(steps.flatMap((s) => s.chunks ?? []));
   const trainPhase = phases.find((p) => p.kind === 'train');
   const train = trainInfo(dir, trainPhase, opts.batch, plan);
   const gates = gateInfo(dir);
 
-  // Activity: CPU = chunks, exports and gate chunks; GPU = GPU steps and training.
   const cpuIv = union([
     ...steps.flatMap((s) => (s.chunks ?? []).map((c) => [c.start, c.end])),
     ...phases.filter((p) => p.kind === 'export').map((p) => [p.start, p.end]),
@@ -283,7 +252,6 @@ export function runTiming(dir, opts = {}) {
   const any = union([...cpuIv, ...gpuIv]);
   const neither = Number.isFinite(t0) ? complement(any, t0, t1) : [];
   const cpuOnly = len(cpuIv) - len(both), gpuOnly = len(gpuIv) - len(both);
-  // GPU idle while the CPU worked, and the other way round, as stretches of at least a minute.
   const stretches = (a, b) => intersect(a, complement(b, t0, t1)).filter(([s, e]) => e - s >= 60_000);
   const busy = {
     span, cpu: len(cpuIv) / 1000, gpu: len(gpuIv) / 1000, both: len(both) / 1000, cpuOnly: cpuOnly / 1000, gpuOnly: gpuOnly / 1000, neither: len(neither) / 1000,
@@ -313,7 +281,6 @@ export function runTiming(dir, opts = {}) {
 
 function avg(xs) { const v = xs.filter((x) => x != null && Number.isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }
 
-/** A short list of where time was lost, biggest first: [{ minutes, text }]. */
 function bottlenecks(r) {
   const out = [];
   const wall = r.totals.wallSeconds || r.busy.span || 1;

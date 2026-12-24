@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Writes the ratio-scenario jobs files for Delove Close Range (2 alive) and Mid Range (3 alive): split-close.jobs and
-// split-mid.jobs next to this script. Each ratio gets about GAMES games over the 6-10 seat tables of close.jobs /
-// mid.jobs (cycle 8's maps and table sizes, the same league settings per table, the same mix of games per table);
-// rotations of a 3-way split (who moves first) share their ratio's games. Every line has its own range of game
-// numbers (the START column), so no two lines play the same seeds. The stage agents: the branch player and OPPONENT
-// (default delove@6) in the other seats. Run it again after changing the tables or ratios:
-//
-//   node packages/delove/scripts/stage/split-jobs.mjs [GAMES=10000] [OPPONENT=delove@6]
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -19,7 +11,6 @@ const A = { cardValues: 'progressive' };
 const B = { cardValues: 'fixed', capitals: true };
 const C = { cardValues: 'exponential', blizzards: 8 };
 const D = { cardValues: 'progressive', capitals: true, blizzards: 8 };
-// [name, map, seats, weight (close.jobs' games), settings] for the a and b tables of each map and size
 const TABLES = [
   ['c6', 'classic', 6, 300, [B, C]],
   ['w6', 'world', 6, 200, [C, D]],

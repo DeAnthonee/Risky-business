@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-// Behaviour lock for speed work: plays a fixed set of ~60 seeded self-play games across maps, player counts,
-// settings and players (teachers, risky@1, the network, the branch-and-score player) and records every logged
-// decision's `choice` plus a hash of the full decision records (features included) and the game result. After
-// changing the engine, self-play or Delove code, `check` replays them and fails on any difference.
-//
-//   node --import ./packages/delove/dist/register.js packages/delove/scripts/golden.mjs record runs/delove/golden.json
-//   node --import ./packages/delove/dist/register.js packages/delove/scripts/golden.mjs check  runs/delove/golden.json
-//
-// Needs the trained models (DELOVE_MODELS) for delove@2 and the branch player's ranker. JOBS (default 20) games run
-// at once in child processes.
 import { fork } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';

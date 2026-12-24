@@ -14,17 +14,6 @@ import {
 } from './horde.js';
 import { runHordeParallel as runParallel } from './horde-run.js';
 
-/**
- * The Zerg-horde gate (docs/zergs.md, section 5): a candidate seat against 2-3 coordinated Zergs, optionally compared
- * with a base on the same games.
- *
- *   npm run delove:horde -- --candidate delove@10 [--base jacob-sensei@2] [--games 200] [--tables classic:4:3,...] [--zerg zerg-branch@1] [--base-zerg zerg@1]
- *
- * Output: one JSON line on stdout, a table on stderr: per table and pooled, the candidate's (and base's) hold, win,
- * place, rounds, kills and leaderboard points with 95% intervals; with --base the paired differences (the verdict on
- * --metric, default hold). Seeds are fixed by --seed (default 1), so successive Delove versions meet the same games.
- */
-
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -52,7 +41,6 @@ async function main() {
   const t0 = Date.now();
   const cand = await runParallel({ ...common, agent: values.candidate }, procs);
   if (values.base && values['base-zerg']) throw new Error('use --base (another candidate) or --base-zerg (another horde), not both');
-  // --base-zerg: the same candidate against another horde on the same games; a negative diff = the --zerg horde is stronger.
   const base = values.base
     ? await runParallel({ ...common, agent: values.base }, procs)
     : values['base-zerg']

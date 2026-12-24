@@ -2,28 +2,6 @@ import { CAPITAL_BONUS, createRng, getMap, reinforcementsFor, shuffle, type Card
 import { publicIncomes } from '@risk/selfplay';
 import type { FogGuess } from './fog-guesser.js';
 
-/**
- * The determinized branch teacher's sampler (docs/delove-fog.md section 4.2): from one seat's view of a fog game (a
- * state rebuilt by stateFromView, hidden territories marked `hidden`) and what that seat has seen so far (FogTracker),
- * a plausible full board. Visible territories, the seat's own hand and every public count stay exact; the rest is a
- * guess drawn from `random`, so the same random source gives the same board (no Math.random, no clocks).
- *
- * 1. A hidden territory seen before keeps its last-seen owner and armies with probability `keep` per round since
- *    (`keepNeutral` for the Neutral, which never attacks), if that owner is still in the game.
- * 2. The others are drawn among the opponents still alive (and the Neutral), weighted by how many territories each
- *    still lacks against an estimate (players: from their public income; the Neutral: its visible count scaled up by
- *    the share of the board in sight), times 1 + the neighbours already given to that owner (holdings stay together).
- *    They get 1 or 2 armies. With a learned guess (`guess`, fog-guesser.ts) each is drawn from the guesser's owner
- *    and army-bin distributions instead (armies uniform within the bin; the open last bin up to twice its floor).
- * 3. Repair: every opponent still alive holds at least one territory, and a few greedy passes move hidden territories
- *    from opponents whose income on the sample is above their public income to those below it (or to/from the
- *    Neutral), preferring a territory next to the receiver.
- * 4. Each opponent gets `frontShare` of its income as extra armies on its hidden territories that border another
- *    owner (its unseen reinforcements). Skipped with a learned guess, whose armies already include them.
- * 5. Capitals out of sight are put back: the remembered one, else the opponent's strongest hidden territory.
- * 6. Opponents' hands, the deck and the discard are redealt from every card that is not in the seat's hand, at their
- *    public sizes (the same pool stateFromView deals from, #143).
- */
 export interface FogSamplerOptions {
   keep: number;
   keepNeutral: number;
@@ -39,23 +17,16 @@ interface Seen {
   round: number;
 }
 
-/** What one seat has seen in one game: each territory's last sight, and the capitals it has seen. */
 export interface SeatMemory {
   turn: number;
   seen: Map<TerritoryId, Seen>;
   capitals: Map<PlayerId, TerritoryId>;
 }
 
-/**
- * Each seat's memory of a fog game, kept by the player across its decisions (keyed by game id and seat, the last
- * `limit` games). A game whose turn number goes back (a new game with the same id, e.g. a mirrored pair's second game)
- * starts a fresh memory.
- */
 export class FogTracker {
   private readonly games = new Map<string, SeatMemory>();
   constructor(private readonly limit = 64) {}
 
-  /** Record what `me` sees on `state` (a view-rebuilt state) and return its memory. */
   observe(state: GameState, me: PlayerId): SeatMemory {
     const key = `${state.id}|${me}`;
     let mem = this.games.get(key);
@@ -77,14 +48,12 @@ export class FogTracker {
 
 const EMPTY_MEMORY: SeatMemory = { turn: 0, seen: new Map(), capitals: new Map() };
 
-/** A plausible full board behind `me`'s view `state` (see above). Pure: `state` is not changed. */
 export function sampleBoard(
   state: GameState,
   me: PlayerId,
   random: () => number,
   memory: SeatMemory = EMPTY_MEMORY,
   opts: FogSamplerOptions = DEFAULT_FOG_SAMPLER,
-  /** The learned fog guesser's output for this view (fog-guesser.ts): steps 2 and 4 draw from it instead. */
   guess?: FogGuess,
 ): GameState {
   const map = getMap(state.options.map);
@@ -104,7 +73,6 @@ export function sampleBoard(
   };
 
   if (hidden.length && ids.length) {
-    // 1. Last seen owners, kept with a probability that falls with age.
     const pending: TerritoryId[] = [];
     for (const t of hidden) {
       const s = memory.seen.get(t);
@@ -117,7 +85,6 @@ export function sampleBoard(
       }
       pending.push(t);
     }
-    // 2. The rest, by how many territories each owner still lacks.
     const count = new Map<PlayerId, number>(ids.map((p) => [p, 0]));
     for (const t of map.territoryIds) {
       const o = territories[t].owner;
@@ -142,7 +109,7 @@ export function sampleBoard(
       if (g && g.owners.length) {
         const p = g.owners[pickWeighted(g.p)];
         const [lo, hi] = guess!.armyBins[pickWeighted(g.bins)];
-        const top = Math.min(hi, Math.max(2 * lo - 1, 32)); // the open last bin: up to twice its floor
+        const top = Math.min(hi, Math.max(2 * lo - 1, 32));
         territories[t] = { owner: p, armies: lo + Math.floor(random() * (top - lo + 1)) };
         if (lack.has(p)) lack.set(p, lack.get(p)! - 1);
         continue;
@@ -157,7 +124,6 @@ export function sampleBoard(
       lack.set(p, lack.get(p)! - 1);
     }
 
-    // 3. Repair: everyone alive holds a territory; incomes move toward the public ones.
     const sampled = (): GameState => ({ ...state, territories });
     const owned = (p: PlayerId) => hidden.filter((t) => territories[t].owner === p);
     const give = (t: TerritoryId, to: PlayerId) => {
@@ -198,7 +164,6 @@ export function sampleBoard(
       if (!moved) break;
     }
 
-    // 4. Unseen reinforcements on each opponent's hidden fronts (the learned guess already has them).
     for (const p of guess ? [] : rivals) {
       const mine = owned(p);
       if (!mine.length) continue;
@@ -208,7 +173,6 @@ export function sampleBoard(
     }
   }
 
-  // 5. Capitals out of sight.
   let capitals = state.capitals;
   if (state.options.capitals && state.phase !== 'setup' && state.phase !== 'capitals' && state.phase !== 'lobby') {
     capitals = { ...state.capitals };
@@ -225,7 +189,6 @@ export function sampleBoard(
     }
   }
 
-  // 6. Hidden cards: redeal everything not in my hand at the public sizes.
   const pool: Card[] = [...state.players.filter((p) => p.id !== me).flatMap((p) => p.cards), ...state.deck, ...state.discard];
   const dealt = shuffle(createRng(Math.floor(random() * 0x100000000) >>> 0), pool);
   const deal = (n: number) => dealt.splice(0, n);

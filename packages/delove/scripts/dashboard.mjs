@@ -1,19 +1,4 @@
 #!/usr/bin/env node
-// A live view of Delove training runs: which phase a cycle is in; each step's games (CPU chunks or GPU progress per
-// map and table size) with turn-limit counts, throughput and charts over time; branch-and-score statistics; training
-// curves; the ladder gates (score and leaderboard points with 95% intervals) as they finish; and the machine's GPU and
-// CPU load. It also keeps history: every 30 s it appends a compact sample (phase, games, games/min, GPU and CPU load,
-// training step and losses, gate games) to <run>/dashboard/samples.jsonl for the active run, and the machine's load to
-// <runs>/_machine/samples-<date>.jsonl, so a finished cycle still has its charts (History tab) and cycles can be
-// compared phase by phase (Compare tab; timing-report.mjs writes the same as Markdown). It only reads the run folders
-// cycle.sh (and delove_gpu.generate) write; its own writes go to those dashboard/ and _machine/ files only.
-//
-//   node packages/delove/scripts/dashboard.mjs [--runs runs/delove] [--port 8790] [--no-record]
-//
-// (--runs: the folder holding the run folders, i.e. cycle.sh's OUT parent, e.g. <training PC>/Risky-business-stage2/runs/delove)
-//
-// then open http://127.0.0.1:8790 (binds 127.0.0.1 only). ?run=<name> picks a run; the default is the newest one.
-// --no-record: write no samples (one recording dashboard at a time; a second one sees the first's heartbeat and only reads).
 import { createServer } from 'node:http';
 import { readFileSync, readdirSync, statSync, existsSync, appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { execFile } from 'node:child_process';
@@ -33,7 +18,6 @@ const lines = (p) => (read(p) ?? '').split(/\r?\n/).filter((l) => l.trim() && !l
 const stat = (p) => { try { return statSync(p); } catch { return null; } };
 const mtime = (p) => stat(p)?.mtimeMs ?? 0;
 
-// ---- machine history: GPU and CPU every 5 s, the last 2 hours ---------------------------------------------------
 const history = [];
 let lastCpu = cpus().map((c) => c.times);
 function cpuPercent() {
@@ -66,8 +50,6 @@ async function sample() {
 sample();
 setInterval(sample, 5000);
 
-// ---- reading runs -------------------------------------------------------------------------------------------------
-/** Runs: folders with a cycle (times.tsv) or a GPU log, newest first. */
 function listRuns() {
   let names = [];
   try { names = readdirSync(runsDir); } catch { return []; }
@@ -78,20 +60,15 @@ function listRuns() {
     .sort((a, b) => b.t - a.t);
 }
 
-/** Tables of a jobs file: name, games, agents, seats, map. */
 function jobsTables(path) {
   return lines(path).map((l) => {
     const [name, games, agents, ...rest] = l.trim().split(/\s+/);
     let options = {};
-    try { options = rest.length ? JSON.parse(rest.join(' ')) : {}; } catch { /* keep {} */ }
+    try { options = rest.length ? JSON.parse(rest.join(' ')) : {}; } catch {}
     return { name, games: Number(games), agents, seats: agents.split('>')[0].split(',').length, map: options.map ?? 'classic' };
   });
 }
 
-/**
- * A GPU log: per configuration (map / seats) its progress over time (seconds since the configuration started, games
- * done, turn-limit games), whether it finished, its batch; the latest branch statistics; error lines.
- */
 function gpuLog(path) {
   const text = read(path) ?? '';
   const cfgs = new Map();
@@ -103,7 +80,7 @@ function gpuLog(path) {
       const c = get(m[1]);
       Object.assign(c, { step: +m[2], done: +m[3], total: +m[4], turnLimit: m[5] === undefined ? null : +m[5], seconds: +m[6] });
       c.series.push([+m[6], +m[3], m[5] === undefined ? null : +m[5]]);
-      if (m[7]) { try { branch = JSON.parse(m[7]); } catch { /* partial line */ } }
+      if (m[7]) { try { branch = JSON.parse(m[7]); } catch {} }
       continue;
     }
     m = l.match(/^\s+(\S+\/\d+p(?: \{[^}]*\})?): (\d+) games in ([\d.]+)s \(batch (\d+)\)/);
@@ -117,7 +94,6 @@ function gpuLog(path) {
   return { cfgs: [...cfgs.values()], branch, errors };
 }
 
-/** Games per second over the last `window` seconds of a configuration's series. */
 function rate(series, window = 300) {
   if (series.length < 2) return null;
   const [t1, d1] = series.at(-1);
@@ -130,14 +106,13 @@ function rate(series, window = 300) {
 function stepStatus(sdir, step, where, jobs, title) {
   const tables = jobs ? jobsTables(jobs) : [];
   const total = tables.reduce((a, t) => a + t.games, 0);
-  // Planned configurations (map / seats) and their games, in the order delove_gpu meets them.
   const planned = new Map();
   for (const t of tables) { const k = `${t.map}/${t.seats}p`; planned.set(k, (planned.get(k) ?? 0) + t.games); }
   const st = { step, where, title, total, tables };
   if (where === 'gpu') {
     const summary = json(join(sdir, 'gpu.json'));
     const log = gpuLog(join(sdir, 'gpu.log'));
-    const seen = new Set(log.cfgs.map((c) => c.cfg.split(" ")[0]));  // map/seats; a label may carry its settings
+    const seen = new Set(log.cfgs.map((c) => c.cfg.split(" ")[0]));
     st.cfgs = [...log.cfgs, ...[...planned].filter(([k]) => !seen.has(k)).map(([k, n]) => ({ cfg: k, series: [], done: 0, total: n, turnLimit: null, seconds: 0, step: 0, waiting: true }))];
     for (const c of st.cfgs) {
       c.rate = c.finished ? (c.seconds ? c.done / c.seconds : null) : rate(c.series);
@@ -182,7 +157,7 @@ function stepStatus(sdir, step, where, jobs, title) {
         for (const k of ['decisions', 'branched', 'simulations', 'simulatedMoves', 'changed', 'gain']) branch[k] += s[k] ?? 0;
         for (const k of ['changedByKind', 'branchedByKind']) for (const [kk, v] of Object.entries(s[k] ?? {})) branch[k][kk] = (branch[k][kk] ?? 0) + v;
       }
-    } catch { /* no folder yet */ }
+    } catch {}
     times.sort((a, b) => a[0] - b[0]);
     let acc = 0;
     st.timeline = times.map(([t, n]) => [t, (acc += n)]);
@@ -199,7 +174,7 @@ function trainStatus(dir) {
   const series = [...log.matchAll(/step (\d+)\/(\d+) policy ([\d.]+) value ([\d.]+) top1 ([\d.]+) ([\d.]+) min/g)].map((m) => m.slice(1).map(Number));
   const vals = [...log.matchAll(/^val (.*)$/gm)].map((m) => { try { return JSON.parse(m[1]); } catch { return null; } }).filter(Boolean);
   let datasets = null;
-  try { datasets = JSON.parse(log.split(/\r?\n/).find((l) => l.startsWith('{"device"')) ?? 'null')?.datasets ?? null; } catch { /* none */ }
+  try { datasets = JSON.parse(log.split(/\r?\n/).find((l) => l.startsWith('{"device"')) ?? 'null')?.datasets ?? null; } catch {}
   const last = series.at(-1);
   return {
     step: last?.[0] ?? 0, steps: last?.[1] ?? 0, policy: last?.[2] ?? null, value: last?.[3] ?? null, top1: last?.[4] ?? null, minutes: last?.[5] ?? 0,
@@ -258,7 +233,6 @@ async function status(runName) {
     out.candidate = plan.find((p) => p[0] === 'train')?.[1];
     out.startedAt = mtime(join(dir, 'plan.tsv'));
   } else if (existsSync(join(dir, 'gpu.log'))) {
-    // A bare delove_gpu.generate run (a pilot or benchmark): its jobs file, if one sits next to the log.
     const jobs = readdirSync(dir).find((f) => f.endsWith('.jobs'));
     out.steps = [stepStatus(dir, run.name, 'gpu', jobs ? join(dir, jobs) : null, 'GPU run')];
     out.startedAt = out.steps[0].startedAt;
@@ -273,7 +247,6 @@ async function status(runName) {
   return out;
 }
 
-/** Where a run is: generating, training, ladder gates, summary or finished. */
 function phaseOf(d) {
   const steps = d.steps ?? [];
   const last = d.phases?.at(-1);
@@ -284,11 +257,6 @@ function phaseOf(d) {
   return last?.phase ?? '–';
 }
 
-// ---- history: samples saved to disk -------------------------------------------------------------------------------
-// Every 30 s, for the active run (the newest, written to in the last 10 minutes), a compact sample goes to
-// <run>/dashboard/samples.jsonl, and the machine's load to <runs>/_machine/samples-<date>.jsonl. A sample is skipped
-// when nothing moved since the last one (same games, training step, gate games and phase, load within a few points),
-// except for one every 5 minutes, so an idle machine or a stalled run writes almost nothing.
 const machineDir = join(runsDir, '_machine');
 const heartbeat = join(machineDir, 'recorder.json');
 const lastWritten = { run: null, machine: null };
@@ -297,7 +265,6 @@ const r1 = (x) => (x == null ? null : Math.round(x * 10) / 10);
 const day = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const moved = (a, b, keys, loadKeys) => !a || keys.some((k) => a[k] !== b[k]) || loadKeys.some((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) >= 5) || b.t - a.t >= 300_000;
 
-/** Another dashboard already records when its heartbeat is fresh and not ours. */
 function otherRecorder() {
   const h = json(heartbeat);
   return h && h.pid !== process.pid && Date.now() - h.t < 90_000 ? h : null;
@@ -308,7 +275,6 @@ async function recordSamples() {
   const now = Date.now();
   mkdirSync(machineDir, { recursive: true });
   writeFileSync(heartbeat, JSON.stringify({ pid: process.pid, port, t: now }));
-  // Load over the last 30 s (six 5-second readings), not one instant.
   const recent = history.filter((h) => now - h.t <= 31_000);
   const load = { cpu: r1(avg(recent.map((h) => h.cpu))), gpu: r1(avg(recent.map((h) => h.gpu))), mem: r1(history.at(-1)?.mem), temp: history.at(-1)?.temp ?? null };
   const m = { t: now, ...load, power: history.at(-1)?.power ?? null };
@@ -336,19 +302,17 @@ async function recordSamples() {
 }
 setInterval(() => recordSamples().catch((e) => console.error('recording samples:', e.message)), 30_000);
 
-/** Machine samples saved between two times (from the _machine day files). */
 function machineSamples(from, to) {
   const out = [];
   for (let t = new Date(new Date(from).toDateString()).getTime(); t <= to; t += 86_400_000) {
     for (const l of (read(join(machineDir, `samples-${day(t)}.jsonl`)) ?? '').split(/\r?\n/)) {
       if (!l) continue;
-      try { const s = JSON.parse(l); if (s.t >= from && s.t <= to) out.push(s); } catch { /* partial line */ }
+      try { const s = JSON.parse(l); if (s.t >= from && s.t <= to) out.push(s); } catch {}
     }
   }
   return out;
 }
 
-// Timing of each run (run-timing.mjs), cached until the run folder or its latest files change.
 const timingCache = new Map();
 function timing(run) {
   const key = Math.max(run.t, mtime(join(run.dir, 'gates')), mtime(join(run.dir, 'train.log')));
@@ -359,7 +323,6 @@ function timing(run) {
   return value;
 }
 
-/** A run's history: its saved samples (else the machine's for its time span), and where its time went. */
 function runHistory(runName) {
   const runs = listRuns();
   const run = runs.find((r) => r.name === runName) ?? runs[0];
@@ -370,7 +333,6 @@ function runHistory(runName) {
   return { runs: runs.map((r) => r.name), run: run.name, samples, machine: Number.isFinite(from) && Number.isFinite(to) ? machineSamples(from, to) : [], timing: t };
 }
 
-/** Every cycle (a run with phase stamps), oldest first, for the comparison. */
 function compareRuns() {
   return listRuns().filter((r) => readdirSync(r.dir).some((f) => /^times(-.+)?\.tsv$/.test(f))).map((r) => {
     const t = timing(r);
@@ -383,7 +345,6 @@ function compareRuns() {
   }).sort((a, b) => a.start - b.start);
 }
 
-// ---- the page -----------------------------------------------------------------------------------------------------
 const page = String.raw`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Delove training</title>

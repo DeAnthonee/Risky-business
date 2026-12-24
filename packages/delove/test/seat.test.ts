@@ -17,7 +17,7 @@ describe('Delove seat player', () => {
       const me = state.currentPlayer!;
       const action = chooseFromView(teacher, viewFor(state, me), me, () => 0.5);
       expect(action).not.toBeNull();
-      state = applyAction(state, me, action!).state; // throws on an illegal move
+      state = applyAction(state, me, action!).state;
       moves++;
     }
     expect(moves).toBeGreaterThan(50);
@@ -37,7 +37,7 @@ describe('Delove seat player', () => {
       hidden += Object.values(view.territories).filter((t) => t.hidden).length ? 1 : 0;
       const action = chooseFromView(jacob, view, me, seededRandom(state.version));
       expect(action).not.toBeNull();
-      state = applyAction(state, me, action!).state; // throws on an illegal move (e.g. a setup claim on a hidden territory)
+      state = applyAction(state, me, action!).state;
     }
     expect(hidden).toBeGreaterThan(50);
   });
@@ -83,7 +83,6 @@ describe('Delove seat player', () => {
     let state: GameState = createGame('seat-cards', { maxPlayers: 4, map: 'world' }, 3);
     for (const id of ['a', 'b', 'c', 'd']) state = addPlayer(state, id, id, true);
     state = startGame(state).state;
-    // Play until the hands are mixed: some players hold cards and some have traded.
     while (state.phase !== 'finished' && (state.discard.length === 0 || state.players.filter((p) => p.cards.length > 0).length < 3)) {
       const me = state.currentPlayer!;
       state = applyAction(state, me, chooseFromView(jacob, viewFor(state, me), me, () => 0.5)!).state;
@@ -111,7 +110,7 @@ describe('Delove seat player', () => {
     while (state.phase !== 'finished' && state.turnNumber < 12) {
       const me = state.currentPlayer!;
       const agent = me === 'a' ? search : jacob;
-      state = applyAction(state, me, chooseFromView(agent, viewFor(state, me), me, random)!).state; // throws on an illegal move
+      state = applyAction(state, me, chooseFromView(agent, viewFor(state, me), me, random)!).state;
       moves++;
     }
     expect(moves).toBeGreaterThan(30);

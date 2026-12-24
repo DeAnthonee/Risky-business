@@ -18,7 +18,6 @@ import {
   type JacobParams,
 } from '../src/index.js';
 
-/** Hash of every recorded choice of jacob-sensei@1 self-play games: locks @1's play while @2's terms are added. */
 function jacob1Hash(): string {
   const h = createHash('sha256');
   for (const [seed, options, seats] of [
@@ -33,11 +32,6 @@ function jacob1Hash(): string {
   return h.digest('hex');
 }
 
-/**
- * Classic, 3 players, s0 to attack: s0 holds Alaska with 2 armies, s1 only the Northwest Territory with 1 army and 3
- * cards, s2 everything else with 3 armies. 2 against 1 wins 41.7%: under jacob-sensei@1's least win chance, but s1
- * is killable.
- */
 function twoVsOne(): GameState {
   let s = createGame('t', { maxPlayers: 3 }, 5);
   for (const id of ['s0', 's1', 's2']) s = addPlayer(s, id, id, true);
@@ -112,9 +106,7 @@ describe('jacob-sensei@2', () => {
   it('plays its duel numbers once one rival is left, its main numbers before', () => {
     const choices = (agent: typeof jacob, seats: number, seed: number) =>
       playGame({ seed, seats: Array.from({ length: seats }, () => ({ agent })), record: true }).records!.map((r) => r.choice);
-    // A 2-player game is a duel from the start (the Neutral does not count).
     expect(choices(jacob2, 2, 21)).toEqual(choices(makeJacob('duel@1', JACOB_SENSEI_2_DUEL_PARAMS), 2, 21));
-    // At a 4-player table the main numbers play until only two players are left.
     const staged = choices(jacob2, 4, 22);
     const main = choices(makeJacob('main@1', JACOB_SENSEI_2_PARAMS), 4, 22);
     const diverge = staged.findIndex((c, i) => c !== main[i]);

@@ -1,11 +1,5 @@
 import type { RankedGame, RankingRow } from './ranking.js';
 
-/**
- * Gives every leaderboard row its own display name: no two rows may both read "Darius". The identity that reached the
- * board first (by `results` order, i.e. completion order) keeps the name; later ones become "Darius2", "Darius3", ...
- * (case-insensitive, skipping any number already taken). Display only: keys and points are unchanged. Kept apart from
- * `ranking.ts`, which the GPU mirror fingerprints.
- */
 export function uniqueBoardNames(rows: readonly RankingRow[], results: readonly RankedGame[]): RankingRow[] {
   const first = new Map<string, number>();
   for (const result of results) for (const seat of result.seats) if (!first.has(seat.key)) first.set(seat.key, first.size);

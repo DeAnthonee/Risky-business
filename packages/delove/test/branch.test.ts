@@ -7,7 +7,6 @@ import { branchAgent, decisionScore, DEFAULT_BRANCH, gumbel, gumbelSchedule, kil
 import { DEFAULT_TEACHER_PARAMS, NetScorer, teacher, teacherPickWith } from '../src/index.js';
 import { copyStyles, parseStyles, STYLE_SCALES, styleParams } from '../src/styles.js';
 
-/** A 4-player World position from the middle of a teacher game. */
 function midGame(): GameState {
   let caught: GameState | null = null;
   const spy: Agent = {
@@ -39,7 +38,6 @@ describe('branch score', () => {
     const victim = s.players.find((p) => p.id !== me && !p.isNeutral)!;
     const killed: GameState = { ...s, players: s.players.map((p) => (p.id === victim.id ? { ...p, alive: false, eliminatedBy: me } : p)) };
     expect(pointsScore(killed, me, 1)).toBe(1 + KILL_POINTS / D);
-    // knocked out: just below the players still alive (3 of 4 left: 4th place)
     const out: GameState = { ...s, players: s.players.map((p) => (p.id === me ? { ...p, alive: false, eliminatedBy: victim.id } : p)) };
     expect(pointsScore(out, me, null)).toBe(0);
   });
@@ -85,7 +83,6 @@ describe('branch score', () => {
     expect(onlyThreat).toBeGreaterThanOrEqual(0);
     expect(onlyThreat).toBeLessThanOrEqual(1);
     expect(positionScore(three, me, w, 'mid').score).toBeCloseTo(0.7 * noThreat + 0.3 * onlyThreat, 12);
-    // the strongest of the three by P(top 2) is the strongest by share
     const alive = three.players.filter((p) => p.alive && !p.isNeutral);
     const share = alive.map((p) => positionScore(three, p.id, w).score);
     const top2 = alive.map((p) => positionScore(three, p.id, w, 'mid', { killWeight: 2, threat: 0 }).score);
@@ -95,7 +92,6 @@ describe('branch score', () => {
   it("threat deflection: the strongest rival's border armies facing the third player", () => {
     const map = getMap(s.options.map);
     const [, b, c] = s.players.filter((p) => !p.isNeutral);
-    // a board of three: me, b (strong) and c; b borders only c -> 1, only me -> 0
     const owners = (f: (t: string) => string) => Object.fromEntries(map.territoryIds.map((t) => [t, { ...s.territories[t], owner: f(t), armies: 3 }]));
     const ids = map.territoryIds;
     const bT = ids[0];
@@ -121,11 +117,9 @@ describe('branch score', () => {
 });
 
 describe('branch and score with network rollouts (DELOVE_BRANCH_ROLLOUT)', () => {
-  // Random weights (hidden 8): plays badly, but goes through encoder -> ONNX -> worker -> move like a trained model.
   const TINY = fileURLToPath(new URL('./fixtures/tiny.onnx', import.meta.url));
   const opts = { ...DEFAULT_BRANCH, options: 2, rollouts: 2, horizon: 1, margin: 0.01 };
 
-  /** The rollout network wrapped to count its calls by whose turn it is (the decider's or another seat's). */
   function counted(seats: 'all' | 'self') {
     const net = new NetScorer(TINY);
     const calls = { mine: 0, others: 0 };
@@ -168,7 +162,6 @@ describe('Gumbel root (root: gumbel)', () => {
     for (const [m, b] of [[8, 30], [5, 30], [16, 30], [8, 72]]) {
       const plan = gumbelSchedule(m, b);
       expect(plan.at(-1)!.size).toBe(2);
-      // the copies spent stay within the budget once every candidate has its first copy
       const spent = plan.reduce((a, r) => a + r.size * r.copies, 0);
       expect(spent).toBeLessThanOrEqual(Math.max(b, m + plan.slice(1).reduce((a, r) => a + r.size * r.copies, 0)));
     }

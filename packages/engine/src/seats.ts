@@ -1,10 +1,5 @@
 import { RuleError, type GameState, type PlayerId } from './types.js';
 
-/**
- * Rename a seat in a game in progress: a stand-in that takes over a dropped seat plays as "<name>-bot" or
- * "<name>-Delove" (the server's disconnect takeover). Not a rule of play: the board and turn order are unchanged.
- * Pure: returns a new state with the version bumped. Kept out of the GPU-mirrored engine.ts.
- */
 export function renameStandIn(state: GameState, id: PlayerId, name: string): GameState {
   const p = state.players.find((x) => x.id === id);
   if (!p) throw new RuleError('Unknown player');

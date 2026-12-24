@@ -9,8 +9,6 @@ import { HttpRiskApi, RiskHttpError, type RiskApi } from '@risk/mcp';
 import { seededRandom, type Agent } from '@risk/selfplay';
 import type { RiskServer } from '../../server/src/app.js';
 
-// branch.ts reads DELOVE_BRANCH_TRACE when it loads: set it first, then load Delove (vitest gives each test file its
-// own modules).
 const dir = mkdtempSync(join(tmpdir(), 'delove-notes-'));
 process.env.DELOVE_BRANCH_TRACE = join(dir, 'trace.jsonl');
 process.env.DELOVE_NOTES_TRACE_OWNED = '1';
@@ -28,7 +26,6 @@ function game(players: number, options: Record<string, unknown> = {}, seed = 3):
   return startGame(s).state;
 }
 
-/** Plays `moves` moves of the game with `agent` in every seat, noting each one; returns the notes. */
 function play(agent: Agent, noter: InstanceType<typeof Noter>, state: GameState, moves: number): Record<string, unknown>[] {
   const notes: Record<string, unknown>[] = [];
   for (let k = 0; k < moves && state.phase !== 'finished'; k++) {
@@ -57,7 +54,7 @@ describe('decision notes (notes.ts)', () => {
     const cut = capNote(big);
     expect(Buffer.byteLength(JSON.stringify(cut))).toBeLessThanOrEqual(MAX_NOTE_BYTES);
     expect((cut.top as unknown[]).length).toBeGreaterThan(5);
-    expect(cut.chosen).toBeUndefined(); // the move played was cut off
+    expect(cut.chosen).toBeUndefined();
     expect(cut.cut).toBe(1);
     const huge = capNote({ agent: 'y'.repeat(5000) });
     expect(huge).toEqual({ agent: 'y'.repeat(60), cut: 1 });
@@ -90,7 +87,7 @@ describe('decision notes (notes.ts)', () => {
     expect(top.every((t) => typeof t.m === 'string' && typeof t.s === 'number' && t.r === 2)).toBe(true);
     expect(n.chosen).toBeGreaterThanOrEqual(0);
     expect(n.chosen as number).toBeLessThan(top.length);
-    expect(notes.some((x) => x.br === 0)).toBe(true); // setup / teacher-only moves: nothing compared
+    expect(notes.some((x) => x.br === 0)).toBe(true);
   });
 
   it('two search seats in one process, back to back: each note has its own decision, and the trace stays empty', () => {
@@ -102,16 +99,15 @@ describe('decision notes (notes.ts)', () => {
     let checked = 0;
     for (let k = 0; k < 120 && state.phase !== 'finished'; k++) {
       const me = state.currentPlayer!;
-      const agent = me === 'p0' ? a : b; // the two seats take turns in the same process, as a --tournament child does
+      const agent = me === 'p0' ? a : b;
       const view = viewFor(state, me);
       noter.begin(agent);
       const action = chooseFromView(agent, view, me, seededRandom(k + 1))!;
       const seat = view.players.filter((p) => !p.isNeutral).findIndex((p) => p.id === me);
       const note = noter.note(agent, view, seat)!;
-      expect(statSync(process.env.DELOVE_BRANCH_TRACE!).size).toBe(0); // read and emptied: no line left for the next move
+      expect(statSync(process.env.DELOVE_BRANCH_TRACE!).size).toBe(0);
       expect(note.agent).toBe(me === 'p0' ? 'A' : 'B');
       if (Array.isArray(note.top) && typeof note.chosen === 'number' && (action.type === 'attack' || action.type === 'place')) {
-        // the option the note says was played is the move this seat sent
         const played = action.type === 'attack' ? `att ${action.from}>${action.to}` : `pl ${Object.keys(action.placements)[0]} ${Object.values(action.placements)[0]}`;
         expect((note.top as { m: string }[])[note.chosen].m).toBe(played);
         checked++;
@@ -149,8 +145,6 @@ describe('decision notes over the API (with #206 act notes)', () => {
     const recording: RiskApi = new Proxy(api, {
       get(t, k, r) {
         if (k === 'act') return (g: string, tok: string, a: Action, note?: unknown) => (sent.push(note), t.act(g, tok, a, note));
-        // 30 moves are enough (a random network can take long to finish a game): then the game "is gone", whichever
-        // comes first
         if (k === 'wait' && sent.length >= 30) return async () => Promise.reject(new RiskHttpError('enough moves', 404));
         return Reflect.get(t, k, r);
       },
@@ -162,13 +156,11 @@ describe('decision notes over the API (with #206 act notes)', () => {
     const logs: string[] = [];
     await playSeat({ api: recording, gameId: host.gameId, playerId: host.playerId, token: host.token, name: 'Delove', agent: net, paceMs: 0, log: (l) => logs.push(l),
       notes: new Noter(new Map([[net, { label: 'tiny@1', model: 'tiny@1', preset: null }]])) });
-    // The game is not seeded (the server deals it) and a random network can lose early, so the test does not count on
-    // a number of moves: it stops after 30 or when the game ends, and every move it made must have carried a valid note.
     expect(sent.length).toBeGreaterThanOrEqual(1);
     for (const n of sent) {
       expect(n).toMatchObject({ agent: 'tiny@1', model: 'tiny@1', preset: null, fog: false });
       expect(Buffer.byteLength(JSON.stringify(n))).toBeLessThanOrEqual(MAX_NOTE_BYTES);
     }
-    expect(logs.some((l) => l.includes('refused'))).toBe(false); // the server accepted every note
+    expect(logs.some((l) => l.includes('refused'))).toBe(false);
   }, 60_000);
 });

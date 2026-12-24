@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { summarizeTable, yardstick, yardstickMarkdown, type RecordLike } from '../src/roster-yardstick.js';
 
-// Records shaped as docs/game-records.md, with the house roster seats in room.roster (player id -> roster id, model).
 const rec = (id: string, order: string[], elims: [string, string | null][], roster: Record<string, string>): RecordLike => ({
   id,
   map: 'gen1-s1-p3-t15',
@@ -22,11 +21,11 @@ describe('the house roster yardstick (roster-yardstick.ts)', () => {
     expect(t1.seats[2].model).toBeUndefined();
     const y = yardstick([t1, t2], 'delove@12', 'a', 'b');
     expect(y.perVersion['delove@13']).toMatchObject({ tables: 2, wins: 1, kills: 2, roundsReached: 2, tournaments: 1, eliminatedBy: { zerg: 1 } });
-    expect(y.perVersion['delove@13'].relPlace).toBe(0.25); // first (0), then second of three (0.5)
-    expect(y.perVersion['delove@13'].points).toBe(1.5); // (+1 place + 2 kills) and (0 place + 0 kills), per table
+    expect(y.perVersion['delove@13'].relPlace).toBe(0.25);
+    expect(y.perVersion['delove@13'].points).toBe(1.5);
     expect(y.perVersion['delove@12']).toMatchObject({ tables: 2, wins: 0, eliminatedBy: { 'delove@13': 1, zerg: 1 } });
     expect(y.perName['Ada']).toMatchObject({ model: 'delove@13', tables: 2 });
-    expect(y.perVersion['zerg']).toBeUndefined(); // only roster versions get lines
+    expect(y.perVersion['zerg']).toBeUndefined();
     expect(y.ratings['delove@12']).toBe(0);
     expect(y.ratings['delove@13']).toBeGreaterThan(0);
     expect(yardstickMarkdown(y)).toContain('| delove@13 | 2 | 50% | 0.25 |');

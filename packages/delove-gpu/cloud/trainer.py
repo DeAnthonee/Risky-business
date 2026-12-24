@@ -1,27 +1,6 @@
-"""The training pod's side of `remote.py train` (runs on a RunPod pod with the network volume at /workspace).
-
-TRAINING ONLY. cloud/trainer.sh sets the pod up (the commit, PyTorch) and runs this with the uploaded JOB/job.json:
-
-    {"name": "c9", "candidate": "c9-candidate", "init": "delove@5" or null, "train": true,
-     "train_args": ["--epochs", "1.5", ...],
-     "data": [{"dataset": "c9-a1", "map": "classic", "suffix": ":value#0.3"}, ...]}   # train.py's --data, in order
-
-0. earlier cycles' datasets (every "data" entry not named <name>-...) are unpacked first, while generation may still
-   be playing; then the trainer waits for JOB/go.json, which remote.py writes once generation is done:
-     {"steps": {"a1": {"dataset": "c9-a1", "maps": ["classic"], "parts": [{"tar": "incoming/c9/<pod>.tar.gz",
-                                                                            "member": "lanes/0/a1/<key>"}, ...]}}}
-   or {"abort": "<why>"}.
-1. merge: every step of "steps" whose datasets are not on the volume yet is merged from the generation pods' archives
-   (VOLUME/incoming/<name>/<pod>.tar.gz, lane after lane in the order remote.py merged them at home, so the folder is
-   the one a home merge writes), and each of its maps is kept on the volume as VOLUME/datasets/<dataset>/<map>.tar.gz
-   for later cycles; the incoming archives are then deleted.
-2. fetch: every dataset of "data" is unpacked from the volume onto the pod's own disk (WORK/data/<dataset>/<map>).
-3. train: train.py with the cycle's arguments (cycle.sh's), then export_onnx.py; JOB/result.tar.gz holds only
-   <candidate>.pt, .json, .onnx, .value.onnx and train.log (the arrays never leave the volume and the pod).
-
-JOB/status: preparing, training, packing, done, or failed: <why>. Standard library and NumPy (and train.py's PyTorch).
-"""
 from __future__ import annotations
+
+__doc__ = "The training pod's side of `remote.py train` (runs on a RunPod pod with the network volume at /workspace)."
 
 import argparse
 import json
@@ -46,7 +25,6 @@ def fast() -> bool:
 
 
 def unpack(tar: Path, dest: Path, members: list[str] | None = None):
-    """Extract `tar` (gzip) into dest; `members`: only these paths (directories with everything under them)."""
     dest.mkdir(parents=True, exist_ok=True)
     if fast():
         cmd = f"pigz -dc {sh(tar)} | tar -xf - -C {sh(dest)}" + "".join(" " + sh(m) for m in members or [])
@@ -61,7 +39,6 @@ def unpack(tar: Path, dest: Path, members: list[str] | None = None):
 
 
 def pack(parent: Path, name: str, out: Path):
-    """parent/name as out (tar, gzip -1), written to out.part and renamed, so a half-written archive is never used."""
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_name(out.name + ".part")
     if fast():
@@ -79,8 +56,6 @@ def sh(p) -> str:
 
 
 def merge_steps(job: dict, volume: Path, work: Path) -> list[str]:
-    """Step 1: the steps whose datasets are not on the volume yet, merged from the incoming archives. Returns the
-    datasets it wrote."""
     from merge import merge_step
 
     done = []
@@ -91,8 +66,6 @@ def merge_steps(job: dict, volume: Path, work: Path) -> list[str]:
             continue
         inc = work / "incoming" / step
         shutil.rmtree(inc, ignore_errors=True)
-        # each part's folder in its archive: "member" (one configuration: lanes/<lane>/<step>/<key>), or, in a manifest
-        # written before configurations were delivered one by one, lanes/<lane>/<step>
         member = lambda p: p.get("member") or f"lanes/{p['lane']}/{step}"  # noqa: E731
         by_tar: dict[str, list[str]] = {}
         for p in s["parts"]:
@@ -119,13 +92,12 @@ def merge_steps(job: dict, volume: Path, work: Path) -> list[str]:
         done.append(ds)
     names = {Path(p["tar"]).parent for s in job.get("steps", {}).values() for p in s["parts"]}
     if all(all((volume / "datasets" / s["dataset"] / f"{m}.tar.gz").exists() for m in s["maps"]) for s in job.get("steps", {}).values()):
-        for n in names:  # every step is kept as datasets/; the per-pod archives (and failed pods' leftovers) go
+        for n in names:
             shutil.rmtree(volume / n, ignore_errors=True)
     return done
 
 
 def fetch(job: dict, volume: Path, work: Path, only=lambda d: True) -> list[str]:
-    """Step 2: train.py's --data arguments, each dataset unpacked from the volume onto the pod's disk (`only`: these)."""
     args, have = [], set()
     for d in filter(only, job["data"]):
         folder = work / "data" / d["dataset"] / d["map"]
@@ -198,7 +170,7 @@ def main(argv=None) -> int:
                     t.add(Path(f"{cand}{suffix}"), arcname=f"{job['candidate']}{suffix}")
                 t.add(jobdir / "train.log", arcname="train.log")
             (jobdir / "result.tar.gz.part").replace(jobdir / "result.tar.gz")
-        shutil.rmtree(jobdir / "models", ignore_errors=True)  # the private init model
+        shutil.rmtree(jobdir / "models", ignore_errors=True)
         status("done")
         return 0
     except BaseException as e:  # noqa: BLE001 - the status is how remote.py learns of it

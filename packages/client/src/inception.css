@@ -1,4 +1,3 @@
-/* The nested ("Inception") tournament view. */
 .inception {
   display: flex;
   flex-direction: column;
@@ -118,7 +117,6 @@
   margin: 0;
 }
 
-/* The nested tournament page around the view. */
 .nested-tournament {
   display: flex;
   flex-direction: column;
@@ -179,7 +177,6 @@
 .nested-bracket h3 {
   margin: 12px 0 6px;
 }
-/* The live globe (GlobeMap.tsx LiveGlobe): same frame as the flat view. */
 .inception-globe {
   position: relative;
   width: 100%;
@@ -189,7 +186,6 @@
   border-radius: 12px;
   overflow: hidden;
 }
-/* Live globe (GlobeMap.tsx LiveGlobe): a table's name over its patch; the focused one in gold. */
 .live-globe-label {
   font-size: 11px;
   font-weight: 700;
@@ -202,7 +198,6 @@
   color: #f2c14e;
   font-size: 13px;
 }
-/* Entrant names on a nested tournament's page: buttons that find the entrant on the globe. */
 .entrant-link {
   all: unset;
   cursor: pointer;
@@ -219,7 +214,6 @@
   outline-offset: 2px;
   border-radius: 3px;
 }
-/* What a click on a name found ("X is out: round 2, at Fennoscandia"); empty most of the time. */
 .entrant-toast:empty {
   display: none;
 }

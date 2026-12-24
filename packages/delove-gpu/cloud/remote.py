@@ -1,47 +1,6 @@
-"""Play a cycle's GPU steps on rented cloud GPUs (RunPod), and leave their training arrays and gpu.json exactly where a
-local GPU step leaves them (DATA/<name>-<step>/<map>/, OUT/<step>/gpu.json and gpu.log).
-
-TRAINING ONLY, run from the training PC. The tables are split by configuration (map, seats, settings: the unit
-`delove_gpu.generate` plays in one engine) over lanes, a lane being one generate process on one GPU (pods x GPUs per
-pod x processes per GPU). Each configuration plays whole on one lane, with the same tables, seed and branch settings as
-at home, so its games are the same games (tests/dataset_compare.py checks it); configurations are assigned
-longest-first by their measured cost (the "games in s (batch B)" lines of earlier gpu.log files).
-
-    # the plan and its estimated cost (no pods, no key needed)
-    python cloud/remote.py plan --name c7 --step big=packages/delove/scripts/cycles/c7-big.jobs --lanes 6 \\
-        --timings runs/delove/c6/big/gpu.log
-    # the same, then launch, wait, download, merge and terminate (needs RUNPOD_API_KEY in the environment)
-    python cloud/remote.py run --name c7 --step big=... --pods 6 --models models/delove --data data/delove \\
-        --out runs/delove/c7 --max-gpu-hours 6 --yes -- --seed 307 --ranker delove@3 --teacher jacob-sensei@1 ...
-    python cloud/remote.py pods                   # this account's delove-* pods, running or not
-    python cloud/remote.py terminate --all        # terminate every delove-* pod (after a crash of this script)
-    # train a candidate on one cloud GPU from a network volume (README "Cloud training"; train.py's arguments after --)
-    python cloud/remote.py train --name c9 --candidate c9-candidate --init delove@5 --models models/delove --out runs/delove/c9 \
-        --volume <id> --data c9-a1/classic --data c6-big/world#0.3 --yes -- --epochs 1.5 --amp
-    python cloud/remote.py volume info <id>       # or: volume create --dc EU-RO-1 --size 50 [--yes]
-
-Everything after `--` goes to delove_gpu.generate unchanged (cycle.sh builds it as for a local GPU step).
-
-One bad pod never sinks the run: a pod that is not reachable in time, fails its upload or start, or ends with lanes
-unplayed is terminated and replaced (--replacements, --ready-minutes). Every configuration is its own generate run
-with its own gpu.json, and each one that finishes is kept (OUT/remote/units/<step>/<key>/), also from a pod cut at its
-time limit (it is told to pack what it finished first): a step is merged once all its configurations are kept, and
-running the same command again plays only the missing ones (OUT/<step>/gpu.partial.json lists them;
---accept-partial merges what there is). The run exits 1 when a step is left incomplete.
-
-The time limit is per planned pod (a slot): --max-gpu-hours / (pods x GPUs) of billed pod time, counted from the
-moment each pod is rented (a pod that RunPod only places late loses nothing); a replacement gets what its slot has
-left. Before launching, RunPod's stock of the GPU type is read (--capacity-wait: wait for it; nothing is billed
-while waiting); a pod RunPod cannot place is asked for again every minute for up to --capacity-wait minutes.
-
-Pods end on every path: this script terminates each pod as soon as its arrays are downloaded, and every pod it
-created on failure, timeout or Ctrl+C (and the ids are kept in OUT/remote/pods.json for `terminate`). Inside each pod
-a watchdog terminates it at its slot's deadline even if this script dies (runpodctl, with the pod's own key). The
-API key is read from RUNPOD_API_KEY and only ever sent in the Authorization header: never printed or written.
-The models are uploaded only to these pods; the worker deletes them once its games are played and terminating a pod
-destroys its disk.
-"""
 from __future__ import annotations
+
+__doc__ = "Play a cycle's GPU steps on rented cloud GPUs (RunPod), and leave their training arrays and gpu.json exactly where a"
 
 import argparse
 import datetime as dt
@@ -68,33 +27,29 @@ from delove_gpu.fingerprint import REPO  # noqa: E402
 
 API = "https://rest.runpod.io/v1"
 PREFIX = "delove-"
-USER_AGENT = "delove-gpu-cloud/1"  # RunPod's Cloudflare refuses urllib's own (403, error 1010)
+USER_AGENT = "delove-gpu-cloud/1"
 GPU_4090 = "NVIDIA GeForce RTX 4090"
-MOUNT = "/workspace"  # where a pod mounts the network volume
-VOL = MOUNT + "/delove"  # this tooling's folder on it: incoming/<name>/<pod>.tar.gz, datasets/<dataset>/<map>.tar.gz
-IMAGE = "runpod/pytorch:1.4.1-cu1281-torch291-ubuntu2204"  # the worker installs the training PC's torch on top
-SETUP_MIN = 10.0  # pod start, npm, pip and upload, before the first game (minutes; measure and adjust)
-COMPILE_S = 60.0  # one NVRTC compile per configuration when its kernel is not in the uploaded cache
-WAVE_EXP = 0.3  # a configuration's time grows ~games^0.3 (a lockstep step costs far less than in proportion to its games)
+MOUNT = "/workspace"
+VOL = MOUNT + "/delove"
+IMAGE = "runpod/pytorch:1.4.1-cu1281-torch291-ubuntu2204"
+SETUP_MIN = 10.0
+COMPILE_S = 60.0
+WAVE_EXP = 0.3
 TIMING = re.compile(r"^\s{2}(\S+/\d+p(?: \{.*\})?(?: \[[^\]]*\])?): (\d+) games in ([\d.]+)s \(batch (\d+)\)\s*$")
 
 
-# ---- the plan -------------------------------------------------------------------------------------------------------
 @dataclass
 class Unit:
-    """One configuration of one step (generate.engine_group): generate plays its tables in one engine."""
     step: str
     label: str
     tables: list
     games: int
     minutes: float
     measured: bool
-    key: str = ""  # what the unit plays (tables, generate arguments, mirror code): its folder name on the pod and at home
+    key: str = ""
 
 
 def unit_keys(units: list, gen_args: list[str], commit: str):
-    """Each unit's key: a hash of its step, tables, the generate arguments and the code the pods run (the trees of the
-    packages generate reads), so a unit kept by an earlier run is reused only for exactly the same games."""
     import hashlib
 
     trees = subprocess.run(["git", "rev-parse", *(f"{commit}:packages/{p}" for p in ("delove-gpu", "engine", "selfplay", "delove"))],
@@ -117,7 +72,6 @@ class Lane:
 
 
 def read_timings(paths: list[str]) -> dict[str, tuple[int, float]]:
-    """{config label: (games, seconds)} from gpu.log files (later files win)."""
     out = {}
     for p in paths:
         for line in Path(p).read_text(encoding="utf8", errors="replace").splitlines():
@@ -128,20 +82,19 @@ def read_timings(paths: list[str]) -> dict[str, tuple[int, float]]:
 
 
 def estimate(label: str, games: int, timings: dict, cached: bool) -> tuple[float, bool]:
-    """Minutes for `games` games of a configuration on one lane (the training PC's RTX 4060 speed)."""
     from delove_gpu.config import engine_facts
 
     extra = 0 if cached else COMPILE_S
     if label in timings:
         g0, s0 = timings[label]
         return (s0 * (games / g0) ** WAVE_EXP + extra) / 60, True
-    base = label.split(" ")[0]  # same map and table size, other settings
+    base = label.split(" ")[0]
     near = [s * (games / g) ** WAVE_EXP for k, (g, s) in timings.items() if k.split(" ")[0] == base]
     if near:
         return (sum(near) / len(near) + extra) / 60, False
     m, seats = base.split("/")
     T = engine_facts()["maps"][m]["territories"]
-    return (60 + 2.5 * T * int(seats[:-1]) * (games / 500) ** WAVE_EXP + extra) / 60, False  # a guess from the board size
+    return (60 + 2.5 * T * int(seats[:-1]) * (games / 500) ** WAVE_EXP + extra) / 60, False
 
 
 def make_units(steps: list[tuple[str, str]], only: set[str] | None, timings: dict, cached: bool) -> list[Unit]:
@@ -164,8 +117,6 @@ def make_units(steps: list[tuple[str, str]], only: set[str] | None, timings: dic
 
 
 def assign(units: list[Unit], pods: int, gpus: int, procs: int, share: float) -> list[Lane]:
-    """Longest configuration first onto the least-loaded lane. `share`: how much slower each of `procs` lanes sharing a
-    GPU runs than one alone (1 = no slowdown; procs = full time-slicing)."""
     lanes = [Lane(i, i // (gpus * procs), (i // procs) % gpus) for i in range(pods * gpus * procs)]
     slow = 1 + (share - 1) * (procs > 1)
     for u in sorted(units, key=lambda u: -u.minutes):
@@ -175,21 +126,19 @@ def assign(units: list[Unit], pods: int, gpus: int, procs: int, share: float) ->
 
 
 def print_plan(lanes: list[Lane], pods: int, gpus: int, price: float, speed: float) -> tuple[float, float]:
-    """Prints the lanes; returns (estimated wall minutes, GPU-hours)."""
     for lane in lanes:
         print(f"lane {lane.index} (pod {lane.pod}, GPU {lane.gpu}): {lane.minutes / speed:.0f} min")
         for u in lane.units:
             print(f"    {u.step:10s} {u.label:70s} {u.games:6d} games  {u.minutes / speed:6.1f} min{'' if u.measured else ' (guess)'}"
                   f"  [{','.join(t.name for t in u.tables)}]")
     play = max(lane.minutes for lane in lanes) / speed
-    wall = SETUP_MIN + play + 5  # + packing and download
+    wall = SETUP_MIN + play + 5
     gpu_hours = pods * gpus * wall / 60
     print(f"\n{pods} pod(s) x {gpus} GPU(s): about {wall:.0f} min wall ({play:.0f} min of games, the longest lane), "
           f"{gpu_hours:.2f} GPU-hours, about ${gpu_hours * price:.2f} at ${price:.2f}/GPU-hour")
     return wall, gpu_hours
 
 
-# ---- RunPod -----------------------------------------------------------------------------------------------------------
 class RunPodError(RuntimeError):
     pass
 
@@ -200,7 +149,6 @@ def api(method: str, path: str, body: dict | None = None):
         raise SystemExit("RUNPOD_API_KEY is not set (the RunPod API key, in the environment only)")
     req = urllib.request.Request(API + path, method=method, data=None if body is None else json.dumps(body).encode(),
                                  headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
-                                          # RunPod's Cloudflare refuses urllib's default agent (HTTP 403, error code 1010)
                                           "User-Agent": USER_AGENT})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
@@ -216,10 +164,6 @@ GRAPHQL = "https://api.runpod.io/graphql"
 
 
 def gpu_stock(gpu_types: list[str], cloud: str, gpus: int) -> dict[str, dict | None]:
-    """RunPod's stock of each GPU type ({"stockStatus": "High" | "Medium" | "Low" | None, ...}) for a pod of `gpus`
-    GPUs in `cloud`, from its GraphQL API (the REST API has no stock); None for a type it does not report. Read-only:
-    nothing is rented. (Checked 2026-10-21: typed GraphQL variables get HTTP 400 here, so the values are inline, and
-    maxUnreservedGpuCount comes back null: stockStatus is what counts.)"""
     key = os.environ.get("RUNPOD_API_KEY")
     if not key:
         raise SystemExit("RUNPOD_API_KEY is not set (the RunPod API key, in the environment only)")
@@ -245,8 +189,6 @@ def in_stock(stock: dict[str, dict | None]) -> bool:
 
 
 def wait_for_stock(args) -> bool:
-    """Before renting anything: is any of --gpu-type in stock? Waits up to --capacity-wait minutes (polling each
-    minute, nothing billed). A stock read that fails is reported and the run goes on (creating a pod is the real test)."""
     types = [g.strip() for g in args.gpu_type.split(",")]
     t0 = time.time()
     said = 0.0
@@ -256,7 +198,7 @@ def wait_for_stock(args) -> bool:
         except RunPodError as e:
             print(f"capacity check skipped ({e})", flush=True)
             return True
-        if not said or time.time() - said >= 600 or in_stock(stock):  # every 10 minutes while waiting
+        if not said or time.time() - said >= 600 or in_stock(stock):
             said = time.time()
             print("RunPod stock: " + ", ".join(f"{g}: {(v or {}).get('stockStatus') or 'none'}" for g, v in stock.items()), flush=True)
         if in_stock(stock):
@@ -267,7 +209,6 @@ def wait_for_stock(args) -> bool:
 
 
 def volume_info(volume_id: str) -> dict:
-    """{id, name, size, dataCenterId} of a network volume of this account."""
     r = api("GET", f"/networkvolumes/{volume_id}")
     if not r.get("dataCenterId"):
         raise SystemExit(f"network volume {volume_id}: no data center in RunPod's answer")
@@ -275,8 +216,6 @@ def volume_info(volume_id: str) -> dict:
 
 
 def watchdog_cmd(deadline_s: int) -> list[str]:
-    """The pod's start command: a watchdog that terminates the pod at the deadline (with runpodctl and the pod's own
-    key, so it works even if the training PC is gone), then the image's own start script (sshd with PUBLIC_KEY)."""
     w = (f"(sleep {deadline_s}; echo \"deadline $(date)\"; runpodctl remove pod \"$RUNPOD_POD_ID\" || runpodctl pod delete \"$RUNPOD_POD_ID\")"
          " >> /root/watchdog.log 2>&1 &"
          " echo \"watchdog: runpodctl $(command -v runpodctl || echo MISSING), pod key ${RUNPOD_API_KEY:+set}\" >> /root/watchdog.log;"
@@ -294,8 +233,8 @@ class Pod:
     started: float = 0.0
     ended: float = 0.0
     state: str = "starting"
-    gone: bool = False  # terminated
-    dead: int = 0  # polls in a row that found no worker process
+    gone: bool = False
+    dead: int = 0
     lanes: list = field(default_factory=list)
 
 
@@ -303,9 +242,9 @@ def create_pod(name: str, args, pub: str, deadline_s: int, volume: dict | None =
     body = {"name": name, "imageName": args.image, "gpuTypeIds": [g.strip() for g in args.gpu_type.split(",")], "gpuTypePriority": "custom",
             "gpuCount": args.gpus, "cloudType": args.cloud,
             "containerDiskInGb": args.disk_gb, "volumeInGb": 0, "ports": ["22/tcp"], "supportPublicIp": True,
-            "env": {"PUBLIC_KEY": pub, "SSH_PUBLIC_KEY": pub},  # no allowedCudaVersions: any value refuses every placement (worker.sh checks the driver)
+            "env": {"PUBLIC_KEY": pub, "SSH_PUBLIC_KEY": pub},
             "dockerStartCmd": watchdog_cmd(deadline_s)}
-    if volume:  # the network volume (mounted at /workspace) pins the pod to the volume's data center
+    if volume:
         body.update({"networkVolumeId": volume["id"], "dataCenterIds": [volume["dataCenterId"]], "volumeMountPath": MOUNT})
     r = api("POST", "/pods", body)
     return Pod(r["id"], name, float(r.get("costPerHr") or 0), started=time.time())
@@ -322,7 +261,6 @@ def terminate(pod: Pod):
         print(f"  WARNING: could not terminate pod {pod.id}: {e} -- run `remote.py terminate --all`", flush=True)
 
 
-# ---- SSH ------------------------------------------------------------------------------------------------------------
 class Ssh:
     def __init__(self, work: Path):
         self.key = work / "ssh_key"
@@ -345,12 +283,8 @@ class Ssh:
             raise RuntimeError(f"ssh {pod.name}: {cmd[:80]!r} failed: {r.stderr.strip()[:300]}")
         return r.stdout
 
-    # Files go through a plain ssh stream, not scp: OpenSSH 9's scp speaks SFTP, and RunPod's PyTorch image closed the
-    # channel mid-upload ("Couldn't send packet: Broken pipe"). The size is checked on the other side.
     def put(self, pod: Pod, local: Path, remote: str, timeout: float = 3600):
         q = shlex.quote(remote)
-        # A pod's sshd can drop the first connections while it finishes starting (ssh exits 255): retry the whole
-        # upload a few times before giving up on the run.
         for attempt in range(4):
             try:
                 with open(local, "rb") as f:
@@ -368,7 +302,7 @@ class Ssh:
 
     def get(self, pod: Pod, remote: str, local: Path, timeout: float = 4 * 3600):
         q = shlex.quote(remote)
-        size = int(self.run(pod, f"stat -Lc %s {q}").strip())  # -L: out.tar.gz may link to the network volume
+        size = int(self.run(pod, f"stat -Lc %s {q}").strip())
         with open(local, "wb") as f:
             subprocess.run([self.exe, *self.opts("-p", pod), f"root@{pod.ip}", f"cat {q}"], stdout=f, check=True, timeout=timeout)
         if local.stat().st_size != size:
@@ -380,7 +314,6 @@ class Ssh:
 
 
 def ready(pod: Pod, ssh: Ssh) -> bool:
-    """One look (no waiting): the pod has a public IP and port 22 mapped, and its sshd answers."""
     try:
         r = api("GET", f"/pods/{pod.id}")
     except RunPodError:
@@ -396,25 +329,20 @@ def ready(pod: Pod, ssh: Ssh) -> bool:
         return False
 
 
-# ---- the job a pod gets --------------------------------------------------------------------------------------------------
 def table_line(t) -> str:
-    agents = ",".join(t.agents) + (">" + ",".join(t.stage) if t.stage else "")  # a stage table's lead-in>stage agents
-    if t.split:  # a ratio-scenario table: split:SHARES>stage agents (the table size is maxPlayers in its options)
+    agents = ",".join(t.agents) + (">" + ",".join(t.stage) if t.stage else "")
+    if t.split:
         agents = "split:" + "/".join(map(str, t.split)) + ">" + ",".join(t.stage)
     return " ".join([t.name, str(t.games), agents, *([str(t.start)] if t.start else []), json.dumps(t.options, separators=(",", ":"))])
 
 
 def needed_models(units: list[Unit], gen_args: list[str], models: Path) -> list[Path]:
-    """The .pt of every network seat and the ranker, and every teacher's .json (delove-teacher@N, jacob-sensei@N: small;
-    generate picks the newest delove-teacher@N.json as rollout teacher when --teacher is not given). Nothing else of the
-    models folder leaves the training PC."""
     from delove_gpu.generate import is_branch
     from delove_gpu.teacher import is_teacher
 
     agents = {a for u in units for t in u.tables for a in t.agents + (t.stage or [])}
     arg = lambda k: gen_args[gen_args.index(k) + 1] if k in gen_args else None  # noqa: E731
     ranker = arg("--ranker") or "delove@2"
-    # the network playing the rollouts (--rollout MODEL[:self], or --rollout-net MODEL for the comparison seats)
     rollout = (arg("--rollout") or "").partition(":")[0] or arg("--rollout-net")
     nets = {a for a in agents | {ranker} | ({rollout} if rollout else set()) if not is_branch(a) and not is_teacher(a)}
     files = [models / f"{a}.pt" for a in sorted(nets)] + sorted(p for p in models.glob("*.json") if is_teacher(p.stem))
@@ -425,8 +353,6 @@ def needed_models(units: list[Unit], gen_args: list[str], models: Path) -> list[
 
 
 def lane_script(lane: Lane, gen_args: list[str]) -> str:
-    """One generate run per configuration (unit), each with its own folder and gpu.json, so a lane cut at its time
-    limit still delivers every configuration it finished."""
     lines = ["#!/usr/bin/env bash", "set -uo pipefail", f"export CUDA_VISIBLE_DEVICES={lane.gpu}"]
     args = " ".join(shlex.quote(a) for a in gen_args)
     for u in lane.units:
@@ -451,9 +377,9 @@ def build_upload(work: Path, pod_index: int, lanes: list[Lane], gen_args: list[s
         shutil.copyfile(m, stage / "models" / m.name)
     if cache and cache.is_dir():
         (stage / "cache").mkdir()
-        for c in cache.glob("*.cubin"):  # the odds tables (240 MB) are built on the pod, once, in about two minutes
+        for c in cache.glob("*.cubin"):
             shutil.copyfile(c, stage / "cache" / c.name)
-    (stage / "worker.sh").write_bytes((HERE / "worker.sh").read_bytes().replace(b"\r\n", b"\n"))  # a CRLF checkout
+    (stage / "worker.sh").write_bytes((HERE / "worker.sh").read_bytes().replace(b"\r\n", b"\n"))
     (stage / "job.json").write_text(json.dumps({"torch": torch_version, "verify": verify, "allowUnverified": "--allow-unverified" in gen_args,
                                                 "commit": commit, "volume": volume_tar and f"{VOL}/{volume_tar}", "home": home}),
                                     encoding="utf8")
@@ -466,7 +392,7 @@ def build_upload(work: Path, pod_index: int, lanes: list[Lane], gen_args: list[s
     with tarfile.open(tar, "w") as t:
         for p in sorted(stage.iterdir()):
             t.add(p, arcname=p.name)
-    shutil.rmtree(stage)  # the staged copy of the models
+    shutil.rmtree(stage)
     return tar
 
 
@@ -482,7 +408,6 @@ def extract(tar: Path, dest: Path):
             t.extractall(dest)
 
 
-# ---- run --------------------------------------------------------------------------------------------------------------
 def git_check(commit: str):
     dirty = subprocess.run(["git", "status", "--porcelain", "--", "packages/delove-gpu", "packages/engine/src", "packages/selfplay/src"],
                            cwd=REPO, capture_output=True, text=True).stdout.strip()
@@ -490,30 +415,24 @@ def git_check(commit: str):
         print(f"WARNING: uncommitted changes the pods will not have (they run {commit}):\n{dirty}")
 
 
-# worker.sh's status when every lane failed within seconds and none delivered anything: the code, the models or the
-# arguments, not the host, so a replacement would fail the same way (2026-10-22: 14 replacements for nothing)
 SYSTEMATIC = "failed: systematic:"
 
 
 @dataclass
 class Slot:
-    """One planned pod's share of the lanes. A pod that never becomes reachable, fails its upload or start, or ends
-    with lanes unplayed is terminated and a replacement takes over what is left (at most --replacements times)."""
     k: int
     lanes: list
     tries: int = 0
     pod: Pod | None = None
     retry_at: float = 0.0
     create_fails: int = 0
-    no_pod_since: float = 0.0  # when RunPod first could not place this slot's pod (0: it could)
-    billed: float = 0.0  # seconds of the slot's earlier pods (each billed from its creation)
+    no_pod_since: float = 0.0
+    billed: float = 0.0
     done: bool = False
     failed: str = ""
 
 
 def unit_dir(work: Path, u: Unit) -> Path:
-    """Where a delivered configuration is kept (its data/, gpu.json, gpu.log; member.txt and volume.txt for a volume
-    run): OUT/remote/units/<step>/<key>, across runs, until its step is merged."""
     return work / "units" / u.step / u.key
 
 
@@ -522,15 +441,11 @@ def delivered(work: Path, u: Unit) -> bool:
 
 
 def todo(work: Path, lane: Lane) -> Lane | None:
-    """The lane with only the configurations it has not delivered yet (None when it has delivered all of them)."""
     units = [u for u in lane.units if not delivered(work, u)]
     return Lane(lane.index, lane.pod, lane.gpu, units) if units else None
 
 
 def collect(work: Path, slot: Slot, tar: Path, volume_tar: str | None = None) -> int:
-    """Keep every configuration of a pod's out.tar.gz that delivered its gpu.json, as work/units/<step>/<key> (with a
-    network volume, volume.txt names the archive on it that holds its arrays and member.txt its path in there).
-    Returns how many were kept."""
     tmp = work / f"attempt-{slot.k}-{slot.tries}"
     shutil.rmtree(tmp, ignore_errors=True)
     extract(tar, tmp)
@@ -540,7 +455,7 @@ def collect(work: Path, slot: Slot, tar: Path, volume_tar: str | None = None) ->
         if (tmp / f).exists():
             shutil.copyfile(tmp / f, dest / f)
     kept = 0
-    for d in sorted((tmp / "lanes").glob("*/*/*")):  # lanes/<lane>/<step>/<key>
+    for d in sorted((tmp / "lanes").glob("*/*/*")):
         if d.is_dir() and (d / "gpu.json").exists():
             target = work / "units" / d.parent.name / d.name
             shutil.rmtree(target, ignore_errors=True)
@@ -592,11 +507,9 @@ def run(args, gen_args: list[str]):
 
     torch_version = args.torch or md.version("torch")
     model_files = needed_models(units, gen_args, Path(args.models))
-    if args.verify:  # verify.py's CPU side plays the rankers' ONNX exports (and the GPU side their .pt): its --ranker, and
-        # the matrix suites' own (tests/matrix.py NETP)
+    if args.verify:
         va = shlex.split(args.verify)
         netp = re.search(r'NETP = "[^"]*", "([^"]+)"', (PKG / "tests" / "matrix.py").read_text(encoding="utf8")).group(1)
-        # and verify.py --model's network (give it as /root/job/models/<id>.pt): its .pt, .onnx and .json (fog inputs)
         vm = [Path(va[va.index("--model") + 1]).stem] if "--model" in va else []
         for vr in dict.fromkeys([va[va.index("--ranker") + 1] if "--ranker" in va else "delove@2", netp, *vm]):
             model_files += [Path(args.models) / f"{vr}{ext}" for ext in (".onnx", ".pt") if Path(args.models, f"{vr}{ext}") not in model_files]
@@ -607,11 +520,8 @@ def run(args, gen_args: list[str]):
     if vol:
         print(f"network volume {vol['id']} in {vol['dataCenterId']}: the arrays go to {VOL}/incoming/{args.name}/"
               + ("" if home == "small" else " and are downloaded too"), flush=True)
-    for old in list(work.glob("pod-*")) + list(work.glob("attempt-*")):  # a previous run's pods (its kept units are in units/)
+    for old in list(work.glob("pod-*")) + list(work.glob("attempt-*")):
         shutil.rmtree(old, ignore_errors=True)
-    # The hard limit: no more pods run at once than the plan has, and each slot (planned pod) gets the cap's share of
-    # billed pod time, counted from each pod's creation: a pod RunPod places late loses nothing, a replacement gets only
-    # what its slot has left, and the pod's own watchdog ends it 15 minutes after its share, whatever happens here.
     share_s = args.max_gpu_hours * 3600 / (len(pods_used) * args.gpus)
     ssh = Ssh(work)
     pods: list[Pod] = []
@@ -620,7 +530,7 @@ def run(args, gen_args: list[str]):
     t0 = time.time()
     stamp = dt.datetime.now().strftime("%m%d-%H%M")
     verify = shlex.split(args.verify) if args.verify else None
-    eta_file = work / "eta"  # the estimated end, for `remote.py train --eta` (it rents its pod a little before)
+    eta_file = work / "eta"
     eta_file.write_text(f"{t0 + wall * 60:.0f}\n", encoding="utf8")
 
     def eta():
@@ -635,25 +545,21 @@ def run(args, gen_args: list[str]):
     def save():
         ledger.write_text(json.dumps([p.__dict__ for p in pods], indent=1), encoding="utf8")
 
-    systematic: list[str] = []  # a pod whose every lane failed at once (worker.sh): no more pods for this run
+    systematic: list[str] = []
 
     def give_up(slot: Slot, why: str):
         slot.failed = why
         print(f"  slot {slot.k}: giving up ({why})", flush=True)
 
     def left_s(slot: Slot) -> float:
-        """The slot's billed time still to spend (its current pod counts from its creation)."""
         return share_s - slot.billed - (time.time() - slot.pod.started if slot.pod else 0.0)
 
     def retire(slot: Slot):
-        """The slot's pod is gone: its billed time counts against the slot."""
         p = slot.pod
         slot.billed += (p.ended or time.time()) - p.started
         slot.pod = None
 
     def cut(slot: Slot):
-        """The slot's time is spent: the pod packs the configurations it finished (worker.sh --salvage), they are
-        downloaded and kept, and the pod is terminated."""
         p = slot.pod
         kept = 0
         if p.state == "running" and p.ip:
@@ -678,8 +584,6 @@ def run(args, gen_args: list[str]):
                       f"{kept} finished configuration(s) kept")
 
     def drop(slot: Slot, why: str):
-        """The slot's pod failed: terminate it; a replacement takes over what is left at a later pass, and only once the
-        old pod is really gone (a DELETE that failed is retried each pass), so no slot ever pays for two pods."""
         p = slot.pod
         print(f"  pod {p.name}: {why}", flush=True)
         if p.ip and not p.gone:
@@ -720,7 +624,6 @@ def run(args, gen_args: list[str]):
             p = create_pod(f"{PREFIX}{args.name}-{stamp}-{slot.k}" + (f"r{slot.tries - 1}" if slot.tries > 1 else ""), args, ssh.pub,
                            int(remaining + 900), vol)
         except RunPodError as e:
-            # Nothing was rented, so nothing is billed: ask again each minute, up to --capacity-wait minutes.
             slot.tries -= 1
             slot.create_fails += 1
             slot.no_pod_since = slot.no_pod_since or time.time()
@@ -744,7 +647,7 @@ def run(args, gen_args: list[str]):
         try:
             ssh.put(p, tar, "/root/upload.tar")
         finally:
-            tar.unlink(missing_ok=True)  # it holds the models
+            tar.unlink(missing_ok=True)
         ssh.run(p, "mkdir -p /root/job && tar -xf /root/upload.tar -C /root/job && rm /root/upload.tar && "
                    "(setsid nohup bash /root/job/worker.sh /root/job > /root/job/worker.out 2>&1 < /dev/null &)")
         p.state = "running"
@@ -769,7 +672,7 @@ def run(args, gen_args: list[str]):
             save()
         else:
             drop(slot, state if state != "done" else "done, but some lanes delivered nothing")
-            if state.startswith(SYSTEMATIC):  # the same cause would sink every replacement: stop renting
+            if state.startswith(SYSTEMATIC):
                 systematic.append(state)
                 give_up(slot, f"no replacement: {state}")
 
@@ -803,14 +706,14 @@ def run(args, gen_args: list[str]):
                     continue
                 try:
                     status = ssh.run(p, "cat /root/job/status 2>/dev/null || echo missing; pgrep -f '[w]orker.sh' >/dev/null && echo alive || echo dead; for f in /root/job/lanes/*/*/*/gpu.log; do [ -f \"$f\" ] &&"
-                                        " echo \"$f: $(grep -a ' step \\| games in ' \"$f\" | tail -n1 | cut -c1-160)\"; done; true", timeout=60)  # true: no gpu.log yet is not a failed poll
+                                        " echo \"$f: $(grep -a ' step \\| games in ' \"$f\" | tail -n1 | cut -c1-160)\"; done; true", timeout=60)
                 except (RuntimeError, subprocess.TimeoutExpired) as e:
                     print(f"  {p.name}: {e}", flush=True)
                     continue
                 lines = status.splitlines()
                 state = lines[0] if lines else "?"
                 if state != "done" and not state.startswith("failed") and len(lines) > 1 and lines[1] == "dead":
-                    p.dead += 1  # twice in a row (a minute): the worker is gone without a status
+                    p.dead += 1
                     if p.dead >= 2:
                         state = f"failed: the worker stopped while {state}"
                 else:
@@ -853,18 +756,12 @@ def run(args, gen_args: list[str]):
 
 def merge_all(args, steps, units: list[Unit], work: Path, pods: list[Pod], seconds: float, vol: dict | None = None,
               home: str = "full") -> int:
-    """Each step whose configurations are all kept (OUT/remote/units/): its gpu.json and gpu.log in OUT/<step>/, its
-    arrays in DATA/<name>-<step>/ (home "full"), configurations in plan order. A step with configurations missing
-    gets OUT/<step>/gpu.partial.json (what is kept, what is missing) and is not merged, unless --accept-partial: then
-    it is merged from what there is and its gpu.json says what is missing ("partial"). With a network volume,
-    OUT/remote/volume.json records which archive on it holds each configuration's arrays (and where in it), in merge
-    order, for `remote.py train` (cloud/trainer.py merges them there exactly as merge_step does here)."""
     from merge import merge_step
 
     manifest_file = work / "volume.json"
     manifest = json.loads(manifest_file.read_text(encoding="utf8")) if manifest_file.exists() else {}
     if vol and manifest.get("volume") not in (None, vol["id"]):
-        manifest = {}  # another volume's archives
+        manifest = {}
 
     out, data = Path(args.out), Path(args.data)
     env = {}
@@ -876,7 +773,7 @@ def merge_all(args, steps, units: list[Unit], work: Path, pods: list[Pod], secon
         su = [u for u in units if u.step == step]
         got = [u for u in su if delivered(work, u)]
         missing = [u for u in su if not delivered(work, u)]
-        (out / step).mkdir(parents=True, exist_ok=True)  # cycle.sh makes it; a run by hand may not have
+        (out / step).mkdir(parents=True, exist_ok=True)
         if missing:
             (out / step / "gpu.partial.json").write_text(json.dumps({"kept": [describe(u) for u in got], "missing": [describe(u) for u in missing]},
                                                                     indent=1) + "\n", encoding="utf8")
@@ -909,7 +806,6 @@ def merge_all(args, steps, units: list[Unit], work: Path, pods: list[Pod], secon
                 f.write(f"==== {u.label} [{','.join(t.name for t in u.tables)}] ====\n")
                 f.write((unit_dir(work, u) / "gpu.log").read_text(encoding="utf8", errors="replace"))
         (out / step / "gpu.json").write_text(json.dumps(merged, indent=2) + "\n", encoding="utf8")
-        # every game's result (generate --results: placements, kills, points), configuration after configuration
         with open(out / step / "results.jsonl", "w", encoding="utf8", newline="\n") as f:
             for u in got:
                 if (unit_dir(work, u) / "results.jsonl").exists():
@@ -923,15 +819,13 @@ def merge_all(args, steps, units: list[Unit], work: Path, pods: list[Pod], secon
     return rc
 
 
-# ---- train on a cloud GPU -------------------------------------------------------------------------------------------
-TRAIN_SETUP_MIN = 8.0  # pod start, the commit, PyTorch (minutes; measure and adjust)
-TRAIN_PREP_MIN = 8.0  # merging the cycle's arrays and unpacking every dataset on the pod (about 120 GB for cycle 8)
-MISSING = 3  # `train` exit code: a dataset is not on the volume (nothing trained; cycle.sh trains at home instead)
+TRAIN_SETUP_MIN = 8.0
+TRAIN_PREP_MIN = 8.0
+MISSING = 3
 MODES = ("imitate", "winners", "advantage", "value")
 
 
 def parse_data(spec: str) -> dict:
-    """'<dataset>/<map>[:mode][#F]' (cycle.sh's resolved train_data entry) as trainer.py's {dataset, map, suffix}."""
     rest, suffix = spec, ""
     if "#" in rest:
         rest, f = rest.rsplit("#", 1)
@@ -946,7 +840,6 @@ def parse_data(spec: str) -> dict:
 
 
 def on_volume(inventory: set[str], steps: dict, ds: str, m: str) -> bool:
-    """The dataset is on the volume already, or the incoming archives to merge it are."""
     if f"datasets/{ds}/{m}.tar.gz" in inventory:
         return True
     return any(s["dataset"] == ds and m in s["maps"] and all(p["tar"] in inventory for p in s["parts"]) for s in steps.values())
@@ -958,7 +851,6 @@ def pack_dataset(folder: Path, out: Path):
 
 
 def pack_key(folder: Path) -> str:
-    """What a dataset folder's pack depends on: its features.json, and the total size and newest mtime of its files."""
     h = hashlib.sha256((folder / "features.json").read_bytes())
     size = newest = 0
     for f in sorted(folder.rglob("*")):
@@ -971,8 +863,6 @@ def pack_key(folder: Path) -> str:
 
 
 def cached_pack(folder: Path, cache: Path, ds: str, m: str) -> tuple[Path, bool]:
-    """The dataset folder's .tar.gz from the home pack cache, packed now only when the folder changed (or was never
-    packed): (tar, packed now). Older packs of the same dataset and map are removed."""
     cache.mkdir(parents=True, exist_ok=True)
     tar = cache / f"{ds}--{m}--{pack_key(folder)}.tar.gz"
     if tar.exists():
@@ -986,11 +876,6 @@ def cached_pack(folder: Path, cache: Path, ds: str, m: str) -> tuple[Path, bool]
 
 
 def train(args, train_args: list[str]) -> int:
-    """One training pod in the volume's data center (cloud/trainer.sh, cloud/trainer.py). With --wait-for, the pod is
-    rented --lead-minutes before generation's estimated end (--eta), sets up and unpacks the earlier cycles' datasets
-    while generation finishes, and gets this cycle's steps (go.json) once every --wait-for file exists. Exit 0: the
-    candidate's files are in --models and train.log in OUT; 3 (MISSING): a dataset is not in the cloud, nothing was
-    trained; 1: a failure. Every pod is terminated on every path."""
     out = Path(args.out)
     work = out / "remote-train"
     data = [parse_data(d) for d in args.data]
@@ -1021,18 +906,14 @@ def train(args, train_args: list[str]) -> int:
     launched = time.time()
     manifest_file = Path(args.manifest) if args.manifest else out / "remote" / "volume.json"
     data_root = Path(args.data_root) if args.data_root else None
-    # --push-missing packs come from a home cache beside DATA (kept across cycles), packed before any pod is rented
     pack_cache = Path(args.pack_cache) if args.pack_cache else (data_root.with_name(data_root.name + "-push-cache") if data_root else None)
 
     def pushable(ds: str, m: str) -> Path | None:
-        """The home folder of a dataset --push-missing may push, else None."""
         home = data_root / ds / m if data_root else None
         if (args.push_missing == "all" or (args.push_missing == "cycle" and mine(ds))) and home and (home / "features.json").exists():
             return home
         return None
 
-    # Every earlier dataset a push might need is packed now, before renting (this cycle's own are packed on demand once
-    # generation has written them): a pod never waits on gzip. Unchanged folders are not packed again.
     if args.push_missing != "none" and pack_cache:
         for ds, m in sorted({(d["dataset"], d["map"]) for d in data if not mine(d["dataset"])}):
             home = pushable(ds, m)
@@ -1048,7 +929,6 @@ def train(args, train_args: list[str]) -> int:
     def waited_too_long() -> bool:
         return time.time() - launched > args.wait_minutes * 60
 
-    # No pod while generation still has more than --lead-minutes to go (its estimated end: remote.py run's eta file).
     while wait_for and not generated():
         if abort_file.exists():
             print(f"{abort_file}: generation failed; nothing rented", flush=True)
@@ -1069,7 +949,7 @@ def train(args, train_args: list[str]) -> int:
     pods: list[Pod] = []
     ledger = work / "pods.json"
     t0 = time.time()
-    limit = args.max_gpu_hours * 3600  # one pod at a time, so the wall time is the GPU time
+    limit = args.max_gpu_hours * 3600
     stamp = dt.datetime.now().strftime("%m%d-%H%M")
 
     def save():
@@ -1079,7 +959,6 @@ def train(args, train_args: list[str]) -> int:
         return limit - (time.time() - t0)
 
     def end(p: Pod):
-        """Terminate p and wait until RunPod confirms it (a failed DELETE is retried), so two pods never run at once."""
         if p.ip and not p.gone:
             try:
                 ssh.run(p, "rm -rf /root/job/models /root/job/out", timeout=30, check=False)
@@ -1089,7 +968,7 @@ def train(args, train_args: list[str]) -> int:
             terminate(p)
             if not p.gone:
                 if left() < -600:
-                    break  # the pod's own watchdog ends it at the deadline
+                    break
                 time.sleep(15)
         if p.state != "done":
             p.state = "failed"
@@ -1105,8 +984,6 @@ def train(args, train_args: list[str]) -> int:
         return set(ssh.run(p, f"cd {VOL} 2>/dev/null && find datasets incoming -name '*.tar.gz' 2>/dev/null; true", timeout=120).split())
 
     def have(p: Pod, inv: set[str], steps: dict, which) -> bool:
-        """The datasets of `data` that `which` picks are on the volume (or their archives are), after pushing the ones
-        --push-missing allows; False (and why) when one cannot be had in the cloud."""
         missing = sorted({(d["dataset"], d["map"]) for d in data if which(d["dataset"]) and not on_volume(inv, steps, d["dataset"], d["map"])})
         push, stuck = [], []
         for ds, m in missing:
@@ -1120,14 +997,12 @@ def train(args, train_args: list[str]) -> int:
             return False
         for ds, m, home in push:
             print(f"  pushing {ds}/{m} from {home} to the volume (once: later cycles find it there)", flush=True)
-            local, _ = cached_pack(home, pack_cache, ds, m)  # packed before renting (earlier datasets), else now
+            local, _ = cached_pack(home, pack_cache, ds, m)
             ssh.run(p, f"mkdir -p {VOL}/datasets/{shlex.quote(ds)}")
             ssh.put(p, local, f"{VOL}/datasets/{ds}/{m}.tar.gz", timeout=6 * 3600)
         return True
 
     def start(p: Pod) -> bool:
-        """Earlier datasets checked (and pushed), the job uploaded and the trainer started. False: a dataset is missing
-        (nothing private was uploaded)."""
         if not have(p, inventory(p), {}, lambda ds: not mine(ds)):
             return False
         stage = work / "stage"
@@ -1145,11 +1020,11 @@ def train(args, train_args: list[str]) -> int:
         with tarfile.open(tar, "w") as t:
             for x in sorted(stage.iterdir()):
                 t.add(x, arcname=x.name)
-        shutil.rmtree(stage)  # the staged copy of the init model
+        shutil.rmtree(stage)
         try:
             ssh.put(p, tar, "/root/upload.tar")
         finally:
-            tar.unlink(missing_ok=True)  # it holds the init model
+            tar.unlink(missing_ok=True)
         ssh.run(p, "mkdir -p /root/job && tar -xf /root/upload.tar -C /root/job && rm /root/upload.tar && "
                    "(setsid nohup bash /root/job/trainer.sh /root/job > /root/job/trainer.out 2>&1 < /dev/null &)")
         p.state = "running"
@@ -1163,7 +1038,6 @@ def train(args, train_args: list[str]) -> int:
         f.unlink()
 
     def go_steps(p: Pod) -> dict | None:
-        """This cycle's steps for go.json (generation's volume.json), or None when a dataset of this cycle is missing."""
         manifest = json.loads(manifest_file.read_text(encoding="utf8")) if manifest_file.exists() else {}
         if manifest and manifest.get("volume") != vol["id"]:
             print(f"{manifest_file} is for volume {manifest.get('volume')}, not {vol['id']}: its steps are ignored", flush=True)
@@ -1182,7 +1056,7 @@ def train(args, train_args: list[str]) -> int:
         shutil.rmtree(res, ignore_errors=True)
         extract(dest, res)
         dest.unlink()
-        names = [f"{args.candidate}{s}" for s in (".pt", ".json", ".value.onnx", ".onnx")]  # .onnx last: cycle.sh's "trained"
+        names = [f"{args.candidate}{s}" for s in (".pt", ".json", ".value.onnx", ".onnx")]
         lacking = [n for n in names + ["train.log"] if not (res / n).exists()]
         if lacking:
             print(f"  the result lacks {lacking}", flush=True)
@@ -1259,7 +1133,7 @@ def train(args, train_args: list[str]) -> int:
                 lines = st.splitlines()
                 state = lines[0] if lines else "?"
                 if state != "done" and not state.startswith("failed") and len(lines) > 1 and lines[1] == "dead":
-                    p.dead += 1  # twice in a row: the trainer is gone without a status
+                    p.dead += 1
                     if p.dead >= 2:
                         state = f"failed: setup: the trainer stopped while {state}"
                 else:
@@ -1291,7 +1165,7 @@ def train(args, train_args: list[str]) -> int:
                     break
                 if state.startswith("failed"):
                     print(f"  {p.name}: {state}\n{tail(p)}", flush=True)
-                    replace = state.startswith("failed: setup")  # the host, not the data or the training
+                    replace = state.startswith("failed: setup")
                     break
                 time.sleep(30)
             end(p)

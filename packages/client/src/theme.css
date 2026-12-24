@@ -1,10 +1,3 @@
-/* =====================================================================
-   Persona-style theme: cut paper on orange cream. Put `p5` on a page's root
-   to get the palette, type and controls; each page lays itself out in its
-   own stylesheet (home.css, game.css).
-   The game board (.map-wrap) is fenced off: these control styles skip it
-   (`:not(:where(.map-wrap *))`) and game.css restores its original tokens.
-   ===================================================================== */
 .p5 {
   --cream: #ffe9cc;
   --paper: #fff8ee;
@@ -14,7 +7,6 @@
   --sun: #ffc21a;
   --teal: #00897b;
   --brown: #6e4326;
-  /* Retune the shared tokens so the global buttons, inputs and labels come out light here. */
   --bg: var(--cream);
   --bg2: #fff;
   --panel: var(--paper);
@@ -34,7 +26,6 @@
   line-height: 1.4;
 }
 
-/* Controls */
 .p5 button:not(:where(.map-wrap *)) {
   font-family: var(--body);
   font-weight: 800;
@@ -153,7 +144,6 @@
   border-left: 6px solid var(--red);
   margin: 0;
 }
-/* Character names open a profile: they read as underlined text, not as buttons. */
 .p5 .character-name,
 .p5 .character-name:hover:not(:disabled),
 .p5 .character-name:active:not(:disabled) {
@@ -173,7 +163,6 @@
 }
 .p5 .character-name:hover:not(:disabled) { color: var(--red); }
 
-/* A slanted black tag for a panel's title. */
 .p5 .p5-tag {
   display: inline-block;
   margin: 0;
@@ -188,8 +177,6 @@
   box-shadow: 4px 4px 0 var(--red);
 }
 
-/* A tournament table's badge ("🏆 Cup · Round 2, table 3"): on game tickets and the game's top bar, it opens the
-   bracket. A yellow tag, upright and plain, not a cut-paper button. */
 .p5 .tourney-badge,
 .p5 button.tourney-badge:not(:where(.map-wrap *)) {
   justify-self: start;

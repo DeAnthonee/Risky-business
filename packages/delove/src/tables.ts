@@ -5,19 +5,6 @@ import { isMainThread, parentPort, Worker } from 'node:worker_threads';
 import type { MapId } from '@risk/engine';
 import { gameSeed, resolveAgent, runBatch, runMatch } from '@risk/selfplay';
 
-/**
- * Turn-limit and points check over many tables at once (maps x table sizes), in parallel worker threads.
- *
- *   node --import ./packages/delove/dist/register.js packages/delove/dist/tables.js \
- *     --agent jacob-sensei@1 [--vs delove-teacher@2] --tables classic:2,world:6,greater_europe:10 [--games 64]
- *     [--workers 6] [--seed 1] [--max-turns 500] [--options packages/delove/configs/gen5-nofog.json]
- *
- * Without --vs every seat is --agent (self-play: does it stall?). With --vs the two alternate seats in mirrored pairs
- * (as on the ladder): it reports the agent's score, mean leaderboard points per seat for both, their difference with a
- * 95% interval over seed pairs, and turn-limit games. --options (a JSON file or inline JSON) sets game options for every
- * table (each table's map still wins), e.g. the league settings in packages/delove/configs/.
- */
-
 interface Job {
   agent: string;
   vs: string | null;
@@ -33,12 +20,10 @@ interface Out {
   games: number;
   turnLimit: number;
   turns: number;
-  /** Mirrored only: agent's score sum (win 1, draw 0.5) and points sums per side. */
   score: number;
   points: number;
   vsPoints: number;
   pairs: number[];
-  /** Mirrored only: per seed pair, the agent's mean points per seat minus the other side's. */
   diffs: number[];
 }
 
@@ -72,7 +57,6 @@ async function runJob(job: Job): Promise<Out> {
     maxTurns: job.maxTurns,
     onGame: (g, i) => {
       const s = g.winner === null ? 0.5 : (g.winner + i) % 2 === 0 ? 1 : 0;
-      // The agent sits where (seat + game) is even (runMatch's alternation).
       const side = [0, 0];
       const seats = [0, 0];
       g.points.forEach((p, seat) => ((side[(seat + i) % 2] += p), seats[(seat + i) % 2]++));
@@ -162,7 +146,6 @@ async function main() {
         scoreHigh: r(mean + 1.96 * se),
         points: r(o.points / o.games, 2),
         vsPoints: r(o.vsPoints / o.games, 2),
-        // Points per seat, agent minus the other side, with a 95% interval over seed pairs.
         pointsDiff: r(dm, 2),
         pointsDiffLow: r(dm - 1.96 * dse, 2),
         pointsDiffHigh: r(dm + 1.96 * dse, 2),

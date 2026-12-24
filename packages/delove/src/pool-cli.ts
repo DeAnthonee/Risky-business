@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// First: sets this process's search trace file for decision notes before branch.ts loads (notes-trace.ts).
 import './notes-trace.js';
 import { fork } from 'node:child_process';
 import { homedir } from 'node:os';
@@ -76,14 +75,12 @@ async function main() {
   const server = values.server ?? process.env.RISK_SERVER_URL ?? 'http://localhost:8080';
   const model = values.model ?? newestBaseModel() ?? fail(`no delove@N.onnx in ${modelsDir()} (set DELOVE_MODELS)`);
   const preset = values.preset;
-  // fail now, before claiming anything, on a model or preset that does not load
   try {
     makeAgents([model, `${model}+search`], preset);
   } catch (e) {
     fail((e as Error).message);
   }
   const modelFog = modelFogInputs(join(modelsDir(), `${model}.onnx`)) > 0;
-  // House roster seats play their entry's model: any delove@N in the models folder, under fog only a fog-trained one.
   const playable = new Map<string, { ok: boolean; fog: boolean }>();
   const canPlay = (m: string, fogTable: boolean) => {
     if (!playable.has(m)) {
@@ -137,7 +134,6 @@ async function main() {
   await loop();
 }
 
-/** A pool child: plays the seats the daemon sends it, one Noter and one set of players for all of them. */
 function child() {
   const argv = process.argv;
   const preset = argv.includes('--preset') ? argv[argv.indexOf('--preset') + 1] : undefined;

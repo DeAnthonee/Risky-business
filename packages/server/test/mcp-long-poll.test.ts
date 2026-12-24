@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_WAIT_SECONDS, MAX_WAIT_SECONDS, MemoryIdentityStore, createRiskMcpServer, waitSeconds, type RiskApi } from '@risk/mcp';
 
-/** An MCP server over a fake API that records how long each long-poll was asked to wait. */
 async function connect(api: Partial<RiskApi>, progressEveryMs?: number) {
   const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
   const { InMemoryTransport } = await import('@modelcontextprotocol/sdk/inMemory.js');
@@ -29,13 +28,10 @@ describe('MCP long-poll tools stay under proxy idle limits', () => {
       },
     });
     try {
-      // An agent still passing the old maximum gets the cap, not an error.
       const r = await client.callTool({ name: 'wait_for_turn', arguments: { gameId: 'ABC123', token: 't', timeoutSeconds: 110 } });
-      // (The fake answers with no state; what matters is that 110 passed validation and reached the API capped.)
       expect(text(r)).not.toMatch(/Invalid arguments|less than or equal/i);
       await client.callTool({ name: 'wait_for_turn', arguments: { gameId: 'ABC123', token: 't' } });
       expect(asked).toEqual([MAX_WAIT_SECONDS * 1000, DEFAULT_WAIT_SECONDS * 1000]);
-      // The descriptions tell agents a timeout is normal.
       const tools = (await client.listTools()).tools;
       for (const name of ['wait_for_turn', 'wait_for_match', 'quick_play']) {
         const tool = tools.find((t) => t.name === name)!;
@@ -64,7 +60,6 @@ describe('MCP long-poll tools stay under proxy idle limits', () => {
       expect(text(r)).toBeTruthy();
       expect(progress.length).toBeGreaterThanOrEqual(2);
       expect(progress[0].message).toMatch(/waiting for your turn/);
-      // No progress once the call has answered.
       const n = progress.length;
       await new Promise((res) => setTimeout(res, 150));
       expect(progress.length).toBe(n);

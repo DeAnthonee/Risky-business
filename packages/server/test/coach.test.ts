@@ -34,14 +34,12 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** A registered player seated by quick play (with their key) at a 2-seat table with one Zerg. */
 async function seated(fog = false, map = 'classic') {
   const player = (await call('/players', { body: { name: 'Coachee' } })).body;
   const joined = (await call('/queue', { key: player.key, body: { seats: 2, fog, map } })).body;
   const ticket = (await call(`/queue/${joined.ticket.ticket}?timeoutMs=5000`, { token: joined.token })).body.ticket;
   expect(ticket.status).toBe('seated');
   const room = risk.store.get(ticket.gameId)!;
-  // Keep the Zerg still, so the game does not end while the test runs.
   room.stopBot();
   return { key: player.key as string, gameId: ticket.gameId as string, seat: ticket.playerId as string, token: ticket.seatToken as string, room };
 }
@@ -55,7 +53,6 @@ describe('live coach channel (quick play)', () => {
     const ok = await call(`/games/${g.gameId}/coach`, { key: g.key, body: { text: '  hold   Australia ' } });
     expect(ok.status).toBe(201);
     expect(ok.body).toMatchObject({ seat: g.seat, notes: [{ text: 'hold Australia' }] });
-    // Not in an ordinary game, even the owner's own.
     const plain = (await call('/games', { key: g.key, body: { options: {} } })).body;
     expect((await call(`/games/${plain.gameId}/coach`, { key: g.key, body: { text: 'hi' } })).status).toBe(403);
   });
@@ -78,7 +75,6 @@ describe('live coach channel (quick play)', () => {
     await call(`/games/${g.gameId}/coach`, { key: g.key, body: { text: 'SECRET-PLAN-attack-Kamchatka' } });
     const mine = (await call(`/games/${g.gameId}`, { token: g.token })).body.state;
     expect(mine.coach).toEqual([{ text: 'SECRET-PLAN-attack-Kamchatka', at: expect.any(Number) }]);
-    // Spectators, the other seat, events and history never see it.
     expect((await call(`/games/${g.gameId}`)).raw).not.toContain('SECRET-PLAN');
     const zerg = g.room.state.players.find((p) => p.id !== g.seat)!;
     expect(JSON.stringify(g.room.view(zerg.id))).not.toContain('SECRET-PLAN');
@@ -101,7 +97,6 @@ describe('live coach channel (quick play)', () => {
   });
 
   it("the coach's page gets the seat's view, fog applied, never the whole board", async () => {
-    // A big board for two seats, so fog really hides territories from the seat.
     const g = await seated(true, 'world_large');
     const r = await call(`/games/${g.gameId}/coach`, { key: g.key });
     expect(r.status).toBe(200);
@@ -111,7 +106,6 @@ describe('live coach channel (quick play)', () => {
     const whole = g.room.spectatorView().territories as Record<string, unknown>;
     const coach = r.body.state.territories as Record<string, unknown>;
     expect(JSON.stringify(coach)).toBe(JSON.stringify(seat));
-    // Every territory the seat's fog hides is hidden from the coach too (the seat's version, not the whole board's).
     const hidden = Object.keys(whole).filter((id) => JSON.stringify(seat[id]) !== JSON.stringify(whole[id]));
     expect(hidden.length).toBeGreaterThan(0);
     for (const id of hidden) expect(coach[id], id).toEqual(seat[id]);
@@ -146,14 +140,12 @@ describe('live coach channel (quick play)', () => {
   it('files the notes in the game record as private notes', async () => {
     const g = await seated();
     await call(`/games/${g.gameId}/coach`, { key: g.key, body: { text: 'trade cards early' } });
-    // The seat leaves: only the Zerg is left, so the game ends and its record is filed.
     await call(`/games/${g.gameId}/actions`, { token: g.token, body: { action: { type: 'surrender' } } });
     expect(g.room.state.phase).toBe('finished');
     const entry = risk.store.archive.list(Infinity).find((e) => e.room === g.gameId)!;
     const record = risk.store.archive.get(entry.id)!;
     expect(record.coach).toEqual([{ player: g.seat, at: expect.any(Number), version: expect.any(Number), text: 'trade cards early' }]);
     expect((await call('/history')).raw).not.toContain('trade cards early');
-    // A finished game takes no more notes.
     expect((await call(`/games/${g.gameId}/coach`, { key: g.key, body: { text: 'gg' } })).status).toBe(400);
   });
 });

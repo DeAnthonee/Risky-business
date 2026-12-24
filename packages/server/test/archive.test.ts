@@ -19,7 +19,6 @@ function dataDir() {
   return d;
 }
 
-/** Two seated players (not built-in bots, so no timers run) and a game started with fog of war. */
 function startedGame(store: Store) {
   const { room } = store.create('Archive test', { fogOfWar: true }, 'Alice');
   room.join('Bob');
@@ -27,7 +26,6 @@ function startedGame(store: Store) {
   return room;
 }
 
-/** Play the current player's moves with a seeded bot, up to `max` actions or the end of the game. */
 function play(room: GameRoom, max: number, seed = 5) {
   const rng = createRng(seed);
   for (let n = 0; n < max && room.state.phase !== 'finished'; n++) {
@@ -49,7 +47,6 @@ describe('game archive', () => {
     expect(entry).toMatchObject({ room: room.id, name: 'Archive test', fog: true, finished: true, winner: { id: room.state.winner } });
     expect(entry.players.map((p) => p.name).sort()).toEqual(['Alice', 'Bob']);
     expect(entry.players.find((p) => p.id === room.state.winner)!.place).toBe(1);
-    // The journal is gone once the record is filed.
     expect(readdirSync(join(dir, 'archive', 'live'))).toEqual([]);
 
     const record = store.archive.get(entry.id)!;
@@ -115,7 +112,6 @@ describe('game archive', () => {
   it('keeps only the newest records, deleting the oldest files and index lines', () => {
     const dir = dataDir();
     const store = new Store(join(dir, 'games.json'));
-    // Every record is kept by default (owner: logs forever); a number above 0 keeps only the newest.
     expect(store.archive.keep).toBe(0);
     store.archive.keep = 2;
     const filed: string[] = [];
@@ -132,7 +128,6 @@ describe('game archive', () => {
     expect(store.archive.get(filed[0])).toBeNull();
     expect(store.archive.get(filed[3])!.steps).toHaveLength(8);
 
-    // 0 keeps everything.
     store.archive.keep = 0;
     const room = startedGame(store);
     store.delete(room.id, 'host');
@@ -154,7 +149,6 @@ describe('game archive', () => {
     const record = store.archive.get(entry.id)!;
     expect(JSON.parse(json)).toEqual(record);
     expect(verifyRecord(record)).toBeNull();
-    // A record filed before compression: a plain .json file and its index line, as an old archive has them.
     const oldRel = entry.file.replace(/\.json\.gz$/, '-old.json');
     const old = { ...record, id: `${record.id}-old` };
     writeFileSync(join(dir, 'archive', oldRel), JSON.stringify(old));
@@ -162,12 +156,10 @@ describe('game archive', () => {
     expect(store.archive.list().map((e) => e.id)).toEqual([old.id, entry.id]);
     expect(store.archive.get(old.id)).toEqual(old);
     expect(store.archive.read(store.archive.list()[0])).toEqual(old);
-    // The board move rewrites either kind in its own format.
     expect(store.archive.setBoard(record.room.id, 'training')).toBe(2);
     expect(store.archive.get(old.id)!.room.board).toBe('training');
     expect(store.archive.get(entry.id)!.room.board).toBe('training');
     expect(readFileSync(join(dir, 'archive', oldRel), 'utf8').startsWith('{')).toBe(true);
-    // Pruning deletes old plain files too.
     store.archive.keep = 1;
     expect(store.archive.prune()).toBe(1);
     expect(existsSync(join(dir, 'archive', entry.file))).toBe(false);
@@ -252,7 +244,6 @@ describe('game archive', () => {
       expect(res.status).toBe(200);
       const body = (await res.json()) as { enabled: boolean; games: Record<string, unknown>[] };
       expect(body.enabled).toBe(true);
-      // The closed game has no winner and is left out; the newest finished game comes first.
       expect(body.games.map((g) => g.room)).toEqual([second.id, first.id]);
       expect(body.games[0]).toMatchObject({ name: 'Archive test', fog: true, scenario: false, winner: { id: second.state.winner } });
       expect(body.games[0]).not.toHaveProperty('file');

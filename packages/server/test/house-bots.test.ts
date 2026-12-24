@@ -2,7 +2,6 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { houseBotStats, rankTournaments, scoreTournament, type ScoredBracket } from '../src/tournament-scoring.js';
 
-// Bots move without the 700 ms pause, so a whole tournament plays out in the test. Set before the store module loads.
 vi.hoisted(() => {
   process.env.RISK_BOT_DELAY_MS = '0';
 });
@@ -12,7 +11,6 @@ const { createRiskServer } = await import('../src/app.js');
 
 const st = (lost: number, destroyed: number, conquests: number, peak: number, turns: number) => ({ lost, destroyed, conquests, peak, turns });
 
-/** Two tables of three, then a final: a player (Ann), a Zerg (Komodo) and four fill bots. */
 const bracket: ScoredBracket = {
   id: 'THB001',
   name: 'Bot Cup',
@@ -50,10 +48,8 @@ describe('house bots (owner, 2026-10-22)', () => {
     expect(h.bots.records.longestSurvival?.value).toBe(40);
     expect(h.bots.records.biggestArmy).toEqual({ name: 'Bot 3', value: 44, tournament: 'Bot Cup' });
     expect(h.bots.records.mostConquests).toEqual({ name: 'Bot 3', value: 19, tournament: 'Bot Cup' });
-    // Rounds got through: only the champion (Bot 3) got through any, both of them.
     expect(h.bots.roundsSurvived).toBe(2);
     expect(h.bots.records.deepestRun).toEqual({ name: 'Bot 3', value: 2, tournament: 'Bot Cup' });
-    // The Zerg is reported apart, and like every server bot it has no row on the ranked board (only people do).
     expect(rankTournaments([scoreTournament(bracket)!]).map((r) => r.name)).toEqual(['Ann']);
     expect(h.zergs).toMatchObject({ bots: 1, entries: 1, tables: 1, kills: 0, knockedOut: 1, armiesLost: 30 });
     expect(h.zergs.records.biggestArmy).toEqual({ name: 'Komodo', value: 41, tournament: 'Bot Cup' });
@@ -97,7 +93,6 @@ describe('house bots over HTTP (GET /api/house-bots, read from the tournament re
     const t = store.tournaments.get(id)!;
     const done = new Promise<void>((resolve) => store.tournaments.on('change', (changed: string) => changed === id && t.status === 'finished' && resolve()));
     await call(`/admin/tournaments/${id}/start`, {}, 'hb-admin');
-    // The only person forfeits, so bots play it out.
     const solo = t.entrants.find((e) => !e.isBot)!;
     await call(`/admin/tournaments/${id}/forfeit`, { entrantId: solo.id }, 'hb-admin');
     await done;

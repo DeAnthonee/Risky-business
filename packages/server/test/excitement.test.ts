@@ -5,7 +5,6 @@ import { EXCITEMENT, excitementScore, pickFollow, type Excitement, type FollowCa
 const map = getMap('skirmish');
 const ids = map.territoryIds;
 
-/** A started 3-player skirmish game's spectator view, with the board then laid out by hand. */
 function table(owners: (t: string, i: number) => [string, number], opts: { players?: number; capitals?: boolean } = {}): TableView {
   let s = createGame('X', { map: 'skirmish', autoSetup: true, maxPlayers: opts.players ?? 3, capitals: opts.capitals ?? false });
   for (let i = 0; i < (opts.players ?? 3); i++) s = addPlayer(s, `p${i}`, `P${i}`);
@@ -17,7 +16,6 @@ function table(owners: (t: string, i: number) => [string, number], opts: { playe
   return v;
 }
 
-/** An even board: territories dealt round-robin, 3 armies each (a close race, nothing else). */
 const even = (n = 3) => table((_, i) => [`p${i % n}`, 3], { players: n });
 const kinds = (e: Excitement) => e.signals.map((s) => s.kind).sort();
 const NOW = 1_000_000;
@@ -46,12 +44,10 @@ describe('excitementScore', () => {
   });
 
   it('a player about to be knocked out: 2 territories or fewer, facing a stack twice their size', () => {
-    // p2 holds one territory with 2 armies; a neighbour of p0 holds 4.
     const lone = ids[0];
     const near = map.adjacency[lone][0];
     const v = table((t, i) => (t === lone ? ['p2', 2] : t === near ? ['p0', 4] : [`p${i % 2}`, 3]));
     expect(kinds(excitementScore(v, [], NOW))).toContain('knockout');
-    // Same, but the neighbour is only 3: not yet.
     v.territories[near] = { owner: 'p0', armies: 3 };
     expect(kinds(excitementScore(v, [], NOW))).not.toContain('knockout');
   });
@@ -63,7 +59,6 @@ describe('excitementScore', () => {
     v.capitals = { p1: cap };
     expect(kinds(excitementScore(v, [], NOW))).toContain('capitalThreat');
     const fell = excitementScore(even(), [{ at: NOW - 5_000, events: [{ type: 'capital_captured', player: 'p0', territory: cap, previousOwner: 'p1' }] }], NOW);
-    // Only counted in Capital Conquest games.
     expect(kinds(fell)).not.toContain('capitalFell');
     const capsOn = { ...even(), options: { ...even().options, capitals: true } };
     expect(kinds(excitementScore(capsOn, [{ at: NOW - 5_000, events: [{ type: 'capital_captured', player: 'p0', territory: cap, previousOwner: 'p1' }] }], NOW))).toContain('capitalFell');
@@ -71,7 +66,7 @@ describe('excitementScore', () => {
   });
 
   it('heavy fighting: up to 20, scaled to the armies on the table, last 30 s only', () => {
-    const v = even(); // 24 territories × 3 = 72 armies: a quarter (18) lost earns the full 20
+    const v = even();
     const f = (lost: number, ago = 1_000) => excitementScore(v, [{ at: NOW - ago, events: [battle(lost)] }], NOW).signals.find((s) => s.kind === 'fighting')?.points ?? 0;
     expect(f(9)).toBe(10);
     expect(f(18)).toBe(20);
@@ -111,7 +106,6 @@ describe('pickFollow', () => {
     expect(pickFollow(on1, [cand('1', 10), cand('2', 24)], NOW + 25_000).tableId).toBe('1');
     const p = pickFollow(on1, [cand('1', 10), cand('2', 25)], NOW + 25_000);
     expect(p).toMatchObject({ tableId: '2', switched: true, state: { since: NOW + 25_000 } });
-    // Staying keeps the original start time.
     expect(pickFollow(on1, [cand('1', 10), cand('2', 11)], NOW + 25_000).state).toBe(on1);
   });
 

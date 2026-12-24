@@ -44,12 +44,10 @@ describe('player keys', () => {
     expect(r.body).toMatchObject({ name: 'Ada Lovelace', playerId: expect.stringMatching(/^pk_/) });
     const key = r.body.key as string;
     expect(key).toMatch(/^rk_[A-Za-z0-9_-]{32}$/);
-    // Stored as a hash: the file never holds the key.
     const saved = readFileSync(join(dir, 'player-keys.json'), 'utf8');
     expect(saved).not.toContain(key);
     expect(saved).toContain('Ada Lovelace');
     expect((await call('/players/me', { key })).body).toMatchObject({ playerId: r.body.playerId, name: 'Ada Lovelace' });
-    // Never from a query string, and a wrong key is a 401.
     expect((await call(`/players/me?key=${key}`)).status).toBe(401);
     expect((await call('/players/me', { key: 'rk_notarealkeyatall000000000000000' })).status).toBe(401);
     expect((await call('/admin/players', { token: ADMIN })).raw).not.toContain(key);
@@ -69,20 +67,18 @@ describe('player keys', () => {
 
   it('treats look-alike names as the same name (NFKC + a confusables fold)', async () => {
     const { nameSkeleton } = await import('../src/player-keys.js');
-    expect(nameSkeleton('Ада')).not.toBe(nameSkeleton('Ada')); // д is not a look-alike: a different name
-    expect(nameSkeleton('Аda')).toBe(nameSkeleton('Ada')); // Cyrillic А
-    expect(nameSkeleton('Ａｄａ')).toBe(nameSkeleton('Ada')); // full-width
-    expect(nameSkeleton('Ada​')).toBe(nameSkeleton('Ada')); // zero-width space
+    expect(nameSkeleton('Ада')).not.toBe(nameSkeleton('Ada'));
+    expect(nameSkeleton('Аda')).toBe(nameSkeleton('Ada'));
+    expect(nameSkeleton('Ａｄａ')).toBe(nameSkeleton('Ada'));
+    expect(nameSkeleton('Ada​')).toBe(nameSkeleton('Ada'));
     expect(nameSkeleton('Nik0la')).toBe(nameSkeleton('Nikola'));
     expect(nameSkeleton('Bob')).not.toBe(nameSkeleton('Rob'));
 
     expect((await call('/players', { body: { name: 'Ada' } })).status).toBe(201);
     expect((await call('/players', { body: { name: 'Аda' } })).status).toBe(400);
     expect((await call('/players', { body: { name: 'Ａｄａ' } })).status).toBe(400);
-    // A keyless seat cannot use a look-alike of a registered name either.
     const g = (await call('/games', { body: { playerName: 'Host', options: {} } })).body;
     expect((await call(`/games/${g.gameId}/join`, { body: { playerName: 'АDA' } })).status).toBe(400);
-    // Server names, folded the same way.
     for (const name of ['Bot 1', 'Bot l', 'Adm1n', 'NEUTRAL', 'Dеlove 2']) expect((await call('/players', { body: { name } })).status, name).toBe(400);
   });
 
@@ -91,11 +87,9 @@ describe('player keys', () => {
     const over = await call('/players', { body: { name: 'Four' } });
     expect(over.status).toBe(429);
     expect(Number(over.headers.get('retry-after'))).toBeGreaterThan(0);
-    // A restart reads the counts back.
     await risk.shutdown('test');
     await serve(new Store(join(dir, 'games.json')));
     expect((await call('/players', { body: { name: 'Four' } })).status).toBe(429);
-    // The global cap.
     const keys = new PlayerKeyStore(null, { perIpPerDay: 10, perDay: 2 });
     keys.issue('Alpha', '1.1.1.1');
     keys.issue('Beta', '2.2.2.2');
@@ -104,16 +98,13 @@ describe('player keys', () => {
 
   it('a keyed seat plays under the registered name, nobody else can take that name, and it ranks as one player', async () => {
     const { key, playerId } = (await call('/players', { body: { name: 'Ada' } })).body;
-    // The name in the request is ignored: the seat is the registered player.
     const host = (await call('/games', { key, body: { playerName: 'Somebody', options: { autoSetup: true, maxPlayers: 2 } } })).body;
     const room = risk.store.get(host.gameId)!;
     expect(room.state.players.find((p) => p.id === host.playerId)!.name).toBe('Ada');
     expect(room.playerKeys[host.playerId]).toBe(playerId);
-    // No second seat for the same player, and no keyless seat under the registered name.
     expect((await call(`/games/${host.gameId}/join`, { key, body: {} })).status).toBe(400);
     expect((await call(`/games/${host.gameId}/join`, { body: { playerName: 'ADA' } })).status).toBe(400);
     expect((await call(`/games/${host.gameId}/join`, { key: 'rk_bad', body: { playerName: 'X' } })).status).toBe(401);
-    // The snapshot keeps the binding (player id -> registered id), never the key.
     expect(JSON.stringify(room.snapshot())).toContain(playerId);
     expect(JSON.stringify(room.snapshot())).not.toContain(key);
 
@@ -124,7 +115,6 @@ describe('player keys', () => {
     const rows = (await call('/rankings')).body.rankings as { key: string; name: string }[];
     expect(rows.find((x) => x.key === `key:${playerId}`)).toMatchObject({ name: 'Ada' });
     expect(rows.some((x) => x.key === 'player:ada')).toBe(false);
-    // Views and history never carry the key.
     expect((await call('/games')).raw).not.toContain(key);
     expect((await call('/history')).raw).not.toContain(key);
   });
@@ -136,12 +126,10 @@ describe('player keys', () => {
     expect(rotated.body.key).not.toBe(issued.key);
     expect((await call('/players/me', { key: issued.key })).status).toBe(401);
     expect((await call('/players/me', { key: rotated.body.key })).status).toBe(200);
-    // The admin revokes it: it no longer joins anything.
     expect((await call(`/admin/players/${issued.playerId}`, { method: 'DELETE' })).status).toBe(401);
     expect((await call(`/admin/players/${issued.playerId}`, { method: 'DELETE', token: ADMIN })).body).toMatchObject({ ok: true, player: { revoked: true } });
     expect((await call('/players/me', { key: rotated.body.key })).status).toBe(401);
     expect((await call('/games', { key: rotated.body.key, body: {} })).status).toBe(401);
-    // Revoked names stay reserved.
     expect((await call('/players', { body: { name: 'Rotor' } })).status).toBe(400);
   });
 
@@ -166,7 +154,6 @@ describe('player keys', () => {
       const seat = room.state.players.find((p) => !p.isBot)!;
       expect(seat.name).toBe('Juno');
       expect(room.playerKeys[seat.id]).toBe(playerId);
-      // Tries are limited per client.
       risk.store.playerKeys.tryLimiter = new RateLimiter(1, 60_000);
       await call_('use_player_key', { key });
       expect(await call_('use_player_key', { key })).toMatch(/Too many player-key tries/);

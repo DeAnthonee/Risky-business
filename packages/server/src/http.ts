@@ -2,7 +2,6 @@ import { timingSafeEqual } from 'node:crypto';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import { MAP_IDS, RULES_TEXT, RuleError, getMap, observeStep, optionCatalogue, parseOptions, redactEvents, stateAtStep, type Action, type GameOptions, type MapDef } from '@risk/engine';
 
-/** Static map description for agents: no SVG paths, which are only useful to the web client. */
 export function mapInfo(m: MapDef) {
   return {
     id: m.id,
@@ -10,7 +9,6 @@ export function mapInfo(m: MapDef) {
     maxPlayers: m.maxPlayers,
     territories: m.territories.map(({ id, name, continent }) => ({ id, name, continent })),
     continents: m.continents.map(({ id, name, bonus, territories }) => ({ id, name, bonus, territories })),
-    // Mega Earth's layered bonuses (micro zones, sections, continents), each paid on top of the ones inside it.
     ...(m.zones.length ? { zones: m.zones.map(({ id, name, tier, bonus, parent, territories }) => ({ id, name, tier, bonus, ...(parent ? { parent } : {}), territories })) } : {}),
     adjacency: m.adjacency,
   };
@@ -31,7 +29,6 @@ import { RateLimitedError, RateLimiter } from './rate-limit.js';
 import { PLAYER_KEY_HEADER, PlayerKeyLimitError, type PlayerAccount } from './player-keys.js';
 import { QuickPlayBusyError } from './quick-play.js';
 
-/** Constant-time check of an admin token. 'disabled' when the server has none configured. */
 export function checkAdmin(adminToken: string | null | undefined, given: string | undefined): 'ok' | 'bad' | 'disabled' {
   if (!adminToken) return 'disabled';
   const a = Buffer.from(given ?? '');
@@ -39,10 +36,6 @@ export function checkAdmin(adminToken: string | null | undefined, given: string 
   return a.length === b.length && timingSafeEqual(a, b) ? 'ok' : 'bad';
 }
 
-/**
- * Tournament settings from an untrusted body. Game settings go through the same strict parser as games. A fixed nested
- * `seed` decides the boards, seating and tie-break dice before anyone joins, so only the admin may set it (`admin`).
- */
 export function parseTournamentSpec(body: Record<string, unknown>, admin = false): CreateTournamentSpec {
   if (body.seed !== undefined && !admin) throw new RiskHttpError('Only the admin key can fix a tournament seed', 403);
   const int = (v: unknown, key: string) => {
@@ -78,24 +71,15 @@ export function parseTournamentSpec(body: Record<string, unknown>, admin = false
 type Req = Request & { room?: GameRoom; playerId?: string | null };
 
 export interface ApiOptions {
-  /** The recurring tournaments' settings page: GET/PUT/DELETE /api/admin/schedule (unset = 404). */
   scheduleSettings?: ScheduleSettings;
-  /** Enables /api/admin/* when set (Authorization: Bearer <token>). */
   adminToken?: string | null;
-  /** Read-only key for /api/records/* (x-records-key); unset turns those routes off. The admin token also works. */
   recordsKey?: string | null;
   characters?: CharacterStore;
-  /** Open mode (RISK_TOURNAMENTS_OPEN): POST /tournaments creates without a code; off by default once a code is set. */
   openTournaments?: boolean;
-  /** Hosting codes, caps and expiry (tournament-access.ts); defaults to no codes and the default caps. */
   tourneyAccess?: TournamentAccess;
-  /** Delove seats on request (seat-requests.ts); unset = no pool (the routes answer 404). */
   seatRequests?: SeatRequests;
-  /** RISK_SEASON_KEY: the password that archives the public leaderboard's season from the site (unset = off). */
   seasonKey?: string | null;
-  /** Where the season-key lockout is saved (under RISK_DATA_DIR), so a restart does not reset it. */
   seasonLockFile?: string | null;
-  /** Tests: the season-key guard to use (limits and clock). */
   seasonGuard?: SeasonKeyGuard;
 }
 
@@ -118,10 +102,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     return typeof q === 'string' ? q : undefined;
   }
 
-  /**
-   * The registered player whose key is in the X-Player-Key header, or null without one. Never read from a query
-   * string (URLs end up in logs). A key that is malformed, unknown or revoked is a 401.
-   */
   function playerOf(req: Request): PlayerAccount | null {
     const raw = req.headers[PLAYER_KEY_HEADER];
     if (raw === undefined) return null;
@@ -139,7 +119,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
   }
 
   function requirePlayer(req: Req, res: Response, next: NextFunction) {
-    // A seat dropped as disconnected (seat-health.ts): its old token says why, instead of a bare 401.
     const dropped = !req.playerId && req.room ? req.room.droppedReason(tokenOf(req)) : null;
     if (dropped) return res.status(410).json({ error: droppedMessage(dropped) });
     if (!req.playerId) return res.status(401).json({ error: 'A valid player token is required' });
@@ -151,7 +130,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     next();
   }
 
-  // ---- static info ----
   api.get('/rules', (_req, res) => res.json({ rules: RULES_TEXT }));
   api.get('/map', (req, res) => {
     const m = getMap(typeof req.query.map === 'string' ? req.query.map : 'classic');
@@ -160,7 +138,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
   api.get('/options', (_req, res) => res.json(optionCatalogue()));
   api.get('/maps', (_req, res) => res.json({ maps: MAP_IDS.map((id) => ({ id, name: getMap(id).name, territories: getMap(id).territoryIds.length, maxPlayers: getMap(id).maxPlayers })) }));
 
-  // ---- AI character profiles (no auth, like /mcp: every save is a new version, so edits can be rolled back) ----
   const characters = opts.characters;
   if (characters) {
     const cid = (req: Request) => `${req.params.universe}/${req.params.name}`;
@@ -170,8 +147,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     };
     api.get('/characters', (req, res) => {
       const list = characters.list();
-      // ?full=1 includes each latest profile, for syncing saves back into the repo's AI/ folder.
-      // Saved text is untrusted: review it by hand before it goes into the repo.
       res.json(req.query.full ? { notice: CHARACTER_DATA_NOTICE, characters: list.map((c) => characters.get(c.id)) } : { characters: list });
     });
     api.get('/characters/:universe/:name', (req, res) => {
@@ -204,14 +179,10 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
 
   const characterProfile = (key: string) => {
     if (!/^[a-z0-9][a-z0-9_-]*\/[a-z0-9][a-z0-9_-]*$/.test(key) || !characters) return null;
-    try { return characters.get(key).markdown; } catch { return null; /* historical character may have been removed */ }
+    try { return characters.get(key).markdown; } catch { return null; }
   };
   const rankedProfile = (key: string, name: string, season?: string, board?: RankingBoard) => ({ stats: store.board(board).profile(key, name, season), profile: characterProfile(key) });
-  // ?season=<id> reads an archived season (ids from /rankings/seasons); without it, the current one.
   const seasonOf = (req: Request) => (req.query.season === undefined ? undefined : String(req.query.season).slice(0, 20));
-  // ?board=training reads the training leaderboard (yardstick games; no seasons), ?board=tournament the tournament one
-  // (its own rows: points, tournaments, championships...; &style=classic|1v1|survival for one style's board, default
-  // classic); ?board=public or none, the public one. Every row carries `model` (D13, D13-S) when it is a Delove.
   const boardOf = (req: Request): LeaderboardName | undefined => parseLeaderboard(req.query.board, true);
   api.get('/rankings', (req, res) => {
     const board = boardOf(req);
@@ -225,11 +196,8 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     if (!rankings) return res.status(404).json({ error: `No leaderboard season ${season}` });
     res.json({ season: season || String(store.rankings.season), current: !season || season === String(store.rankings.season), rankings: store.withModels(rankings) });
   });
-  // House bots (the home-page widget): fun stats for the server's bots, aggregated from the tournament results. Not a ranking.
   api.get('/house-bots', (_req, res) => res.json({ ...store.tournamentBoard.houseBots(), swarm: store.swarmReport() }));
   api.get('/rankings/seasons', (_req, res) => res.json({ current: store.rankings.season, seasons: store.rankings.seasons(), archiving: seasonGuard.enabled }));
-  // The site's "Archive season" button: the public board's season only (the same archive as the admin route), behind
-  // RISK_SEASON_KEY (or the admin token) with a per-IP and global lockout on wrong tries. Off when the key is unset.
   api.post(
     '/rankings/new-season',
     wrap((req, res) => {
@@ -247,10 +215,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       }
     }),
   );
-  // Match history for the home page: finished games from the archive index, newest first. Only the public outcome
-  // (seats, places, winner, turns), never a board, so fog games are safe to list. Empty when records are off.
-  // ?board=training lists only training games (board "training"), ?board=tournament only tournament tables, ?board=public
-  // only the others (the games the public leaderboard ranks).
   api.get(
     '/history',
     wrap((req, res) => {
@@ -258,11 +222,9 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       const filter = req.query.board === undefined ? null : String(req.query.board);
       if (filter !== null) parseLeaderboard(filter, true);
       const boardOfGame = (g: { board?: string; tournamentId?: string }) => (g.board === 'training' ? 'training' : g.tournamentId ? 'tournament' : 'public');
-      // ?aborted=1 adds the tables of aborted tournaments (no winner: `winner` is null, `aborted` is true).
       const withAborted = req.query.aborted === '1' || req.query.aborted === 'true';
       const games = store.archive
         .list(Infinity)
-        // Won games, and tables decided on standing (nested tournaments), which have a decided winner.
         .filter((g) => ((g.finished || g.decided) && g.winner) || (withAborted && g.aborted))
         .filter((g) => filter === null || boardOfGame(g) === filter)
         .slice(0, limit)
@@ -301,13 +263,11 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     if (!player) return res.status(404).json({ error: 'Player not found' });
     const roster = req.room!.rosterIds[player.id];
     const key = req.room!.characterIds[player.id] ?? (roster ? `roster:${roster}` : `${player.isBot ? 'bot' : 'player'}:${player.name.trim().toLowerCase()}`);
-    // A training game shows its seats' training standing.
     res.json(rankedProfile(key, player.name, undefined, req.room!.board));
   });
   api.post('/games/:id/character', loadRoom, requirePlayer, (req: Req, res) => {
     const id = String(req.body?.characterId ?? '');
     if (!characters) return res.status(404).json({ error: 'Characters unavailable' });
-    // Binding credits the character on the public leaderboard, so it needs the same write key as saves.
     const key = req.headers['x-characters-key'];
     characters.checkWrite(typeof key === 'string' ? key : undefined);
     const canonical = characters.get(id).id;
@@ -315,7 +275,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     res.json({ ok: true });
   });
 
-  // ---- games ----
   api.get('/games', (_req, res) => res.json({ games: store.list() }));
 
   api.post(
@@ -325,8 +284,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       const player = playerOf(req);
       const playerName = store.playerKeys.seatName(String(body.playerName ?? body.name ?? 'Player'), body.asBot ? null : player);
       const options = sanitizeOptions(body.options);
-      // board "training": a yardstick game for the training leaderboard. Not a game setting (it changes no rule), and it
-      // takes the characters write key, so nobody can hide a public game's result or fill the training board.
       const board = parseBoard(body.board);
       if (board) {
         const key = req.headers['x-characters-key'];
@@ -347,7 +304,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     loadRoom,
     wrap((req, res) => {
       const room = req.room!;
-      // Only a watcher with no seat token sees the player-type labels.
       res.json({ state: req.playerId ? room.view(req.playerId) : room.spectatorView(), host: room.hostId, name: room.name, playerId: req.playerId ?? null });
     }),
   );
@@ -375,7 +331,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       const name = req.body?.name == null ? undefined : String(req.body.name);
       const count = req.body?.count == null ? 1 : req.body.count;
       if (typeof count !== 'number') throw new RuleError('count must be a whole number');
-      // `count` seats several at once (all or none); the first one is also given as playerId/name, as before.
       const added = room.addBots(kind, count, name);
       res.status(201).json({ playerId: added[0].playerId, name: added[0].name, added, state: room.view(req.playerId!) });
     }),
@@ -391,9 +346,7 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // ---- admin (only when RISK_ADMIN_TOKEN is configured) ----
   const adminToken = opts.adminToken || null;
-  // ---- full game records: read-only, behind the records key (or the admin token); they hold hidden hands ----
   const recordsKey = opts.recordsKey || null;
   function requireRecordsKey(req: Request, res: Response, next: NextFunction) {
     if (!recordsKey) return res.status(403).json({ error: 'Full records are off on this server' });
@@ -431,14 +384,12 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
   }
   api.get('/admin/players', requireAdmin, (_req, res) => res.json({ players: store.playerKeys.list() }));
 
-  // ---- the house roster (roster.ts): names bound to Delove models. These routes are the only place the model shows ----
   const rosterView = () => {
     const roster = store.roster.list();
     const byModel: Record<string, { active: number; retired: number }> = {};
     for (const e of roster) (byModel[e.model] ??= { active: 0, retired: 0 })[e.status]++;
     return { roster, byModel };
   };
-  // The recurring tournaments' settings page: the schedule as written, replaced whole on save, or back to the env's.
   const settings = () => {
     if (!opts.scheduleSettings) throw new RiskHttpError('This server has no schedule settings', 404);
     return opts.scheduleSettings;
@@ -450,8 +401,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     wrap((req, res) => res.json(settings().replace(((req.body ?? {}) as { entries?: unknown }).entries))),
   );
   api.delete('/admin/schedule', requireAdmin, wrap((_req, res) => res.json(settings().reset())));
-  // On demand (the owner's "on demand when i feel like testing it"): a one-off run of the schedule's entry of `style`,
-  // sign-up open now and the start in `startsInMinutes` (default its check-in window). 404 with no schedule.
   api.post(
     '/admin/schedule/run',
     requireAdmin,
@@ -465,7 +414,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
   api.get('/admin/roster', requireAdmin, (_req, res) => res.json(rosterView()));
-  // {model, count}: the next free house names; or {model, names}: these names. All or none.
   api.post(
     '/admin/roster',
     requireAdmin,
@@ -474,7 +422,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       res.status(201).json({ created: store.roster.create(b.model, b.count, b.names), ...rosterView() });
     }),
   );
-  // {ids}, or {model, count}: the oldest active names of that model. Their rows freeze; the names stay reserved.
   api.post(
     '/admin/roster/retire',
     requireAdmin,
@@ -529,8 +476,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     requireAdmin,
     wrap((_req, res) => res.json({ removed: store.sweep() })),
   );
-  // Move a game to the training board: for yardstick games created before they could be flagged. Its result leaves the
-  // public leaderboard (current season) for the training one, its open room is flagged and its records are marked.
   api.post(
     '/admin/games/:id/board',
     requireAdmin,
@@ -546,7 +491,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       res.json({ ok: true, board: 'training', ...moved });
     }),
   );
-  // Archive the leaderboard now (kept as rankings.season-<N>.json, still readable) and start season N+1 empty.
   api.post(
     '/admin/rankings/new-season',
     requireAdmin,
@@ -559,15 +503,12 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // The Zerg report of a finished game (docs/zergs.md): swarm discipline, trades, knockouts, a per-seat table. Public:
-  // it only uses what every seat saw (battles, conquests, knockouts), never a hidden board.
   api.get('/history/:id/report', (req, res) => {
     const report = store.recordReport(String(req.params.id));
     if (!report) return res.status(404).json({ error: 'No recorded game with that id' });
     res.json(report);
   });
 
-  // ---- game archive: every recorded game, move by move, with fog of war views (admin only: it shows hidden boards) ----
   api.get(
     '/admin/archive',
     requireAdmin,
@@ -585,8 +526,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       res.json(record);
     }),
   );
-  // One moment of a recorded game, rebuilt by replay: the exact state before step N (a scenario to play out),
-  // and what ?viewer=<playerId> saw then (fog applied) along with that step's events as shown to them.
   api.get(
     '/admin/archive/:id/steps/:step',
     requireAdmin,
@@ -601,9 +540,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // A scenario: a new live game that begins at one moment of a recorded game, for bots, agents or people to play
-  // out differently. Body: {recordId, step, seats?: {<playerId>: 'bot' | 'open'}, keepDice?, name?}. Returns every
-  // seat's token: an open seat is played by whoever holds it; a bot seat can be taken over with POST /games/:id/seat.
   api.post(
     '/admin/scenarios',
     requireAdmin,
@@ -626,8 +562,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // ---- tournaments: the host creates and runs them (host token or admin key); anyone can join, follow and watch ----
-  // Create answers with the host token, once: it starts, forfeits for and deletes that tournament.
   const created = (res: Response, t: { id: string; hostToken?: string }) =>
     res.status(201).json({ hostToken: t.hostToken, tournament: store.tournaments.view(t.id) });
   api.post(
@@ -635,7 +569,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     requireAdmin,
     wrap((req, res) => {
       const spec = parseTournamentSpec(req.body ?? {}, true);
-      // House roster names to seat (admin only): the Delove seats default to that many, and must hold them all.
       const roster = parseRosterIds(req.body?.rosterIds);
       if (roster) {
         store.roster.activeEntries(roster);
@@ -682,7 +615,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // Anyone with a hosting code (or anyone at all in open mode) creates here, within the caps (tournament-access.ts).
   api.post(
     '/tournaments',
     wrap((req, res) => {
@@ -698,10 +630,8 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // ---- Delove seats on request: the seat-pool daemon (RISK_SEAT_POOL_KEY in x-seat-pool-key) polls, claims, reports ----
   const pool = (req: Request) => seatReqs.authorize(req.ip ?? '', req.headers['x-seat-pool-key']);
   const num = (v: unknown) => (typeof v === 'string' && v !== '' ? Number(v) : undefined);
-  // Each poll carries the pool's free capacity (?free=&freeSearch=); it answers the open requests and the pool as kept.
   api.get(
     '/seat-requests',
     wrap((req, res) => {
@@ -710,7 +640,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       res.json({ requests: seatReqs.list(typeof req.query.kind === 'string' ? req.query.kind : undefined, typeof req.query.modes === 'string' ? req.query.modes : undefined), pool: seatReqs.pool() });
     }),
   );
-  // The house roster for the pool (its key holds the answer key): which model each name plays, to load them all.
   api.get(
     '/roster',
     wrap((req, res) => {
@@ -737,7 +666,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       }),
     );
 
-  // The tournament's own host: its host token, or the admin key. Tournaments saved before host tokens are admin-only.
   function requireTournamentHost(req: Request, res: Response, next: NextFunction) {
     const id = String(req.params.id);
     if (!store.tournaments.get(id)) return res.status(404).json({ error: 'Tournament not found' });
@@ -746,17 +674,12 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     if (store.tournaments.isHost(id, key) || checkAdmin(adminToken, key) === 'ok') return next();
     res.status(403).json({ error: "Only this tournament's host can do that" });
   }
-  // Start: the host token or the admin key, or a hosting code in the body (the admin code starts any; the limited code
-  // those made with it).
-  /** Open mode (testing: RISK_TOURNAMENTS_OPEN and no hosting codes): anyone may start a tournament (#280). */
   const openMode = () => access.openStart(!!opts.openTournaments);
-  /** A tournament's public view, with `openMode` when anyone may start it (the client then shows the host controls). */
   const tournamentView = (id: string, token?: string) => ({ ...store.tournaments.view(id, token), ...(openMode() ? { openMode: true as const } : {}) });
 
   function requireHostOrCode(req: Request, res: Response, next: NextFunction) {
     const code = (req.body as { code?: unknown } | undefined)?.code;
     const id = String(req.params.id);
-    // No codes set on the server: a typed code is ignored, and in open mode anyone may start (testing).
     if (!access.usable(code)) {
       if (access.openStart(!!opts.openTournaments)) return store.tournaments.get(id) ? next() : res.status(404).json({ error: 'Tournament not found' });
       return requireTournamentHost(req, res, next);
@@ -777,8 +700,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       res.json({ tournament: store.tournaments.view(t.id) });
     }),
   );
-  // The host's live list of entrants: kinds, agent labels and join times, with counts (never an entrant token). In open
-  // mode (testing: no codes, anyone may start) anyone may read it too, so a host in another browser still sees it.
   api.get(
     '/tournaments/:id/entrants',
     (req, res, next) => (openMode() && store.tournaments.get(String(req.params.id)) ? next() : requireTournamentHost(req, res, next)),
@@ -787,7 +708,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       res.json(store.tournaments.hostEntrants(id, seatReqs.boundEntrants(id)));
     }),
   );
-  // The host adds server bots while registering: { kind: "bot" | "zerg" (default "bot"), count (default 1) }.
   api.post(
     '/tournaments/:id/bots',
     requireTournamentHost,
@@ -823,9 +743,7 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // ---- live coach channel (quick play, coach.ts): the seat's owner, proven by their player key ----
   const coachLimiter = new RateLimiter(30, 60_000);
-  /** The seat in this room that the key's player owns and may coach; 401 without a key, 403 otherwise. */
   function coachSeat(room: GameRoom, req: Request): string {
     const player = playerOf(req);
     if (!player) throw new RiskHttpError('Coaching needs your player key in the X-Player-Key header', 401);
@@ -845,8 +763,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       res.status(201).json({ seat, notes: room.coach.notes.filter((n) => n.player === seat).map((n) => ({ text: n.text, at: n.at })) });
     }),
   );
-  // The coach's own page: the coached seat's view (fog applied: in a fog game the coach sees what the seat sees, not the
-  // whole board) and the notes sent. Long-polls like /wait with since/timeoutMs; it never counts as the seat being present.
   api.get(
     '/games/:id/coach',
     loadRoom,
@@ -860,12 +776,10 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // ---- player keys: one named player on the leaderboard (player-keys.ts). The key travels in X-Player-Key only. ----
   api.post(
     '/players',
     wrap((req, res) => {
       const { player, key } = store.playerKeys.issue(req.body?.name ?? req.body?.playerName, req.ip ?? 'unknown');
-      // The only time the key is ever sent: the server keeps its hash.
       res.status(201).json({ ...player, key });
     }),
   );
@@ -887,7 +801,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // ---- quick play: a queue that seats waiting entrants in a fresh room, the empty seats filled with Zergs ----
   api.get('/queue', (_req, res) => res.json({ waiting: store.quickPlay.list(), waitSeconds: store.quickPlay.config.waitMs / 1000 }));
   api.post(
     '/queue',
@@ -917,14 +830,12 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
   );
 
   api.get('/tournaments', (_req, res) => res.json({ tournaments: store.tournaments.list() }));
-  // What a nested tournament with these counts and settings would look like; creates nothing, open to anyone, rate-limited.
   api.post(
     '/tournaments/preview',
     wrap((req, res) => {
       res.json({ preview: store.tournaments.preview(parseTournamentSpec(req.body ?? {}), req.ip ?? 'unknown') });
     }),
   );
-  // The next scheduled tournament (the home page's card, the MCP next_tournament tool); all null with no schedule.
   api.get('/tournaments/next', (_req, res) => res.json({ scheduled: !!store.schedule, ...(store.schedule?.next() ?? { next: null, running: null, cancelled: null }) }));
   api.get(
     '/tournaments/:id',
@@ -939,32 +850,24 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     wrap((req, res) => {
       if (!store.tournaments.get(String(req.params.id))) return res.status(404).json({ error: 'Tournament not found' });
       const id = String(req.params.id);
-      // The joiner (this IP) is counted against the pre-registration cap of scheduled tournaments.
-      // A house roster seat: the pool joins it with seatRequestId, its key and the rosterId a claim handed out. It plays
-      // under the roster name, labelled "AI agent"; its name, model and agent fields are never taken from the body.
       const rosterId = req.body?.rosterId === undefined ? undefined : String(req.body.rosterId);
       if (rosterId !== undefined && req.body?.seatRequestId === undefined) throw new RiskHttpError('A roster seat joins with its seatRequestId (the Delove seat pool)', 400);
       const player = rosterId === undefined ? playerOf(req) : null;
       const rosterName = rosterId === undefined ? null : store.roster.get(rosterId)?.name;
       if (rosterId !== undefined && !rosterName) throw new RiskHttpError('No roster name has that id', 404);
       const name = rosterName ?? store.playerKeys.seatName(String(req.body?.playerName ?? req.body?.name ?? ''), player);
-      // The Delove seat pool joins its claimed seats with seatRequestId and its key; those entrants are the request's.
-      // Anyone else is refused the pool's names in a tournament with a seat request.
       let request: SeatRequest | null = null;
       if (req.body?.seatRequestId !== undefined) {
         pool(req);
         request = seatReqs.checkBind(req.body.seatRequestId, id, rosterId);
       } else seatReqs.checkJoinName(id, name);
       const agent = rosterId === undefined ? parseAgent(req.body?.agent) : undefined;
-      // Pool seats are the house's: they never count against a joiner's pre-registration caps.
       const joiner = request ? null : `ip:${req.ip ?? 'unknown'}`;
       const { entrantId, token } = store.tournaments.join(id, name, agent, player ? { id: player.id, name: player.name } : undefined, joiner, rosterId);
       if (request) seatReqs.bind(request, entrantId, rosterId);
       res.status(201).json({ entrantId, token, tournament: store.tournaments.view(id, token) });
     }),
   );
-  // The setup prompt a registered entrant pastes into their AI (setup-prompt.ts): the seat code (entrant token) as the
-  // bearer token; with X-Player-Key the text carries the key too, but only the entrant's own key, back to its holder.
   api.get(
     '/tournaments/:id/setup',
     wrap((req, res) => {
@@ -990,7 +893,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       if (!store.tournaments.get(id)) return res.status(404).json({ error: 'Tournament not found' });
       const timeoutMs = Math.min(Math.max(Number(req.query.timeoutMs ?? 30000), 0), 120_000);
       const since = req.query.since !== undefined ? Number(req.query.since) : undefined;
-      // Polling with an entrant token inside a scheduled tournament's check-in window checks that entrant in.
       store.tournaments.checkIn(id, tokenOf(req));
       const reason = await store.tournaments.waitFor(id, since, timeoutMs);
       if (!store.tournaments.get(id)) return res.status(404).json({ error: 'Tournament not found' });
@@ -1011,7 +913,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // Scenarios: the holder of a seat's token takes it over from its bot ({bot: false}, the default) or hands it back ({bot: true}).
   api.post(
     '/games/:id/seat',
     loadRoom,
@@ -1048,7 +949,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     wrap((req, res) => {
       const room = req.room!;
       const name = String(req.body?.name ?? '');
-      // Nobody renames into a house roster name (or a look-alike).
       const why = name.trim() ? store.playerKeys.seatReserved(name) : null;
       if (why) throw new RuleError(`"${name.trim()}" cannot be used: ${why}; pick another name`);
       room.rename(req.playerId!, name);
@@ -1087,7 +987,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       const action = (req.body?.action ?? req.body) as Action;
       if (!action || typeof action !== 'object' || typeof action.type !== 'string')
         return res.status(400).json({ error: 'Body must be an action object with a "type"' });
-      // An optional private decision note, with {action, note}: stored with the move, never shown during the game.
       const note = req.body?.action ? parseDecisionNote(req.body.note) : undefined;
       const { events } = room.act(req.playerId!, action, note);
       res.json({ ok: true, events: redactEvents(room.state, req.playerId!, events), state: room.view(req.playerId!) });
@@ -1121,14 +1020,11 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // ---- chat ----
   api.get(
     '/games/:id/chat',
     loadRoom,
     wrap((req, res) => {
       const since = Number(req.query.since ?? 0);
-      // A token that is not a seat here is an error, not a silent downgrade to the spectator view
-      // (which would show the caller every whisper between other players).
       if (tokenOf(req) && !req.playerId) return res.status(401).json({ error: 'Unknown token for this game' });
       res.json({ messages: req.room!.chatFor(req.playerId ?? null, since) });
     }),
@@ -1142,7 +1038,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
       const message = String(req.body?.message ?? '').trim();
       if (!message) return res.status(400).json({ error: 'Empty message' });
       const to = req.body?.to;
-      // No seat: post as a spectator under the given name (flood-guarded per IP), or whisper to one player.
       if (!req.playerId) {
         return res.status(201).json({ message: room.addSpectatorChat(`ip:${req.ip}`, req.body?.name, message, to) });
       }
@@ -1152,7 +1047,6 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
     }),
   );
 
-  // ---- error handling ----
   api.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     if (err instanceof RuleError) return res.status(400).json({ error: err.message });
     if (err instanceof RateLimitedError) return res.status(429).json({ error: err.message });
@@ -1170,14 +1064,8 @@ export function createApi(store: Store, opts: ApiOptions = {}) {
   return api;
 }
 
-/**
- * A board name from an untrusted body or query: undefined for none (or "public" where `allowPublic`), "training", or a
- * 400 for anything else.
- */
-/** A leaderboard to read: a room board ("training") or "tournament". */
 export type LeaderboardName = RankingBoard | 'tournament';
 
-/** A leaderboard name from an untrusted query: undefined for the public one, else "training" or "tournament". */
 export function parseLeaderboard(raw: unknown, allowPublic = false): LeaderboardName | undefined {
   if (raw === 'tournament') return 'tournament';
   if (raw === undefined || raw === null || (allowPublic && raw === 'public') || raw === 'training') return parseBoard(raw, allowPublic);
@@ -1192,7 +1080,6 @@ export function parseBoard(raw: unknown, allowPublic = false): RankingBoard | un
 
 const AGENT = /^[A-Za-z0-9 @._:/()+-]{1,40}$/;
 
-/** House roster ids for a tournament (admin create): undefined when absent, else 1-256 distinct strings. */
 export function parseRosterIds(raw: unknown): string[] | undefined {
   if (raw === undefined || raw === null) return undefined;
   if (!Array.isArray(raw) || !raw.length || raw.length > 256 || raw.some((x) => typeof x !== 'string'))
@@ -1200,10 +1087,6 @@ export function parseRosterIds(raw: unknown): string[] | undefined {
   return raw as string[];
 }
 
-/**
- * A seat's self-declared player type from an untrusted body ("claude-sonnet-5-5", "delove@10", "human"): up to 40
- * letters, digits, spaces and @ . _ : / ( ) + -. Absent or empty is undefined (unknown); anything else is a 400.
- */
 export function parseAgent(raw: unknown): string | undefined {
   if (raw === undefined || raw === null) return undefined;
   const label = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
@@ -1212,14 +1095,12 @@ export function parseAgent(raw: unknown): string | undefined {
   return label;
 }
 
-/** A bot kind from an untrusted body: "bot" (the default) or "zerg", or a 400 for anything else. */
 export function parseBotKind(raw: unknown): BotKind {
   if (raw === undefined || raw === null) return 'bot';
   if (BOT_KINDS.includes(raw as BotKind)) return raw as BotKind;
   throw new RiskHttpError(`kind must be one of ${BOT_KINDS.map((k) => `"${k}"`).join(', ')}`, 400);
 }
 
-/** Options from an untrusted body: unknown keys and wrong types are a 400 with a message listing them. */
 export function sanitizeOptions(raw: unknown): Partial<GameOptions> {
   return parseOptions(raw);
 }

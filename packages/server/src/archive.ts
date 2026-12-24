@@ -17,7 +17,6 @@ import {
   type RecordDecision,
 } from '@risk/engine';
 
-/** One committed change to a room, as the archive needs it. */
 export interface CommitInfo {
   before: GameState;
   next: GameState;
@@ -25,37 +24,26 @@ export interface CommitInfo {
   playerId: PlayerId | null;
   action: Action | { type: 'start' } | { type: 'system'; note: string };
   at: number;
-  /** The turn timer ran out and the server made this move for the player. */
   timeout?: true;
-  /** The acting seat's private decision note for this move, if it sent one. */
   note?: unknown;
 }
 
-/** What the archive needs to know about the room a game is played in. */
 export interface ArchivedRoom {
   id: string;
   name: string;
   tournamentId?: string;
   characterIds: Record<string, string>;
-  /** Player-type labels by seat; written into the record only when it is filed, after the game. */
   agents: Record<string, string>;
-  /** House roster seats: player id -> roster id (roster.ts); the record names their models when it is filed. */
   rosterIds?: Record<string, string>;
   state: GameState;
-  /** The record this room's game is being written to, if any. */
   recordId?: string;
-  /** A scenario: the recorded moment the game began from. */
   scenarioOf?: ScenarioRef;
-  /** "training": a yardstick game, kept apart from public games (and from Delove's training pool). */
   board?: 'training';
-  /** Live coach notes (quick play): filed with the record as private notes. */
   coach?: { notes: import('@risk/engine').RecordCoachNote[] };
 }
 
-/** One line of index.jsonl: a game at a glance, without opening its record. */
 export interface ArchiveIndexEntry {
   id: string;
-  /** Path of the record, relative to the archive folder. */
   file: string;
   room: string;
   name: string;
@@ -63,64 +51,42 @@ export interface ArchiveIndexEntry {
   fog: boolean;
   tournamentId?: string;
   scenarioOf?: ScenarioRef;
-  /** "training": a yardstick game ranked on the training leaderboard. */
   board?: 'training';
   startedAt: number;
   endedAt: number;
   finished: boolean;
   endedBecause?: string;
-  /** Stopped and decided on standing (a nested tournament table at its round's end): `winner` is the decided winner. */
   decided?: true;
   winner: { id: string; name: string } | null;
-  /** Stopped by its tournament's abort: no winner; the record's `outcome.aborted` has the standing so far. */
   aborted?: true;
-  /** 'stalemate': the engine ended a stalled game (stallEnd), decided on standing. 'aborted': see `aborted`. */
   reason: 'domination' | 'capitals' | 'standing' | 'stalemate' | 'aborted' | null;
   turns: number;
   steps: number;
   players: { id: string; name: string; isBot: boolean; characterId: string | null; place: number | null; agent?: string }[];
 }
 
-/**
- * Records kept by default: all of them (owner, 2026-10-22: logs are kept forever). Records are gzipped on disk, about a
- * tenth of their JSON size, so a year of games stays small. RISK_ARCHIVE_KEEP above 0 keeps only the newest that many.
- */
 export const DEFAULT_KEEP = 0;
 
 const RECORD_ID = /^[A-Za-z0-9_-]{1,80}$/;
-/** What an index line may name as its record: pruning deletes only files that match (gzipped, or plain from before). */
 const RECORD_FILE = /^games\/\d{4}-\d{2}\/[A-Za-z0-9_-]{1,80}\.json(\.gz)?$/;
 
-/** A record file: gzipped (.json.gz, written since 2026-10-22) or plain JSON (.json, written before; still read). */
 function readRecordFile(file: string): GameRecord {
   const raw = readFileSync(file);
   return JSON.parse((file.endsWith('.gz') ? gunzipSync(raw) : raw).toString('utf8')) as GameRecord;
 }
 
-/** Write a record file atomically, gzipped when its name ends in .gz. */
 function writeRecordFile(file: string, record: GameRecord): void {
   const json = JSON.stringify(record);
   writeFileSync(file + '.tmp', file.endsWith('.gz') ? gzipSync(json) : json);
   renameSync(file + '.tmp', file);
 }
 
-/**
- * Game records under <RISK_DATA_DIR>/archive: every game that starts is journalled move by move to
- * live/<id>.jsonl (append-only, so it survives restarts), and when it ends (won, or its room closed) the
- * journal becomes games/<yyyy-mm>/<id>.json.gz, a gzipped GameRecord, plus a line in index.jsonl. Plain
- * games/<yyyy-mm>/<id>.json records from before still load.
- * Every record is kept by default (RISK_ARCHIVE_KEEP 0); a number above 0 keeps only the newest that many: filing one
- * more then deletes the oldest record and its index line.
- * Recording must never break a game: every failure is logged and the game goes on.
- */
 export class GameArchive {
   constructor(
     private dir: string | null,
-    /** How many finished records to keep, newest first (0 = all). */
     public keep = DEFAULT_KEEP,
   ) {}
 
-  /** The model a house roster id plays (the store sets it from roster.ts), for the filed record's answer key. */
   rosterModel: ((rosterId: string) => string | undefined) | null = null;
 
   get enabled(): boolean {
@@ -135,17 +101,13 @@ export class GameArchive {
     return join(this.dir!, 'live', `${id}.jsonl`);
   }
 
-  /** Follow one committed change: start a record, add a step, or finish the record once the game is won. */
   onCommit(room: ArchivedRoom, c: CommitInfo) {
     if (!this.dir) return;
     try {
       if (c.action.type === 'start') return this.begin(room, c.next, c.events, c.at);
-      // A system commit can end the game too (owner rule A: only Zergs are left, store.ts endIfOnlySwarm). It adds no
-      // step (the board is as it stood), but the record still has to be finished.
       if (room.recordId && c.next.phase === 'finished' && (c.action.type === 'system' || !c.playerId)) return this.finish(room);
       if (!room.recordId || c.action.type === 'system' || !c.playerId) return;
       const file = this.journal(room.recordId);
-      // A game that started before recording existed (or whose journal is gone) is not recorded.
       if (!existsSync(file)) {
         room.recordId = undefined;
         return;
@@ -176,7 +138,6 @@ export class GameArchive {
     return h;
   }
 
-  /** Start the record of a game that has just begun in `state` (a started game, or a scenario's first state). */
   begin(room: ArchivedRoom, state: GameState, events: GameEvent[], at: number) {
     if (!this.dir) return;
     const id = `${room.id}-${(state.startedAt ?? at).toString(36)}`;
@@ -190,7 +151,6 @@ export class GameArchive {
     room.recordId = id;
   }
 
-  /** Turn a room's journal into its finished record. endedBecause: why it stopped, when nobody won. */
   finish(room: ArchivedRoom, endedBecause?: string, decided?: RecordDecision, aborted?: RecordDecision) {
     const id = room.recordId;
     if (!this.dir || !id) return;
@@ -200,11 +160,8 @@ export class GameArchive {
       if (!existsSync(file)) return;
       const lines = readFileSync(file, 'utf8').split('\n').filter(Boolean);
       const header = (JSON.parse(lines[0]) as { header: RecordHeader }).header;
-      // A room moved to the training board after its game began.
       if (room.board) header.room = { ...header.room, board: room.board };
-      // The game is over, so the seats' player types can go public with the record.
       if (Object.keys(room.agents).length) header.room = { ...header.room, agents: { ...room.agents } };
-      // The house roster's answer key, in the full record only (records key): which model each roster seat was.
       const roster = Object.entries(room.rosterIds ?? {}).map(([pid, id]) => [pid, { id, model: this.rosterModel?.(id) ?? 'unknown' }] as const);
       if (roster.length) header.room = { ...header.room, roster: Object.fromEntries(roster) };
       const entries = lines.slice(1).map((l) => JSON.parse(l) as RecordEntry);
@@ -223,7 +180,6 @@ export class GameArchive {
     this.prune();
   }
 
-  /** Delete the oldest records beyond `keep`, their index lines and any month folder left empty. Returns how many went. */
   prune(): number {
     if (!this.dir || this.keep <= 0) return 0;
     const index = join(this.dir, 'index.jsonl');
@@ -238,11 +194,10 @@ export class GameArchive {
           const file = (JSON.parse(line) as ArchiveIndexEntry).file;
           return RECORD_FILE.test(file) ? file : null;
         } catch {
-          return null; // a torn line names no file
+          return null;
         }
       };
       const keptFiles = new Set(kept.map(fileOf));
-      // Rewrite the index first: a crash after it leaves stray files, never index lines pointing at nothing.
       writeFileSync(index + '.tmp', kept.join('\n') + '\n');
       renameSync(index + '.tmp', index);
       for (const rel of drop.map(fileOf)) {
@@ -259,10 +214,6 @@ export class GameArchive {
     }
   }
 
-  /**
-   * Mark every finished record of a room as on `board` (its record file and its index line), for a game moved to the
-   * training board after it was recorded. Returns how many records changed.
-   */
   setBoard(roomId: string, board: 'training'): number {
     if (!this.dir) return 0;
     const index = join(this.dir, 'index.jsonl');
@@ -275,7 +226,7 @@ export class GameArchive {
         try {
           entry = JSON.parse(line);
         } catch {
-          return line; // a torn line is left as it is
+          return line;
         }
         if (entry.room !== roomId || entry.board === board || !RECORD_FILE.test(entry.file)) return line;
         const file = join(this.dir!, entry.file);
@@ -297,7 +248,6 @@ export class GameArchive {
     return changed;
   }
 
-  /** Recorded games, newest first. */
   list(limit = 100): ArchiveIndexEntry[] {
     if (!this.dir) return [];
     const file = join(this.dir, 'index.jsonl');
@@ -306,22 +256,18 @@ export class GameArchive {
     for (const line of readFileSync(file, 'utf8').split('\n').filter(Boolean).reverse()) {
       try {
         out.push(JSON.parse(line));
-      } catch {
-        // A torn last line (crash mid-write) is skipped, not fatal.
-      }
+      } catch {}
       if (out.length >= limit) break;
     }
     return out;
   }
 
-  /** The record an index entry points to (no index scan), or null when its file is gone. */
   read(entry: ArchiveIndexEntry): GameRecord | null {
     if (!this.dir) return null;
     const file = join(this.dir, entry.file);
     return existsSync(file) ? readRecordFile(file) : null;
   }
 
-  /** One finished record, by id, or null. */
   get(id: string): GameRecord | null {
     if (!this.dir || !RECORD_ID.test(id)) return null;
     const entry = this.list(Infinity).find((e) => e.id === id);

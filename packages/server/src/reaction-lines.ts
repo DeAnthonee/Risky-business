@@ -1,10 +1,3 @@
-/**
- * Canned lines for big-move reactions (reactions.ts): what the attacker says and what the victim answers. Generic
- * lines per kind of move, and a voice per AI character written by hand from its profile's "Personality & voice"
- * section (AI/characters/<universe>/<name>.md; those files are not read at run time). No LLM, no TTS. `{victim}`,
- * `{attacker}` and `{n}` are filled in.
- */
-
 export type BigMoveKind = 'sweep' | 'knockout' | 'capital';
 
 export const GENERIC_LINES: Record<BigMoveKind, { attacker: string[]; victim: string[] }> = {
@@ -22,7 +15,6 @@ export const GENERIC_LINES: Record<BigMoveKind, { attacker: string[]; victim: st
   },
 };
 
-/** One line as the attacker and one as the victim, per character id (`universe/name`). */
 export const CHARACTER_LINES: Record<string, { attacker: string; victim: string }> = {
   'dc/batman': { attacker: 'Done.', victim: 'Noted.' },
   'league/ahri': { attacker: "Sorry, {victim}, darling. You looked so lonely there.", victim: "Oh, {attacker}. And I thought we had something." },
@@ -39,7 +31,6 @@ export const CHARACTER_LINES: Record<string, { attacker: string; victim: string 
   'marvel/ultron': { attacker: 'Inevitable, {victim}. You only delayed it.', victim: 'A setback. Not a conclusion.' },
 };
 
-/** A stable index from a seed string (FNV-1a): the same move always gets the same line. */
 export function pick<T>(list: readonly T[], seed: string): T {
   let h = 0x811c9dc5;
   for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 0x01000193) >>> 0;
@@ -50,7 +41,6 @@ export function fill(line: string, vars: { attacker: string; victim: string; n: 
   return line.replace(/\{attacker\}/g, vars.attacker).replace(/\{victim\}/g, vars.victim).replace(/\{n\}/g, String(vars.n));
 }
 
-/** The attacker's line and the victim's reply: their character's voice when bound to one, else a generic line. */
 export function linesFor(
   kind: BigMoveKind,
   attacker: { name: string; characterId?: string },

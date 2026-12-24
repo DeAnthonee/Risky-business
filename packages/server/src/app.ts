@@ -21,48 +21,26 @@ import { TournamentScheduler, type ScheduleEntry } from './tournament-schedule.j
 import { ScheduleSettings } from './schedule-settings.js';
 
 export interface AppOptions {
-  /** Directory holding the built web client (served if it exists). */
   clientDir?: string | null;
-  /** Public label for the MCP endpoint's instructions (e.g. the site URL). */
   mcpLabel?: string;
-  /** Enables /api/admin/* when set. */
   adminToken?: string | null;
-  /** Read-only key for full game records (/api/records/*); unset turns those routes off. Never logged. */
   recordsKey?: string | null;
-  /** AI character profiles; defaults to the repo's AI/ folder with saves kept in memory. */
   characters?: CharacterStore;
-  /**
-   * Open mode (RISK_TOURNAMENTS_OPEN): anyone may create tournaments without a code, within the caps (default true here;
-   * index.ts turns it off by default once a hosting code is set). Each creator gets a host token.
-   */
   openTournaments?: boolean;
-  /** Hosting codes and caps (RISK_TOURNEY_*; tournament-access.ts). Unset: no codes and no caps (tests); index.ts passes the env. */
   tourneyAccess?: Partial<TourneyAccessConfig>;
-  /** Where the day's create counts and wrong code tries are saved (under RISK_DATA_DIR). */
   tourneyAccessFile?: string | null;
-  /** RISK_SEAT_POOL_KEY: the Delove seat pool's key for /api/seat-requests (unset = Delove seats on request off). */
   seatPoolKey?: string | null;
-  /** Where the seat requests and the pool's wrong-key lockout are saved (under RISK_DATA_DIR). */
   seatRequestsFile?: string | null;
   seatPoolLockFile?: string | null;
-  /** RISK_SEASON_KEY: lets the site archive the public leaderboard's season with this password (unset = off). */
   seasonKey?: string | null;
-  /** Where the season-key lockout is saved (under RISK_DATA_DIR). */
   seasonLockFile?: string | null;
-  /** Tests: the season-key guard (limits and clock). */
   seasonGuard?: SeasonKeyGuard;
-  /** Scheduled nested tournaments (parsed RISK_TOURNAMENT_SCHEDULE); unset or empty = no schedule. */
   tournamentSchedule?: ScheduleEntry[] | null;
-  /** Where the schedule's state is saved (under RISK_DATA_DIR), so a restart neither repeats nor skips a slot. */
   scheduleFile?: string | null;
-  /** The running schedule as written (the settings page edits it) and where it came from. */
   scheduleRaw?: unknown[];
   scheduleSource?: string | null;
-  /** The environment's schedule (RISK_TOURNAMENT_SCHEDULE), which the settings page's reset goes back to. */
   envSchedule?: { raw: unknown[]; source: string } | null;
-  /** Where the settings page saves the schedule (RISK_DATA_DIR/tournament-schedule-entries.json); null = not kept. */
   scheduleEntriesFile?: string | null;
-  /** Sweep interval for idle rooms; 0 disables the automatic sweeper (tests). */
   sweepIntervalMs?: number;
 }
 
@@ -72,10 +50,8 @@ export interface RiskServer {
   store: Store;
   characters: CharacterStore;
   startedAt: number;
-  /** Connected WebSocket clients. */
   connections(): number;
   health(): HealthReport;
-  /** Graceful shutdown: snapshot state, close sockets, stop listening. Resolves when done. */
   shutdown(reason?: string): Promise<void>;
 }
 
@@ -87,21 +63,17 @@ export interface HealthReport {
   builtAt: string;
   startedAt: string;
   uptimeSeconds: number;
-  /** Games currently in progress (started, not finished). */
   playing: number;
   lobbies: number;
   finished: number;
   games: number;
   connections: number;
   mcpSessions: number;
-  /** "disk" when games are saved under RISK_DATA_DIR, "disabled" otherwise; never the path. */
   persistence: 'disk' | 'disabled';
   shuttingDown: boolean;
-  /** Event-loop lag: the 99th percentile over the last full minute (the current one until a minute has passed), in ms. */
   loopLagMs: number;
 }
 
-/** The repo's AI/ folder: three levels up from packages/server/src (tsx) or packages/server/dist (built). */
 export const DEFAULT_AI_DIR = fileURLToPath(new URL('../../../AI', import.meta.url));
 
 export function createRiskServer(store: Store, opts: AppOptions = {}): RiskServer {
@@ -113,13 +85,10 @@ export function createRiskServer(store: Store, opts: AppOptions = {}): RiskServe
   const startedAt = Date.now();
   let shuttingDown = false;
 
-  // API and health responses must never be cached by browsers or the CDN.
   app.use('/api', (_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
-  // Link previews: the board picture for a shared game link, outside /api (which stays no-store, hard rule 6). A cache
-  // may keep it for a minute: crawlers fetch it rarely, and the page's og:image URL carries the game version.
   const ogImages = new OgImages();
   app.get('/og/game/:file', (req, res, next) => {
     const m = /^([A-Za-z0-9]+)\.png$/.exec(String(req.params.file));
@@ -131,48 +100,32 @@ export function createRiskServer(store: Store, opts: AppOptions = {}): RiskServe
       .catch(next);
   });
   const characters = opts.characters ?? new CharacterStore(DEFAULT_AI_DIR, null);
-  // Nobody may register an AI character's id or name as a player name (player-keys.ts).
   const characterName = (name: string) => {
     const n = nameSkeleton(name);
     return characters.list().some((c) => nameSkeleton(c.id) === n || nameSkeleton(c.name) === n || nameSkeleton(c.id.split('/').pop()!) === n) ? 'that is an AI character' : null;
   };
-  // The house roster's names (roster.ts) are the house's: nobody registers one, nor seats under one or a look-alike.
   store.playerKeys.reserved = (name) => characterName(name) ?? store.roster.reservedWhy(name);
   store.playerKeys.seatReserved = (name) => store.roster.reservedWhy(name);
-  // A new roster name may not be a registered player's or an AI character's.
   store.roster.taken = (name) => (store.playerKeys.isRegistered(name) ? "that is a registered player's name" : characterName(name));
-  // Hosting codes, caps and expiry: one instance for the HTTP API and the MCP. Creates pause while the loop lags.
-  // The brake reads only a finished minute's p99, so it acts on lag that stayed high, not on a start-up blip.
   const tourneyAccess = new TournamentAccess(store.tournaments, opts.tourneyAccess ?? NO_TOURNEY_CAPS, opts.tourneyAccessFile ?? null, () => lastMinuteLagMs ?? 0);
   if (opts.sweepIntervalMs !== 0) tourneyAccess.startSweeper();
-  // Delove seats on request: the pool claims seats; unfilled ones become Zergs at the start; the preview shows the pool.
   const seatRequests = new SeatRequests(store.tournaments, tourneyAccess.config, opts.seatPoolKey ?? null, opts.seatRequestsFile ?? null, opts.seatPoolLockFile ?? null);
   store.tournaments.beforeStart = (t) => seatRequests.onStart(t);
-  // Disconnected seats: the pool may take a dropped seat over from the house bot ("<name>-Delove").
   seatRequests.rooms = (id) => store.get(id);
-  // A claim of a request with roster names hands the pool their names and models (the pool key holds the answer key).
   seatRequests.rosterEntry = (id) => store.roster.get(id);
   store.tournaments.onSeatDropped = (d) => seatRequests.openTakeover(d.tournamentId, d.gameId, d.playerId, d.name, d.fog);
-  // House AI (nested seating and round close): the seats the Delove seat pool joined.
   store.tournaments.houseAiEntrants = (id) => seatRequests.boundEntrants(id);
-  // A full daily tournament: a person or agent joining takes a house-roster seat's place (roster seats yield).
   store.tournaments.roomFor = (t) => seatRequests.roomFor(t.id);
   store.tournaments.delovePool = seatRequests.enabled ? () => seatRequests.pool() : null;
-  // The daily tournament's house roster: when a slot with `roster: N` opens, its seat request goes out with N roster
-  // names (roster.ts pick: spread over the models, rotating day to day). The pool seats those names with their models
-  // first; with fewer active names than N, the rest are plain "Delove N" seats.
   const onScheduleOpened = (t: Parameters<typeof seatRequests.openFor>[0], e: ScheduleEntry) => seatRequests.openFor(t, store.roster.pick(e.roster));
   if (opts.tournamentSchedule?.length) store.schedule = new TournamentScheduler(store.tournaments, opts.tournamentSchedule, opts.scheduleFile ?? null, onScheduleOpened);
-  // The recurring tournaments' settings page (schedule-settings.ts) edits and replaces that schedule.
   const scheduleSettings = new ScheduleSettings(store, opts.scheduleEntriesFile ?? null, opts.scheduleFile ?? null, onScheduleOpened, opts.scheduleRaw ?? [], opts.tournamentSchedule?.length ? (opts.scheduleSource ?? null) : null, opts.envSchedule ?? null);
   app.use('/api', createApi(store, { adminToken: opts.adminToken, recordsKey: opts.recordsKey, openTournaments: opts.openTournaments ?? true, tourneyAccess, seatRequests, characters, seasonKey: opts.seasonKey, seasonGuard: opts.seasonGuard, seasonLockFile: opts.seasonLockFile, scheduleSettings }));
   if (opts.sweepIntervalMs !== 0) store.startSweeper(opts.sweepIntervalMs ?? 30_000);
 
-  // Remote MCP endpoint for AI agents (claude.ai connectors, any Streamable HTTP MCP client).
   const mcp = createMcpRouter(store, characters, opts.mcpLabel ?? 'Risky Business', opts.adminToken ?? null, opts.openTournaments ?? true, tourneyAccess, seatRequests);
   app.use('/mcp', mcp.router);
 
-  // Event-loop lag for /healthz: a histogram read and reset every minute.
   const loopDelay = monitorEventLoopDelay({ resolution: 20 });
   loopDelay.enable();
   let lastMinuteLagMs: number | null = null;
@@ -226,17 +179,11 @@ export function createRiskServer(store: Store, opts: AppOptions = {}): RiskServe
         index: false,
         etag: true,
         setHeaders: (res, path) => {
-          // Vite emits content-hashed files under /assets: safe to cache forever.
           if (/[\\/]assets[\\/]/.test(path)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           else res.setHeader('Cache-Control', 'no-cache');
         },
       }),
     );
-    // SPA entry + history fallback: always revalidated so a new deploy is picked up on next load.
-    // The page carries link-preview tags for the game or tournament in its query (og:/twitter:, see og.ts). The built
-    // index.html is read again whenever it changes on disk: a rebuild in place replaces the hashed /assets it names, so
-    // a copy held from startup would point at deleted files (a blank page) until the next restart, e.g. when the
-    // deploy's test gate fails after the build. Absolute URLs come from this request (no hard-coded host).
     const indexPath = join(clientDir, 'index.html');
     let indexHtml = readFileSync(indexPath, 'utf8');
     let indexMtime = statSync(indexPath).mtimeMs;
@@ -247,9 +194,7 @@ export function createRiskServer(store: Store, opts: AppOptions = {}): RiskServe
           indexHtml = readFileSync(indexPath, 'utf8');
           indexMtime = mtime;
         }
-      } catch {
-        // Mid-rebuild (the file is briefly gone): keep the last copy.
-      }
+      } catch {}
       return indexHtml;
     };
     app.get(/^(?!\/api|\/ws|\/healthz|\/mcp|\/og\/).*/, (req, res) => {
@@ -279,15 +224,11 @@ export function createRiskServer(store: Store, opts: AppOptions = {}): RiskServe
       console.log(`[${reason}] shutting down: saving ${store.rooms.size} game(s)…`);
       store.save();
       seatRequests.flush();
-      // Tell browsers to reconnect (1012 = service restart); they back off and retry.
       for (const c of wss.clients) {
         try {
           if (c.readyState === WebSocket.OPEN) c.close(1012, 'server restarting');
-        } catch {
-          /* ignore */
-        }
+        } catch {}
       }
-      // Release long-poll waiters so in-flight HTTP requests finish quickly, and end MCP streams.
       store.releaseWaiters();
       await mcp.closeAll();
       await new Promise<void>((resolve) => {

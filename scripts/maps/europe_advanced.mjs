@@ -1,15 +1,3 @@
-// LEGACY board (id europe_advanced, shown as "Europe (legacy, 99)"): kept only so games saved on it keep
-// loading. It is no longer offered for new games (not in MAP_IDS); its successor is greater_europe. Do not
-// change its territory ids or adjacency: saved games reference them.
-// Formerly "Europe Advanced": a large, detailed Europe for up to 6 players. Natural Earth 1:50m countries, the
-// big ones cut into historical regions and provinces with lon/lat boxes; Iceland to the Urals, the
-// Maghreb and Egypt along the bottom, Anatolia, the Levant and the Caucasus in the south-east.
-// Our own partition, names and bonuses. Bonuses follow the generator's suggestion for authored maps
-// (a third of the territories plus 0.6 per territory that borders another region) less one, because
-// on a board this dense almost every territory borders another region; the total (70 for 99
-// territories) keeps the ratio of the other boards (about 0.7 bonus armies per territory). The British
-// Isles keep the full suggestion (3): three entry points, all across water.
-// part = country id | { c: id, box | boxes | pick | mainland } (see scripts/build-map.mjs)
 const RU = '643';
 const ru = (boxes) => ({ c: RU, boxes });
 
@@ -39,13 +27,11 @@ export default {
     { id: 'north_africa', name: 'North Africa', bonus: 4, label: [10.0, 33.9] },
   ],
   territories: [
-    // British Isles
     { id: 'ireland', name: 'Ireland', continent: 'british_isles', parts: ['372', { c: '826', pick: [-8.5, -5.4, 54, 55.4] }] },
     { id: 'scotland', name: 'Scotland', continent: 'british_isles', parts: [{ c: '826', boxes: [[-9, 0, 55.3, 61], [-5.3, -3.1, 54.6, 55.3]] }] },
     { id: 'northern_england', name: 'Northern England', continent: 'british_isles', parts: [{ c: '826', boxes: [[-2.9, 2, 53.3, 55.3], [-5.3, -2.9, 53.45, 54.6], [-3.1, -2.9, 54.6, 55.3]] }] },
     { id: 'wales', name: 'Wales', continent: 'british_isles', parts: [{ c: '826', box: [-5.5, -2.9, 51.35, 53.45] }] },
     { id: 'southern_england', name: 'Southern England', continent: 'british_isles', parts: [{ c: '826', boxes: [[-6.5, 2, 49.8, 51.35], [-2.9, 2, 51.35, 53.3]] }] },
-    // Scandinavia
     { id: 'iceland', name: 'Iceland', continent: 'scandinavia', parts: ['352'] },
     { id: 'southern_norway', name: 'Southern Norway', continent: 'scandinavia', parts: [{ c: '578', box: [4, 13, 57.5, 63.3] }] },
     { id: 'northern_norway', name: 'Northern Norway', continent: 'scandinavia', parts: [{ c: '578', box: [4, 32, 63.3, 71.5] }] },
@@ -53,7 +39,6 @@ export default {
     { id: 'svealand', name: 'Svealand', continent: 'scandinavia', parts: [{ c: '752', box: [10, 20, 58.8, 62] }] },
     { id: 'gotaland', name: 'Götaland', continent: 'scandinavia', parts: [{ c: '752', box: [10, 20, 55, 58.8] }] },
     { id: 'denmark', name: 'Denmark', continent: 'scandinavia', parts: ['208'] },
-    // Baltic
     { id: 'lapland', name: 'Lapland', continent: 'baltic', parts: [{ c: '246', box: [19, 32, 65, 71] }] },
     { id: 'finland', name: 'Finland', continent: 'baltic', parts: [{ c: '246', box: [19, 32, 59, 65] }, '248'] },
     { id: 'karelia', name: 'Karelia', continent: 'baltic', parts: [ru([[27, 37, 61, 66.2]])] },
@@ -61,7 +46,6 @@ export default {
     { id: 'latvia', name: 'Latvia', continent: 'baltic', parts: ['428'] },
     { id: 'lithuania', name: 'Lithuania', continent: 'baltic', parts: ['440', ru([[19, 23, 54, 56]])] },
     { id: 'belarus', name: 'Belarus', continent: 'baltic', parts: ['112'] },
-    // France & Low Countries
     { id: 'brittany', name: 'Brittany', continent: 'france', parts: [{ c: '250', boxes: [[-5.5, -2.2, 46.8, 49.2], [-2.2, -1.2, 46.8, 48.8]] }] },
     { id: 'ile_de_france', name: 'Île-de-France', continent: 'france', parts: [{ c: '250', boxes: [[-1.2, 3.6, 46.8, 51.2], [-2.2, -1.2, 48.8, 50]] }] },
     { id: 'lorraine', name: 'Lorraine', continent: 'france', parts: [{ c: '250', box: [3.6, 8.5, 46.8, 51.2] }] },
@@ -69,14 +53,12 @@ export default {
     { id: 'provence', name: 'Provence', continent: 'france', parts: [{ c: '250', box: [2.6, 8.5, 42, 46.8] }, '492'] },
     { id: 'corsica', name: 'Corsica', continent: 'france', parts: [{ c: '250', pick: [8.4, 9.8, 41.2, 43.1] }] },
     { id: 'low_countries', name: 'Low Countries', continent: 'france', parts: ['056', '528', '442'] },
-    // Iberia
     { id: 'portugal', name: 'Portugal', continent: 'iberia', parts: [{ c: '620', box: [-10, -6, 36.8, 42.2] }] },
     { id: 'galicia', name: 'Galicia', continent: 'iberia', parts: [{ c: '724', box: [-10, -4.8, 41.4, 44] }] },
     { id: 'castile', name: 'Castile', continent: 'iberia', parts: [{ c: '724', boxes: [[-4.8, -1.6, 38.4, 44], [-10, -4.8, 38.4, 41.4]] }] },
     { id: 'aragon', name: 'Aragon', continent: 'iberia', parts: [{ c: '724', box: [-1.6, 5, 40.4, 44] }, '020'] },
     { id: 'valencia', name: 'Valencia', continent: 'iberia', parts: [{ c: '724', box: [-1.6, 5, 36, 40.4] }] },
     { id: 'andalusia', name: 'Andalusia', continent: 'iberia', parts: [{ c: '724', box: [-10, -1.6, 35.9, 38.4] }] },
-    // Germany & Alps
     { id: 'lower_saxony', name: 'Lower Saxony', continent: 'germany', parts: [{ c: '276', box: [5, 10.5, 51.8, 55.2] }] },
     { id: 'brandenburg', name: 'Brandenburg', continent: 'germany', parts: [{ c: '276', box: [10.5, 15.5, 51.8, 55.2] }] },
     { id: 'rhineland', name: 'Rhineland', continent: 'germany', parts: [{ c: '276', box: [5, 10.5, 49.8, 51.8] }] },
@@ -85,7 +67,6 @@ export default {
     { id: 'bavaria', name: 'Bavaria', continent: 'germany', parts: [{ c: '276', boxes: [[10, 15.5, 47, 49.8], [10.5, 15.5, 49.8, 50.2]] }] },
     { id: 'switzerland', name: 'Switzerland', continent: 'germany', parts: ['756', '438'] },
     { id: 'austria', name: 'Austria', continent: 'germany', parts: ['040'] },
-    // Central Europe
     { id: 'pomerania', name: 'Pomerania', continent: 'central_europe', parts: [{ c: '616', box: [14, 19, 53, 55] }] },
     { id: 'greater_poland', name: 'Greater Poland', continent: 'central_europe', parts: [{ c: '616', box: [14, 19, 49, 53] }] },
     { id: 'masovia', name: 'Masovia', continent: 'central_europe', parts: [{ c: '616', box: [19, 24.5, 51.3, 55] }] },
@@ -94,7 +75,6 @@ export default {
     { id: 'moravia', name: 'Moravia', continent: 'central_europe', parts: [{ c: '203', box: [15.7, 19, 48.5, 51.1] }] },
     { id: 'slovakia', name: 'Slovakia', continent: 'central_europe', parts: ['703'] },
     { id: 'hungary', name: 'Hungary', continent: 'central_europe', parts: ['348'] },
-    // Eastern Europe
     { id: 'transylvania', name: 'Transylvania', continent: 'eastern_europe', parts: [{ c: '642', box: [20, 26, 45.3, 48.3] }] },
     { id: 'wallachia', name: 'Wallachia', continent: 'eastern_europe', parts: [{ c: '642', box: [20, 30, 43.5, 45.3] }] },
     { id: 'moldavia', name: 'Moldavia', continent: 'eastern_europe', parts: [{ c: '642', box: [26, 30, 45.3, 48.3] }, '498'] },
@@ -103,7 +83,6 @@ export default {
     { id: 'odessa', name: 'Odessa', continent: 'eastern_europe', parts: [{ c: '804', boxes: [[28.5, 34, 44, 48.5], [28, 28.5, 44, 47.5]] }] },
     { id: 'kharkiv', name: 'Kharkiv', continent: 'eastern_europe', parts: [{ c: '804', box: [34, 41, 44, 52.5] }] },
     { id: 'crimea', name: 'Crimea', continent: 'eastern_europe', parts: [ru([[32.4, 36.65, 44.3, 46.3]])] },
-    // Italy
     { id: 'piedmont', name: 'Piedmont', continent: 'italy', parts: [{ c: '380', mainland: true, box: [6, 9.7, 43.6, 47.2] }] },
     { id: 'venetia', name: 'Venetia', continent: 'italy', parts: [{ c: '380', mainland: true, box: [9.7, 14, 44.2, 47.2] }] },
     { id: 'tuscany', name: 'Tuscany', continent: 'italy', parts: [{ c: '380', mainland: true, box: [9.7, 12.2, 42.3, 44.2] }] },
@@ -113,7 +92,6 @@ export default {
     { id: 'calabria', name: 'Calabria', continent: 'italy', parts: [{ c: '380', mainland: true, box: [10, 19, 37.8, 39.8] }] },
     { id: 'sicily', name: 'Sicily', continent: 'italy', parts: [{ c: '380', pick: [12, 15.8, 36.5, 38.4] }, '470'] },
     { id: 'sardinia', name: 'Sardinia', continent: 'italy', parts: [{ c: '380', pick: [8, 10, 38.8, 41.4] }] },
-    // Balkans
     { id: 'croatia', name: 'Croatia & Slovenia', continent: 'balkans', parts: ['191', '705'] },
     { id: 'bosnia', name: 'Bosnia & Montenegro', continent: 'balkans', parts: ['070', '499'] },
     { id: 'serbia', name: 'Serbia', continent: 'balkans', parts: ['688', 'Kosovo'] },
@@ -121,7 +99,6 @@ export default {
     { id: 'greece', name: 'Greece', continent: 'balkans', parts: [{ c: '300', pick: [19, 30, 35.9, 42] }] },
     { id: 'crete', name: 'Crete', continent: 'balkans', parts: [{ c: '300', pick: [23, 26.5, 34.8, 35.8] }] },
     { id: 'bulgaria', name: 'Bulgaria', continent: 'balkans', parts: ['100'] },
-    // Russia
     { id: 'kola', name: 'Kola', continent: 'russia', parts: [ru([[27, 42, 66.2, 70.2]])] },
     { id: 'arkhangelsk', name: 'Arkhangelsk', continent: 'russia', parts: [ru([[37, 60, 61, 66.2], [42, 60, 66.2, 70.2]])] },
     { id: 'novgorod', name: 'Novgorod', continent: 'russia', parts: [ru([[27, 37, 56.5, 61]])] },
@@ -131,13 +108,11 @@ export default {
     { id: 'urals', name: 'Urals', continent: 'russia', parts: [ru([[50, 60, 45, 61]])] },
     { id: 'don', name: 'Don', continent: 'russia', parts: [ru([[36.65, 44, 46, 52], [34, 36.65, 47.5, 52]])] },
     { id: 'lower_volga', name: 'Lower Volga', continent: 'russia', parts: [ru([[44, 50, 45, 52]])] },
-    // Caucasus
     { id: 'kuban', name: 'Kuban', continent: 'caucasus', parts: [ru([[36.65, 42, 41, 46]])] },
     { id: 'dagestan', name: 'Dagestan', continent: 'caucasus', parts: [ru([[42, 50, 41, 45], [42, 44, 45, 46]])] },
     { id: 'georgia', name: 'Georgia', continent: 'caucasus', parts: ['268'] },
     { id: 'armenia', name: 'Armenia', continent: 'caucasus', parts: ['051'] },
     { id: 'azerbaijan', name: 'Azerbaijan', continent: 'caucasus', parts: ['031'] },
-    // Anatolia & Levant
     { id: 'thrace', name: 'Thrace', continent: 'anatolia', parts: [{ c: '792', pick: [25, 29.5, 40.2, 42.2] }] },
     { id: 'bithynia', name: 'Bithynia', continent: 'anatolia', parts: [{ c: '792', mainland: true, box: [25, 31, 39.4, 42.5] }] },
     { id: 'ionia', name: 'Ionia', continent: 'anatolia', parts: [{ c: '792', mainland: true, box: [25, 31, 35, 39.4] }] },
@@ -145,7 +120,6 @@ export default {
     { id: 'eastern_anatolia', name: 'Eastern Anatolia', continent: 'anatolia', parts: [{ c: '792', mainland: true, box: [37.5, 45, 35, 42.5] }] },
     { id: 'cyprus', name: 'Cyprus', continent: 'anatolia', parts: ['196', 'N. Cyprus'] },
     { id: 'levant', name: 'Levant', continent: 'anatolia', parts: ['760', '422', '376', '275', '400'] },
-    // North Africa
     { id: 'morocco', name: 'Morocco', continent: 'north_africa', parts: [{ c: '504', box: [-13, -1, 31, 36] }] },
     { id: 'oran', name: 'Oran', continent: 'north_africa', parts: [{ c: '012', box: [-9, 2.5, 32, 37.5] }] },
     { id: 'algiers', name: 'Algiers', continent: 'north_africa', parts: [{ c: '012', box: [2.5, 12, 32, 37.5] }] },
@@ -154,7 +128,6 @@ export default {
     { id: 'egypt', name: 'Egypt', continent: 'north_africa', parts: [{ c: '818', box: [24, 37, 29.3, 32] }] },
   ],
   edges: [
-    // land borders (every pair of shapes that share a border)
     ['northern_england', 'scotland'], ['northern_england', 'southern_england'], ['southern_england', 'wales'], ['northern_norway', 'southern_norway'], ['norrland', 'southern_norway'], ['southern_norway', 'svealand'],
     ['norrland', 'northern_norway'], ['lapland', 'northern_norway'], ['kola', 'northern_norway'], ['norrland', 'svealand'], ['lapland', 'norrland'], ['gotaland', 'svealand'],
     ['denmark', 'lower_saxony'], ['finland', 'lapland'], ['karelia', 'lapland'], ['kola', 'lapland'], ['finland', 'karelia'], ['finland', 'novgorod'],
@@ -186,7 +159,6 @@ export default {
     ['armenia', 'azerbaijan'], ['armenia', 'eastern_anatolia'], ['azerbaijan', 'eastern_anatolia'], ['bithynia', 'ionia'], ['bithynia', 'cappadocia'], ['cappadocia', 'ionia'],
     ['cappadocia', 'eastern_anatolia'], ['cappadocia', 'levant'], ['eastern_anatolia', 'levant'], ['egypt', 'levant'], ['morocco', 'oran'], ['algiers', 'oran'],
     ['algiers', 'tunisia'], ['libya', 'tunisia'], ['egypt', 'libya'],
-    // sea crossings
     ['iceland', 'scotland'], ['iceland', 'southern_norway'],
     ['ireland', 'scotland'], ['ireland', 'northern_england'], ['ireland', 'wales'],
     ['southern_england', 'brittany'], ['southern_england', 'ile_de_france'], ['southern_england', 'low_countries'],

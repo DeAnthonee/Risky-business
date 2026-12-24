@@ -1,8 +1,3 @@
-// Mega Earth: Hex Earth on a finer globe (frequency 16: 2562 cells, 674 of them land) where every land hexagon is its own
-// territory, for the 100-player mega tournament (owner, 2026-10-28: "all 100 players play on the world map, but i want
-// enough territories for the 100"): about 6.7 territories a player, like classic Risk's 42 for 6. Hex Earth's
-// territories only name the hexes ("Beringia 3") and its regions group them; its sea lanes join the closest hexes.
-// Region bonuses are the builder's classic suggestion (size and entry points). Up to 100 players.
 import hexworld from './hexworld.mjs';
 
 export default {
@@ -14,15 +9,9 @@ export default {
   cellTerritories: true,
   autoBonus: true,
   badgeGap: 10,
-  // Closing ice (the engine's ice.ts): each hex's ring count from either pole, sea counted.
   poleRings: true,
-  // Two land hexes the finer grid finds that no Hex Earth site reaches over land: a Malacca shore hex and an Arctic islet.
   sea: [...hexworld.sea, [102.1, 3.8]],
   ice: [...hexworld.ice, [-94, 75.5]],
-  // Layered bonuses (owner, 2026-10-28: "micro bonuses that need about 5 to 8 territories, ... a continent has multiple mid
-  // level bonuses, and then if you get all the continent then you get a much bigger bonus"). Each layer pays on top of the
-  // ones inside it: micro zones (built from the Hex Earth sites below, 5-8 hexes each) inside sections (Hex Earth sites
-  // grouped by hand; regions under 25 hexes have none) inside the regions, and continents over several regions.
   zones: {
     micro: { min: 5, max: 8, bonus: 2, busyBonus: 3, busyNeighbours: 6 },
     sections: {
@@ -81,7 +70,6 @@ export default {
         { id: 'south_africa', name: 'Kalahari & Cape', sites: ['kalahari', 'cape'] },
       ],
     },
-    // A continent pays `share` of its regions' bonuses again on top.
     continents: [
       { id: 'north_america_c', name: 'North America', regions: ['north_america', 'central_america'], share: 0.5 },
       { id: 'africa', name: 'Africa', regions: ['north_africa', 'east_africa', 'southern_africa'], share: 0.5 },

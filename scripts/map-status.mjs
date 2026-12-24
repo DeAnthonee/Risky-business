@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-/**
- * Map status tracker: one row per board, derived only from the code, so it cannot drift from it.
- *
- *   npm run maps:status                      # readable table
- *   npm run maps:status -- --markdown        # GitHub-flavoured table (CI writes it to the job summary)
- *   npm run maps:status -- --json            # machine-readable
- *   npm run maps:status -- --github          # also print ::warning lines for maps not GPU-verified (CI)
- *   npm run maps:status -- --strict          # exit 1 when any map or rule file is not GPU-verified
- *
- * Per map: id, name, territories, players; registered (offered in MAP_IDS, or legacy); generated JSON present;
- * listed in the GPU mirror's RULE_FILES (packages/delove-gpu/delove_gpu/fingerprint.py) and its rules matrix
- * (packages/delove-gpu/tests/matrix.py); GPU-verified (the JSON's hash equals its entry in
- * packages/delove-gpu/engine-fingerprint.json, hashed exactly as fingerprint.py does: SHA-256 of the bytes with CRLF
- * read as LF); in the training rotation (the runner's rotationMaps, packages/runner/src/presets.ts, which the Gen 5
- * league games use). It also lists every other RULE_FILES entry that changed since the last verification: any stale
- * file means the next verify.py run is needed.
- *
- * Reads the built engine and runner (packages/{engine,runner}/dist): run `npm run build` (or `npm test`) first.
- * Node only, no dependencies. The derivation is pure (`mapStatus`) and tested in packages/runner/test.
- */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -30,7 +10,6 @@ const MATRIX_PY = 'packages/delove-gpu/tests/matrix.py';
 const FINGERPRINT_JSON = 'packages/delove-gpu/engine-fingerprint.json';
 export const generatedPath = (id) => `packages/engine/src/generated/${id}.json`;
 
-/** fingerprint.py's file_hash: SHA-256 of the bytes with CRLF read as LF; a missing file hashes as "missing". */
 export function fileHash(root, rel) {
   const path = join(root, rel);
   if (!existsSync(path)) return 'missing';
@@ -39,25 +18,18 @@ export function fileHash(root, rel) {
   return createHash('sha256').update(lf).digest('hex');
 }
 
-/** The quoted paths in fingerprint.py's RULE_FILES list. */
 export function parseRuleFiles(py) {
   const m = py.match(/^RULE_FILES\s*=\s*\[([\s\S]*?)^\]/m);
   if (!m) throw new Error(`${FINGERPRINT_PY}: RULE_FILES not found`);
   return [...m[1].matchAll(/^\s*"([^"]+)"/gm)].map((x) => x[1]);
 }
 
-/** The map ids of matrix.py's rules suite (`maps = {"classic": 6, ...}`). */
 export function parseMatrixMaps(py) {
   const m = py.match(/def rules_suite[\s\S]*?maps\s*=\s*\{([\s\S]*?)\}/);
   if (!m) throw new Error(`${MATRIX_PY}: the rules suite's maps dict not found`);
   return [...m[1].matchAll(/"(\w+)"\s*:/g)].map((x) => x[1]);
 }
 
-/**
- * Pure derivation. `maps`: [{ id, name, territories, maxPlayers }] for every registered board; `offered`/`legacy`:
- * MAP_IDS and LEGACY_MAP_IDS; `tournament`: TOURNAMENT_MAP_IDS (tournament-only boards, never trained on); `rotation`: ids in the training rotation; `ruleFiles`, `matrixMaps`: parsed lists;
- * `recorded`: engine-fingerprint.json's `files`; `hash(rel)`: current hash; `exists(rel)`: is the file there.
- */
 export function mapStatus({ maps, offered, legacy, tournament = [], rotation, ruleFiles, matrixMaps, recorded, hash, exists }) {
   const rules = new Set(ruleFiles);
   const rows = maps.map((m) => {
@@ -79,12 +51,10 @@ export function mapStatus({ maps, offered, legacy, tournament = [], rotation, ru
   });
   const mapFiles = new Set(maps.map((m) => generatedPath(m.id)));
   const staleRuleFiles = ruleFiles.filter((rel) => !mapFiles.has(rel) && recorded[rel] !== hash(rel));
-  // Every offered map must be in RULE_FILES and verified; a legacy map is never trained on, so it needs neither.
   const unverified = rows.filter((r) => r.registered === 'offered' && !r.gpuVerified).map((r) => r.id);
   return { rows, staleRuleFiles, unverified, verifyNeeded: unverified.length > 0 || staleRuleFiles.length > 0 };
 }
 
-/** Reads the checkout (built engine and runner, the GPU mirror's files) and derives the status. */
 export async function gather(root = ROOT) {
   const load = async (rel) => {
     const path = join(root, rel);

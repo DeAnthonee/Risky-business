@@ -1,27 +1,4 @@
 #!/usr/bin/env node
-/**
- * Renders a generated board (packages/engine/src/generated/<id>.json) to a standalone HTML page with one SVG:
- * territories filled by region colour, region outlines, sea links (dashed, as the client draws them), army badges
- * at the label anchors, territory names, and the region labels upper-case with their bonus. Optionally lays a
- * reference image under the board so a traced sketch can be checked against the picture it came from.
- *
- * A design aid for map-making (docs/map-making.md). Node only, no dependencies; nothing in the server, engine or
- * client imports it. The page is written outside the repo (the OS temp folder) unless --out says otherwise.
- *
- *   node scripts/preview-map.mjs <id> [--out page.html] [--ref image.png x y width height] [--ref-opacity 0.45]
- *
- * Generated boards (procgen.ts) are built from their id by the built engine (run `npm run build` first): pass one or
- * more gen ids, or --sheet for a contact sheet of many seeds at once:
- *
- *   node scripts/preview-map.mjs gen1-s42-p4-t20
- *   node scripts/preview-map.mjs --sheet seats=3,4,6,10 seeds=1-4 [tps=5] [--out sheet.html]
- *
- * --ref places the image in viewBox units (x, y, width, height), the same placement the map's P() helper assumes,
- * so a sketch traced on the image's own pixel grid lines up. To rasterize the page to a PNG (Edge on Windows;
- * Chrome or Chromium take the same flags):
- *
- *   msedge --headless --disable-gpu --hide-scrollbars --window-size=1400,1600 --screenshot=<out.png> file:///<page.html>
- */
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, extname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -62,11 +39,9 @@ for (const id of ids) boards.push(render(await load(id)));
 function render(map) {
 const [W, H] = map.viewBox;
 
-// Region colours: evenly spaced hues, alternating lightness so neighbours in the list differ.
 const colour = new Map(map.continents.map((c, i) => [c.id, `hsl(${Math.round((i * 360) / map.continents.length)}, 55%, ${i % 2 ? 62 : 52}%)`]));
 const byId = new Map(map.territories.map((t) => [t.id, t]));
 const dense = map.territories.length > 50;
-// A huge board (Mega Earth: one territory per hexagon): small badges, no names, drawn twice as wide.
 const huge = map.territories.length > 300;
 const badge = huge ? 3 : dense ? 15 : 19;
 
@@ -98,7 +73,6 @@ const outlines = map.continents.map((c) => `<path d="${c.outline}"/>`).join('');
 const badges = map.territories
   .map((t) => `<circle cx="${t.x}" cy="${t.y}" r="${badge}"/>${huge ? '' : `<text class="name" x="${t.x}" y="${t.y + badge + 9}">${esc(t.name)}</text>`}`)
   .join('');
-// The client puts a region label at its labelX/labelY, or above the region's anchors when it has none.
 const labels = map.continents
   .map((c) => {
     let x = c.labelX, y = c.labelY;

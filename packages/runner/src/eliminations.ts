@@ -10,21 +10,13 @@ interface AttackStep {
   cost: number;
 }
 
-/**
- * Calculates the effective value of a card in the current game context.
- * Progressive and Exponential modes share identical scaling EV logic in the mid-to-late game:
- * both escalate dramatically with game progression (scaling sets of 30-200+ armies),
- * making eliminations the decisive endgame mechanic in both modes.
- */
 export function effectiveCardValue(view: GameView, me: PlayerId): number {
   const mode = view.options.cardValues;
-  if (mode === 'fixed') return 3; // Fixed 4-10 armies per trade (~3.3 per card)
+  if (mode === 'fixed') return 3;
   const mine = view.players.find((p) => p.id === me);
   if (mode === 'progressive') {
     return Math.max(12, nextTradeValue('progressive', view.tradeCount, 0)) / 3;
   }
-  // Exponential mode: personal sequence scaling.
-  // In late-game exponential, set value reflects both personal trade progression and table round.
   const personalTrades = mine?.tradesMade ?? 0;
   const maxTableTrades = Math.max(...view.players.map((p) => p.tradesMade ?? 0), Math.floor(view.round / 3), personalTrades);
   const projectedTradeBonus = Math.max(
@@ -36,11 +28,6 @@ export function effectiveCardValue(view: GameView, me: PlayerId): number {
   return Math.max(12, projectedTradeBonus) / 3;
 }
 
-/**
- * Advanced multi-hop mathematical kill pathfinder.
- * Finds the minimum-cost attack tree connecting owned territories to all victim territories,
- * including punching through 3rd-party buffer/transit territories when EV is high.
- */
 function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, options: KillOptions): KillPlan | null {
   if (options.avoid.has(victimId)) return null;
   const map = getMap(view.options.map);
@@ -54,11 +41,9 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
   const victimTerritories = map.territoryIds.filter((t) => !view.territories[t]?.hidden && view.territories[t]?.owner === victimId);
   if (victimTerritories.length === 0 || victimTerritories.length > map.territoryIds.length) return null;
 
-  // Verify all victim territories are visible (unless fog allows partial in 1v1)
   if (victim.territoryCount !== null && victim.territoryCount !== undefined) {
     if (victim.territoryCount !== victimTerritories.length) return null;
   } else if (!isGameEndingKill) {
-    // If victim has unrevealed territories in fog of war in multi-player, we cannot guarantee elimination
     return null;
   }
 
@@ -67,7 +52,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
   const caps = new Set(view.options.capitals ? Object.values(view.capitals ?? {}) : []);
   const blizzards = new Set(view.blizzards ?? []);
 
-  // Quick total victim army check
   const totalVictimArmies = victimTerritories.reduce((sum, t) => sum + armies(t), 0);
   const myTotalMovableArmies = map.territoryIds
     .filter(own)
@@ -77,7 +61,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
     return null;
   }
 
-  // Calculate EV metrics shared across Progressive and Exponential
   const isScaling = view.options.cardValues === 'progressive' || view.options.cardValues === 'exponential';
   const cardVal = effectiveCardValue(view, me);
   const myCards = mine?.cardCount ?? 0;
@@ -96,8 +79,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
     if (blizzards.has(to) || options.noAttack.has(to)) return Infinity;
     const toOwner = view.territories[to]?.owner;
 
-    // Avoidance check on 3rd parties:
-    // If EV is very high (setsMe, victim holds 3+ cards, or scaling bounty), do NOT be afraid to punch through!
     if (toOwner && options.avoid.has(toOwner)) {
       if (!isHighEV) return Infinity;
     }
@@ -105,9 +86,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
     const d = armies(to);
     const base = expectedLoss(to);
 
-    // Punching through 3rd-party buffer territories:
-    // Realistic casualty cost with gentle preference for thinner garrisons (d * 0.25).
-    // When EV is high, never impose artificial penalties that scare the bot away from taking the path.
     if (toOwner !== victimId) {
       const avoidPenalty = (!isHighEV && toOwner && options.avoid.has(toOwner)) ? 4 : 0;
       return base + 1 + d * 0.25 + avoidPenalty;
@@ -115,7 +93,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
     return base;
   };
 
-  // Helper to construct an attack tree from a set of starting owned nodes
   const buildAttackTree = (initialNodes: Set<string>): {
     attacks: AttackStep[];
     roots: string[];
@@ -129,7 +106,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
     const uncovered = new Set<string>(victimTerritories);
     const attacks: AttackStep[] = [];
 
-    // Repeatedly find the cheapest path from any node in activeNodes to an uncovered victim territory
     while (uncovered.size > 0) {
       const dist = new Map<string, number>();
       const prev = new Map<string, string>();
@@ -140,7 +116,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
         queue.push(node);
       }
 
-      // Dijkstra from activeNodes
       const visited = new Set<string>();
       while (queue.length > 0) {
         queue.sort((a, b) => (dist.get(a) ?? Infinity) - (dist.get(b) ?? Infinity));
@@ -165,7 +140,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
         }
       }
 
-      // Find the closest uncovered target
       let bestTarget: string | null = null;
       let bestDist = Infinity;
       for (const target of uncovered) {
@@ -180,7 +154,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
         return null;
       }
 
-      // Reconstruct the path backwards from bestTarget to activeNodes
       const path: string[] = [];
       let curr: string | undefined = bestTarget;
       while (curr && !activeNodes.has(curr)) {
@@ -190,7 +163,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
       if (!curr) return null;
       path.unshift(curr);
 
-      // Add path segments to attacks and activeNodes
       for (let i = 0; i < path.length - 1; i++) {
         const u = path[i];
         const v = path[i + 1];
@@ -200,11 +172,9 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
       }
     }
 
-    // Roots of the attack tree in our territory
     const roots = [...new Set(attacks.map((a) => a.from).filter(own))];
     if (roots.length === 0) return null;
 
-    // Build tree hierarchy for subtree cost calculation and stack siphoning
     const childrenOf = new Map<string, string[]>();
     for (const a of attacks) {
       const list = childrenOf.get(a.from) ?? [];
@@ -240,7 +210,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
       return null;
     }
 
-    // Handle in-attack transfer / stack siphoning at junctions
     let occupy: number | undefined;
     const tr = options.transfer;
     if (tr) {
@@ -266,9 +235,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
     return { attacks, roots, requirements, placements, totalDeficit, totalCost, occupy };
   };
 
-  // Capable launch candidates:
-  // 1. First test dedicated launchpads (single-stack origins) with movable forces or available reinforcements.
-  //    This prevents a weak 1-or-2-troop border territory from "shadowing" and blocking a massive stack behind it!
   const myOwned = map.territoryIds.filter(own);
   const movableOwned = myOwned.filter((t) => armies(t) - options.floor(t) >= 2);
   const candidateLaunchpads = (options.reinforcements ?? 0) > 0
@@ -284,7 +250,7 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
     let score = 250 + victimCards * cardVal;
     if (isGameEndingKill) score += 500;
     if (myTotalMovableArmies >= totalVictimArmies * 1.25) score += 250;
-    if (setsMe) score += 350; // Guaranteed mid-turn trade in Progressive or Exponential is game-winning!
+    if (setsMe) score += 350;
     if (victimCards >= 3) score += isScaling ? 80 : 40;
     if (victimTerritories.length <= 3) score += 40;
     const costPenalty = Math.min(60, tree.totalCost * 0.08);
@@ -295,7 +261,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
     }
   }
 
-  // 2. Also test multi-root attack tree across all capable owned nodes (if a multi-front assault is needed)
   const multiRoots = (options.reinforcements ?? 0) > 0 ? myOwned : movableOwned;
   if (multiRoots.length > 1) {
     const multiTree = buildAttackTree(new Set(multiRoots));
@@ -329,10 +294,6 @@ function findMultiHopKill(view: GameView, me: PlayerId, victimId: PlayerId, opti
   };
 }
 
-/**
- * Fully visible weak victims and high-EV scaling bounty targets.
- * Evaluates both direct conquest campaigns and multi-hop transit paths.
- */
 export function planElimination(view: GameView, me: PlayerId, options: KillOptions): KillPlan | null {
   const map = getMap(view.options.map);
   const mine = view.players.find((p) => p.id === me);
@@ -353,7 +314,6 @@ export function planElimination(view: GameView, me: PlayerId, options: KillOptio
 
     const isGameEndingKill = livingNonNeutrals.length <= 2 && livingNonNeutrals.some((p) => p.id === victim.id);
 
-    // Try multi-hop mathematical kill pathfinder first
     const multiHop = findMultiHopKill(view, me, victim.id, options);
     if (multiHop && multiHop.score > 0) {
       if (!best || multiHop.score > best.score) {
@@ -362,7 +322,6 @@ export function planElimination(view: GameView, me: PlayerId, options: KillOptio
       continue;
     }
 
-    // Fall back to classic planConquest for small direct enclaves (<= 5 territories)
     if (ts.length <= 5 && (victim.territoryCount === ts.length || (victim.territoryCount === null && isGameEndingKill))) {
       const campaign = planConquest(view, me, ts, options);
       if (campaign) {

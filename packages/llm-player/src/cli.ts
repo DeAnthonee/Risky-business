@@ -96,7 +96,6 @@ if (a.create) {
 } else if (a.join) {
   ({ gameId, token } = await api.joinGame(a.join.toUpperCase(), seatName));
   log(`joined game ${gameId} as ${seatName}`);
-  // The token is the seat: show it only on a terminal, never in a log file someone else may read.
   if (process.stderr.isTTY) console.error(`seat token ${token} (keep it to resume with --game ${gameId} --token ...)`);
   else log(`the seat token is withheld from non-interactive logs: run in a terminal to see it, resume with --game ${gameId} --token TOKEN`);
 } else if (a.game && a.token) {

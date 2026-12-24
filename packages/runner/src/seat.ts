@@ -9,22 +9,16 @@ import { backoffMs, isTransient } from './resilient.js';
 import { chooseMove } from './view-state.js';
 
 export interface SeatOptions {
-  /** Let the diplomat's own words through. Off (default): chat is pings plus bare deal tags ([deal ...], [accept ...]). */
   freeChat?: boolean;
   api: RiskApi;
   gameId: string;
   playerId: PlayerId;
-  /** This seat's secret; never logged. */
   token: string;
   name: string;
   diplomat: Diplomat | null;
-  /** Sets a plan at the start of each own turn (and picks the capital). Null = the plan-less planned bot. */
   commander?: Commander | null;
-  /** Which move chooser plays: the plan-aware bot (default) or the engine's built-in bot. */
   chooser?: 'planned' | 'engine';
-  /** Every view this seat sees (after waits and its own actions). */
   onView?: (view: GameView) => void;
-  /** Pause after each action so spectators can follow. */
   paceMs: number;
   log: (line: string) => void;
   random?: () => number;
@@ -33,7 +27,6 @@ export interface SeatOptions {
 const WAIT_MS = 25_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** One seat: waits for its turn, plays the engine bot's moves, and lets the diplomat talk on the side. */
 export class SeatRunner {
   private memory: GameMemory;
   private stopped = false;
@@ -87,14 +80,12 @@ export class SeatRunner {
     this.wake();
   }
 
-  /** Chat this seat could read during the game (for the post-game write-up). */
   memoryText(): string { return this.latestView ? this.memory.summary(this.latestView) : 'No game observations yet.'; }
 
   chatLines(): ChatMsg[] {
     return this.chatSeen;
   }
 
-  /** Plays until the game is finished (or stop() is called); resolves with the last view seen. */
   async run(): Promise<GameView | null> {
     const { api, gameId, token } = this.o;
     let since: number | undefined;
@@ -115,7 +106,6 @@ export class SeatRunner {
           this.o.log(`${this.o.name}: game is gone (${e.message})`);
           return view;
         }
-        // Back off (1 s, 2 s, 4 s ... up to 30 s) instead of hammering a struggling server.
         const pause = backoffMs(Math.min(failures++, 5), 1000, 30_000, this.random);
         this.o.log(`${this.o.name}: wait failed: ${errText(e)}; retrying in ${(pause / 1000).toFixed(1)} s`);
         await sleep(pause);
@@ -133,10 +123,8 @@ export class SeatRunner {
         since = view.version;
         this.seen(view);
         if (view.phase === 'finished') break;
-        // Nothing moved (act refused and no end_turn): do not spin on an immediate 'turn' answer.
         if (view.version === before) await sleep(500);
       } else if (unchanged && Date.now() - started < 1000) {
-        // The server answered at once with nothing new: never spin on it.
         await sleep(1000);
       }
     }
@@ -144,7 +132,7 @@ export class SeatRunner {
   }
 
   private seen(view: GameView, batches: ObservedBatch[] = []) {
-    const breaches=this.memory.observe(view,batches); // Late event batches still matter after a newer board arrives.
+    const breaches=this.memory.observe(view,batches);
     const ledger=this.o.commander?.ledger ?? this.o.diplomat?.ledger;
     for(const breach of breaches) {
       const attacker=view.players.find(p=>p.id===breach.player)?.name;
@@ -158,7 +146,6 @@ export class SeatRunner {
     this.o.onView?.(view);
   }
 
-  /** Waits (bounded by the commander's own timeout) for this turn's plan, or the capital pick. */
   private async consult(view: GameView, force = false) {
     const c = this.o.commander;
     if (!c) return;
@@ -179,7 +166,6 @@ export class SeatRunner {
     }
   }
 
-  /** Send a fast diplomatic ping, guaranteeing model players are never messaged. */
   private sendPing(view: GameView, ping: PingAction) {
     if (!ping || !ping.type) return;
     const text = formatPing(ping);
@@ -198,20 +184,17 @@ export class SeatRunner {
       if (targetPlayer) {
         toPlayerId = targetPlayer.id;
       } else {
-        // If recipient was a model or invalid, do not whisper to them.
-        // If it was an attack ping, convert to public attack call against that target.
         if (ping.type === 'attack') {
           broadcastText = formatPing({ type: 'attack', target: ping.to });
-          toPlayerId = undefined; // all-chat
+          toPlayerId = undefined;
         } else if (ping.type === 'taunt' || ping.type === 'camaraderie' || ping.type === 'anger') {
-          toPlayerId = undefined; // all-chat
+          toPlayerId = undefined;
         } else {
           return;
         }
       }
     }
 
-    // Safety check: a player can NEVER ask a target to attack themselves!
     if (ping.type === 'attack' && ping.target) {
       if (ping.to && ping.to.toLowerCase() === ping.target.toLowerCase()) {
         toPlayerId = undefined;
@@ -228,7 +211,6 @@ export class SeatRunner {
     );
   }
 
-  /** Acts until the turn passes or the game ends; returns the latest view. */
   private async playTurn(first: GameView): Promise<GameView> {
     const { api, gameId, token, playerId, name, paceMs } = this.o;
     let view = first;
@@ -263,15 +245,12 @@ export class SeatRunner {
       }
       let actionEvents: import('@risk/engine').GameEvent[] = [];
       try {
-        // The reason goes with the move as its private decision note (read after the game in the game record).
         const result = await api.act(gameId, token, action, picked.reason ? { reason: picked.reason } : undefined);
         if (action.type === 'attack' && picked.reason) this.o.log(`${name}: ${picked.reason}`);
         view = result.state;
         actionEvents = result.events;
       } catch (e) {
         if (!(e instanceof RiskHttpError) || isTransient(e)) {
-          // Network trouble or a server error: the move may or may not have landed. Pause, then let the wait loop
-          // re-read the state rather than guessing (no end_turn).
           this.o.log(`${name}: ${action.type} failed: ${errText(e)}; re-reading the state shortly`);
           await sleep(2000);
           break;
@@ -299,7 +278,6 @@ export class SeatRunner {
     return view;
   }
 
-  /** Read what this seat may see (its own token) and hand it to the commander and diplomat. */
   private async fetchChat(view: GameView): Promise<void> {
     const d = this.o.diplomat;
     const c = this.o.commander;
@@ -316,11 +294,9 @@ export class SeatRunner {
         this.fire(Promise.resolve(d.onMessages(messages, this.latestView ?? view)));
       }
     } catch {
-      // transient chat error
     }
   }
 
-  /** Run a diplomat call in the background: failures are logged, results posted, the move loop never waits. */
   private fire(p: Promise<Outgoing | null | void>) {
     const job = p
       .then(async (out) => {
@@ -330,7 +306,6 @@ export class SeatRunner {
           if (!this.o.freeChat) this.o.log(`${this.o.name}: chat skipped (pings and deal tags only)`);
           return;
         }
-        // Limit all chat messages to once per 4 turns unless responding to a deal
         const isDealResponse = /\[(?:accept|agree|decline|reject)\b/i.test(message);
         if (this.ownTurnCount - this.lastChatOwnTurn < 4 && !isDealResponse) {
           this.o.log(`${this.o.name}: chat skipped (4-turn cooldown)`);
@@ -351,7 +326,6 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-/** The deal and coalition tags in a diplomat line, without the spoken words around them ("" when there are none). */
 export function dealTagsOnly(message: string): string {
   return (message.match(/\[(?:deal|accept|reject|coalition|join|decline)\b[^\]]*\]/gi) ?? []).join(' ');
 }

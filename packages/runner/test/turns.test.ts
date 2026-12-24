@@ -24,9 +24,7 @@ describe('commanderFacts: cheapest bonuses', () => {
     for (const line of block) {
       expect(line).toMatch(/^- .+ \[[a-z_]+\] bonus \d+: you hold \d+\/\d+, missing \d+: .+; \d+ border points?$/);
     }
-    // Missing territories carry the owner and the army count when visible.
     expect(block.join('\n')).toMatch(/(Shaco|Teemo) \(\d+\)/);
-    // Sorted by how few territories are missing.
     const missing = block.map((l) => Number(/missing (\d+)/.exec(l)![1]));
     expect(missing).toEqual([...missing].sort((a, b) => a - b));
   });

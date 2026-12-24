@@ -97,7 +97,6 @@ describe('diplomatic ping system', () => {
     expect(parsePing('⚔️ [attack: Shaco]', 'Ahri', false)).toMatchObject({ type: 'attack', target: 'Shaco', from: 'Ahri' });
     expect(parsePing('[target: Ahri]', 'Shen', true)).toMatchObject({ type: 'attack', target: 'Ahri', from: 'Shen' });
 
-    // Non-ping messages
     expect(parsePing('Hello everyone!', 'Ahri', false)).toBeNull();
     expect(parsePing('', 'Ahri', false)).toBeNull();
   });
@@ -125,13 +124,11 @@ describe('diplomatic ping system', () => {
       ping: { type: 'alliance', to: 'Ronny@3' },
     });
     const parsed = parsePlanReply(raw, view, 'a');
-    // Should be stripped/nullified because Ronny@3 is a model player
     expect(parsed?.ping).toBeNull();
   });
 
   it('prevents attack pings asking a target to attack themselves by converting to all-chat broadcast', () => {
     const view = makeView();
-    // Case 1: to and target both match the victim
     const raw1 = JSON.stringify({
       winPath: 'kills',
       ping: { type: 'attack', target: 'Ahri', to: 'Ahri' },
@@ -139,7 +136,6 @@ describe('diplomatic ping system', () => {
     const parsed1 = parsePlanReply(raw1, view, 'a');
     expect(parsed1?.ping).toMatchObject({ type: 'attack', target: 'Ahri', to: null });
 
-    // Case 2: target omitted, victim specified as 'to'
     const raw2 = JSON.stringify({
       winPath: 'kills',
       ping: { type: 'attack', to: 'Ahri' },
@@ -175,23 +171,18 @@ describe('diplomatic ping system', () => {
       scoutingDir: null,
     });
 
-    // Turn 1 (initial unsolicited ping allowed)
     await c.planFor({ ...view, turnNumber: 1 });
     expect(c.popPing()).toMatchObject({ type: 'taunt', to: null });
 
-    // Turn 2 (blocked by 4-turn cooldown: diff = 1)
     await c.planFor({ ...view, turnNumber: 4 });
     expect(c.popPing()).toBeNull();
 
-    // Turn 3 (blocked by 4-turn cooldown: diff = 2)
     await c.planFor({ ...view, turnNumber: 7 });
     expect(c.popPing()).toBeNull();
 
-    // Turn 4 (blocked by 4-turn cooldown: diff = 3)
     await c.planFor({ ...view, turnNumber: 10 });
     expect(c.popPing()).toBeNull();
 
-    // Turn 5 (allowed: diff = 4 >= 4)
     await c.planFor({ ...view, turnNumber: 13 });
     expect(c.popPing()).toMatchObject({ type: 'taunt', to: null });
   });
@@ -209,13 +200,11 @@ describe('diplomatic ping system', () => {
       scoutingDir: null,
     });
 
-    // Ahri taunts in public chat
     c.onMessages([
       { id: 1, playerId: 'b', name: 'Ahri', message: '😈 [taunt]' },
     ]);
 
     await c.planFor({ ...view, turnNumber: 1 });
-    // Should be DROPPED because Ahri sent a taunt, not an alliance proposal!
     expect(c.popPing()).toBeNull();
   });
 
@@ -223,9 +212,7 @@ describe('diplomatic ping system', () => {
     const view = makeView();
     const c = new Commander({
       llm: llmReturning(
-        // Turn 1: Shen pings camaraderie
         JSON.stringify({ winPath: 'bonuses', plan: 'turn 1', ping: { type: 'camaraderie', to: null } }),
-        // Turn 2: Shen replies agree to Ahri's alliance proposal
         JSON.stringify({ winPath: 'bonuses', plan: 'turn 2 reply', ping: { type: 'agree', to: 'Ahri' } })
       ),
       seatName: 'Shen',
@@ -235,16 +222,13 @@ describe('diplomatic ping system', () => {
       scoutingDir: null,
     });
 
-    // Turn 1
     await c.planFor({ ...view, turnNumber: 1 });
     expect(c.popPing()).toMatchObject({ type: 'camaraderie', to: null });
 
-    // Between turns, Ahri proposes alliance to Shen
     c.onMessages([
       { id: 1, playerId: 'b', name: 'Ahri', message: '🛡️ [alliance]', to: 'a', toName: 'Shen' },
     ]);
 
-    // Turn 2 (even though 4-turn cooldown is active, reply exemption permits agree)
     await c.planFor({ ...view, turnNumber: 4 });
     expect(c.popPing()).toMatchObject({ type: 'agree', to: 'Ahri' });
   });
@@ -253,9 +237,7 @@ describe('diplomatic ping system', () => {
     const view = makeView();
     const c = new Commander({
       llm: llmReturning(
-        // Turn 1: Shen ignores Ahri's proposal (silence)
         JSON.stringify({ winPath: 'bonuses', plan: 'turn 1 silence', ping: null }),
-        // Turn 2: Shen late tries to agree to Ahri
         JSON.stringify({ winPath: 'bonuses', plan: 'turn 2 late agree', ping: { type: 'agree', to: 'Ahri' } })
       ),
       seatName: 'Shen',
@@ -265,26 +247,21 @@ describe('diplomatic ping system', () => {
       scoutingDir: null,
     });
 
-    // Before turn 1, Ahri proposes alliance
     c.onMessages([
       { id: 1, playerId: 'b', name: 'Ahri', message: '🛡️ [alliance]', to: 'a', toName: 'Shen' },
     ]);
 
-    // Turn 1: the model says nothing, but a pending proposal is answered by the commander's own checks (Ahri is not
-    // Shen's target), so Shen agrees on time. (A model "null" used to count as a rejection, so no one ever agreed.)
     await c.planFor({ ...view, turnNumber: 1 });
     expect(c.popPing()).toMatchObject({ type: 'agree', to: 'Ahri', target: 'alliance' });
 
-    // Turn 2: Shen tries to agree, but the proposal has expired due to silence!
     await c.planFor({ ...view, turnNumber: 4 });
     expect(c.popPing()).toBeNull();
   });
 
   it('rejects Good Neighbor proposals in 3-man endgame to avoid Mexican standoff stalemates', async () => {
-    const view = makeView(); // 3 players: 'a', 'b', 'c'
+    const view = makeView();
     const c = new Commander({
       llm: llmReturning(
-        // Shen tries to propose good neighbor in a 3-man game
         JSON.stringify({ winPath: 'bonuses', plan: 'turn 1', ping: { type: 'good_neighbor', to: 'Ahri' } })
       ),
       seatName: 'Shen',
@@ -295,17 +272,14 @@ describe('diplomatic ping system', () => {
     });
 
     await c.planFor({ ...view, turnNumber: 1 });
-    // In a 3-man game, good_neighbor is rejected/dropped to avoid stalemate!
     expect(c.popPing()).toBeNull();
   });
 
   it('proposes and establishes Good Neighbor neutral border pacts in 4+ player games', async () => {
-    const view = makeView4(); // 4 players
+    const view = makeView4();
     const c = new Commander({
       llm: llmReturning(
-        // Turn 1: Shen proposes good neighbor to Ahri
         JSON.stringify({ winPath: 'bonuses', plan: 'turn 1', ping: { type: 'good_neighbor', to: 'Ahri' } }),
-        // Turn 2: Shen maintains plan
         JSON.stringify({ winPath: 'bonuses', plan: 'turn 2', ping: null })
       ),
       seatName: 'Shen',
@@ -315,25 +289,21 @@ describe('diplomatic ping system', () => {
       scoutingDir: null,
     });
 
-    // Turn 1: Shen pings good neighbor to Ahri
     await c.planFor({ ...view, turnNumber: 1 });
     expect(c.popPing()).toMatchObject({ type: 'good_neighbor', to: 'Ahri' });
 
-    // Ahri agrees to the good neighbor pact
     c.onMessages([
       { id: 1, playerId: 'b', name: 'Ahri', message: '🤝 [agree]', to: 'a', toName: 'Shen' },
     ]);
 
-    // On Turn 2, Ahri should now be in avoid (neutral border pact)
     const plan2 = await c.planFor({ ...view, turnNumber: 4 });
     expect(plan2?.avoid).toContain('b');
   });
 
   it('coordinates joint attack agreements to gang up on targets', async () => {
-    const view = makeView(); // 3 players: Shen ('a'), Ahri ('b'), Ronny@3 ('c')
+    const view = makeView();
     const c = new Commander({
       llm: llmReturning(
-        // Turn 1: Shen agrees to Ahri's call to attack Ronny@3
         JSON.stringify({ winPath: 'kills', plan: 'agree to hit Ronny', ping: { type: 'agree', to: 'Ahri' } })
       ),
       seatName: 'Shen',
@@ -343,26 +313,21 @@ describe('diplomatic ping system', () => {
       scoutingDir: null,
     });
 
-    // Ahri whispers attack call to Shen
     c.onMessages([
       { id: 1, playerId: 'b', name: 'Ahri', message: '⚔️ [attack: Ronny@3]', to: 'a', toName: 'Shen' },
     ]);
 
     const plan = await c.planFor({ ...view, turnNumber: 1 });
-    // Shen agrees to the attack call
     expect(c.popPing()).toMatchObject({ type: 'agree', to: 'Ahri' });
-    // Ahri is avoided as a partner, Ronny@3 is targeted!
     expect(plan?.avoid).toContain('b');
     expect(plan?.target).toBe('c');
   });
 
   it('recognizes mutual good neighbor proposals as an automatic bilateral handshake agreement', async () => {
-    const view = makeView4(); // 4 players
+    const view = makeView4();
     const c = new Commander({
       llm: llmReturning(
-        // Turn 1: Shen proposes good neighbor to Ahri
         JSON.stringify({ winPath: 'bonuses', plan: 'turn 1', ping: { type: 'good_neighbor', to: 'Ahri' } }),
-        // Turn 2: Shen plays normally
         JSON.stringify({ winPath: 'bonuses', plan: 'turn 2', ping: null })
       ),
       seatName: 'Shen',
@@ -372,16 +337,13 @@ describe('diplomatic ping system', () => {
       scoutingDir: null,
     });
 
-    // Turn 1: Shen sends good neighbor to Ahri
     await c.planFor({ ...view, turnNumber: 1 });
     expect(c.popPing()).toMatchObject({ type: 'good_neighbor', to: 'Ahri' });
 
-    // Between turns, Ahri ALSO sends good neighbor to Shen (cross-proposal)
     c.onMessages([
       { id: 1, playerId: 'b', name: 'Ahri', message: '🏡 [good neighbor]', to: 'a', toName: 'Shen' },
     ]);
 
-    // On Turn 2, the mutual handshake should automatically seal the pact, putting Ahri in avoid!
     const plan2 = await c.planFor({ ...view, turnNumber: 5 });
     expect(plan2?.avoid).toContain('b');
   });
@@ -394,13 +356,11 @@ describe('diplomatic ping system', () => {
     expect(areContinentsAdjacent(map, 'europe', 'asia')).toBe(true);
     expect(areContinentsAdjacent(map, 'asia', 'australia')).toBe(true);
 
-    // Non-adjacent continents
     expect(areContinentsAdjacent(map, 'south_america', 'europe')).toBe(false);
     expect(areContinentsAdjacent(map, 'south_america', 'australia')).toBe(false);
     expect(areContinentsAdjacent(map, 'south_america', 'asia')).toBe(false);
     expect(areContinentsAdjacent(map, 'north_america', 'australia')).toBe(false);
 
-    // Same continent
     expect(areContinentsAdjacent(map, 'europe', 'europe')).toBe(false);
   });
 
@@ -413,22 +373,18 @@ describe('diplomatic ping system', () => {
     s = addPlayer(s, 'd', 'Darius', true);
     s = startGame(s).state;
 
-    // Shen holds South America
     for (const t of ['brazil', 'venezuela', 'peru', 'argentina']) {
       s.territories[t] = { owner: 'a', armies: 3 };
     }
-    // Darius holds Europe
     for (const t of map.continentById['europe'].territories) {
       s.territories[t] = { owner: 'd', armies: 3 };
     }
-    // Darius also holds Central America so they are adjacent border neighbors
     s.territories['central_america'] = { owner: 'd', armies: 3 };
 
     const view = viewFor(s, 'a');
 
     const c = new Commander({
       llm: llmReturning(
-        // Shen attempts to agree to Darius's Good Neighbor proposal
         JSON.stringify({ winPath: 'bonuses', focus: 'south_america', plan: 'hold SA', ping: { type: 'agree', to: 'Darius' } })
       ),
       seatName: 'Shen',
@@ -438,13 +394,11 @@ describe('diplomatic ping system', () => {
       scoutingDir: null,
     });
 
-    // Darius proposes Good Neighbor to Shen
     c.onMessages([
       { id: 1, playerId: 'd', name: 'Darius', message: '🏡 [good neighbor]', to: 'a', toName: 'Shen' },
     ]);
 
     const plan = await c.planFor({ ...view, turnNumber: 1 });
-    // Agreement must be strictly rejected/dropped because South America and Europe are non-adjacent bonuses!
     expect(c.popPing()).toBeNull();
     expect(plan?.avoid).not.toContain('d');
   });
@@ -458,11 +412,9 @@ describe('diplomatic ping system', () => {
     s = addPlayer(s, 'd', 'Darius', true);
     s = startGame(s).state;
 
-    // Shen holds South America
     for (const t of ['brazil', 'venezuela', 'peru', 'argentina']) {
       s.territories[t] = { owner: 'a', armies: 3 };
     }
-    // Ahri holds Africa (borders South America across Brazil <-> North Africa)
     for (const t of map.continentById['africa'].territories) {
       s.territories[t] = { owner: 'b', armies: 3 };
     }
@@ -471,7 +423,6 @@ describe('diplomatic ping system', () => {
 
     const c = new Commander({
       llm: llmReturning(
-        // Shen agrees to Ahri's Good Neighbor proposal
         JSON.stringify({ winPath: 'bonuses', focus: 'south_america', plan: 'hold SA', ping: { type: 'agree', to: 'Ahri' } })
       ),
       seatName: 'Shen',
@@ -481,13 +432,11 @@ describe('diplomatic ping system', () => {
       scoutingDir: null,
     });
 
-    // Ahri proposes Good Neighbor to Shen
     c.onMessages([
       { id: 1, playerId: 'b', name: 'Ahri', message: '🏡 [good neighbor]', to: 'a', toName: 'Shen' },
     ]);
 
     const plan = await c.planFor({ ...view, turnNumber: 1 });
-    // Agreement accepted because South America and Africa are adjacent continent bonuses!
     expect(c.popPing()).toMatchObject({ type: 'agree', to: 'Ahri', target: 'good neighbor' });
     expect(plan?.avoid).toContain('b');
   });
@@ -500,7 +449,6 @@ describe('diplomatic ping system', () => {
     s = addPlayer(s, 'd', 'Darius', true);
     s = startGame(s).state;
 
-    // Both Shen and Ahri contest South America
     s.territories['brazil'] = { owner: 'a', armies: 3 };
     s.territories['argentina'] = { owner: 'a', armies: 3 };
     s.territories['peru'] = { owner: 'b', armies: 3 };
@@ -519,13 +467,11 @@ describe('diplomatic ping system', () => {
       scoutingDir: null,
     });
 
-    // Ahri proposes Good Neighbor
     c.onMessages([
       { id: 1, playerId: 'b', name: 'Ahri', message: '🏡 [good neighbor]', to: 'a', toName: 'Shen' },
     ]);
 
     const plan = await c.planFor({ ...view, turnNumber: 1 });
-    // Agreement rejected because both are fighting over the exact same continent bonus!
     expect(c.popPing()).toBeNull();
     expect(plan?.avoid).not.toContain('b');
   });

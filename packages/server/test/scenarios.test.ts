@@ -18,7 +18,6 @@ function dataDir() {
   return d;
 }
 
-/** Play the current player's moves with a seeded bot, up to `max` actions or the end of the game. */
 function play(room: GameRoom, max: number, seed = 5) {
   const rng = createRng(seed);
   for (let n = 0; n < max && room.state.phase !== 'finished'; n++) {
@@ -27,7 +26,6 @@ function play(room: GameRoom, max: number, seed = 5) {
   }
 }
 
-/** A finished, recorded fog-of-war game between two seats (not built-in bots, so no timers run). */
 function recordedGame(store: Store): GameRecord {
   const { room } = store.create('Original', { fogOfWar: true }, 'Alice');
   room.join('Bob');
@@ -79,7 +77,6 @@ describe('scenarios', () => {
       expect(room.state.seed).not.toBe(original.seed);
       expect(room.snapshot().scenarioOf).toEqual(body.scenarioOf);
 
-      // A seat's token plays it over the API like any game.
       const mover = body.seats.find((s) => s.playerId === room.state.currentPlayer)!;
       const acted = await post(`/games/${room.id}/actions`, { action: chooseBotAction(room.state, mover.playerId, () => 0.5) }, mover.token);
       expect(acted.status).toBe(200);
@@ -94,7 +91,6 @@ describe('scenarios', () => {
       expect(boardOf(record.start.state, record)).toEqual(original.steps[step].board);
       expect(record.outcome.finished).toBe(true);
       expect(verifyRecord(record)).toBeNull();
-      // Someone else's position: the result is not ranked.
       expect(store.rankings.rows().reduce((n, r) => n + r.games, 0)).toBe(2);
     } finally {
       await risk.shutdown('test');
@@ -116,7 +112,6 @@ describe('scenarios', () => {
       expect(room.state.seed).not.toBe(original.seed);
       expect(fresh.seats.every((s) => s.bot)).toBe(true);
       expect(room.state.players.every((p) => p.isBot || p.isNeutral)).toBe(true);
-      // Bots-only scenarios are kept for watching rather than swept at once.
       expect(store.staleReason(room)).toBeNull();
       store.delete(keptRoom.id);
 
@@ -127,7 +122,6 @@ describe('scenarios', () => {
       expect((await post(`/games/${room.id}/seat`, { bot: true }, seat.token)).status).toBe(200);
       expect(room.state.players.find((p) => p.id === seat.playerId)!.isBot).toBe(true);
 
-      // Only scenario seats can change hands.
       const { room: plain, token } = store.create('Plain', {}, 'Carol');
       expect((await post(`/games/${plain.id}/seat`, {}, token)).status).toBe(400);
     } finally {
@@ -145,7 +139,6 @@ describe('scenarios', () => {
       expect((await create({ recordId: 'nope', step: 0 })).status).toBe(404);
       expect((await create({ recordId: original.id, step: -1 })).status).toBe(400);
       expect((await create({ recordId: original.id, step: 1.5 })).status).toBe(400);
-      // The last step is after the win.
       expect((await create({ recordId: original.id, step: original.steps.length })).status).toBe(400);
       expect((await create({ recordId: original.id, step: 0, seats: { stranger: 'open' } })).status).toBe(400);
       expect((await create({ recordId: original.id, step: 0, seats: ['open'] })).status).toBe(400);

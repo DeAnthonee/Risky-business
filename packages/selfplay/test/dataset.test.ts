@@ -40,14 +40,13 @@ describe('encodeDecision', () => {
       expect(f.cand).toHaveLength(rec.cands.length * CF);
       for (const arr of [f.territory, f.global, f.cand]) expect(arr.every(Number.isFinite)).toBe(true);
       for (let t = 0; t < T; t++) expect(ownerCols.reduce((a, c) => a + f.territory[t * TF + c], 0)).toBe(1);
-      // Each candidate has exactly its kind set.
       rec.cands.forEach((c, i) => expect(f.cand[i * CF + CANDIDATE_KINDS.indexOf(c[0])]).toBe(1));
     }
   });
 
   it('sees the board from the decider: their territories are slot 0, the next player slot 1', () => {
     for (const seat of [0, 1, 2]) {
-      const rec = recs.find((r) => r.seat === seat && r.phase === 4 /* attack */)!;
+      const rec = recs.find((r) => r.seat === seat && r.phase === 4 )!;
       const f = encodeDecision(rec);
       const order = rec.state.order;
       const next = order[(order.indexOf(seat) + 1) % order.length];
@@ -130,7 +129,6 @@ describe('exportDataset', () => {
     const z = [...(load('z').data as Float32Array)];
     expect(z.every((v) => v === 0 || v === 1)).toBe(true);
 
-    // Row k is exactly the encoding of the k-th logged step.
     const lines = (await import('node:zlib')).gunzipSync(readFileSync(join(logDir, 'decisions-0-1.jsonl.gz'))).toString().trim().split('\n');
     const k = Math.floor(N / 2);
     const rec = JSON.parse(lines[k]) as DecisionRecord;
@@ -140,7 +138,6 @@ describe('exportDataset', () => {
 
     const info = JSON.parse(readFileSync(join(out, 'classic', 'features.json'), 'utf8'));
     expect(info).toMatchObject({ encoderVersion: 2, logVersion: 3, decisions: N });
-    // Leaderboard points per decision, and the same scaled into 0..1.
     const pts = load('points').data as Float32Array;
     const p01 = load('points01').data as Float32Array;
     expect(pts.length).toBe(N);

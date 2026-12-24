@@ -7,7 +7,6 @@ const as = (id: string): Agent => ({ id, choose: riskyBot.choose });
 
 const owned = (s: GameState, id: PlayerId) => Object.entries(s.territories).filter(([, t]) => t.owner === id);
 
-/** Connected pieces of a player's territory. */
 function regions(s: GameState, id: PlayerId): number[] {
   const m = getMap(s.options.map);
   const mine = new Set(owned(s, id).map(([t]) => t));
@@ -54,12 +53,10 @@ describe('ratio scenarios (scenario.ts)', () => {
         expect(p.seats).toBe(seats);
         expect(s.players.filter((x) => x.isNeutral)).toEqual([]);
         expect(s.options.fogOfWar).toBe(false);
-        // the turn: the holder of the first share is to move, at the start of its turn, with its reinforcements
         expect(s.phase).toBe('reinforce');
         expect(s.currentPlayer).toBe(`s${p.survivors[0]}`);
         expect(s.round).toBeGreaterThanOrEqual(2);
         expect(s.players.find((x) => x.id === s.currentPlayer)!.armiesToPlace).toBeGreaterThanOrEqual(3);
-        // the fallen: out in order, each taken by a survivor, holding nothing
         expect(p.eliminated.length).toBe(seats - shares.length);
         for (const id of p.eliminated) {
           const x = s.players.find((y) => y.id === id)!;
@@ -68,9 +65,7 @@ describe('ratio scenarios (scenario.ts)', () => {
           expect(p.survivors.map((q) => `s${q}`)).toContain(x.eliminatedBy);
           expect(owned(s, id)).toEqual([]);
         }
-        // the board: every playable territory held by a survivor with an army; shares near the split
         expect(playable.every((t) => s.territories[t].armies >= 1 && s.territories[t].owner !== null)).toBe(true);
-        // armies count the mover's reinforcements as its own (the balance when its first attack comes)
         const tempo = reinforcementsFor(s, s.currentPlayer!).total;
         const total = playable.reduce((a, t) => a + s.territories[t].armies, 0) + tempo;
         shares.forEach((share, j) => {
@@ -80,11 +75,9 @@ describe('ratio scenarios (scenario.ts)', () => {
           expect(Math.abs((100 * mine.length) / playable.length - share)).toBeLessThanOrEqual(SHARE_JITTER + 100 / playable.length + 0.5);
           const armies = mine.reduce((a, [, t]) => a + t.armies, 0) + (j === 0 ? tempo : 0);
           expect(Math.abs((100 * armies) / total - share)).toBeLessThanOrEqual(SHARE_JITTER + 4);
-          // one region (rarely a second small one when another region closed the way)
           const r = regions(s, id);
           expect(r[0] / mine.length).toBeGreaterThanOrEqual(0.7);
         });
-        // the cards: every card once, in a hand, the deck or the discard; trades shared out among the seats
         const cards = [...s.deck, ...s.discard, ...s.players.flatMap((x) => x.cards)].map((c) => c.id).sort((a, b) => a - b);
         expect(cards).toEqual(buildDeck(m).map((c) => c.id).sort((a, b) => a - b));
         expect(s.players.reduce((a, x) => a + (x.tradesMade ?? 0), 0)).toBe(s.tradeCount);
@@ -115,7 +108,6 @@ describe('ratio scenarios (scenario.ts)', () => {
     for (const r of results) {
       const p = pos.get(r.index)!;
       expect(r.stage).toMatchObject({ alive: 2, turn: p.state.turnNumber });
-      // stageSeats: the mover (share 60) gets agent (0 + i) % 2
       expect(r.stage!.agents[p.survivors[0]]).toBe(agents[r.index % 2].id);
       expect(r.stage!.agents[p.survivors[1]]).toBe(agents[(r.index + 1) % 2].id);
       expect(r.winner === null || p.survivors.includes(r.winner)).toBe(true);

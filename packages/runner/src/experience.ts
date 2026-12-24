@@ -39,20 +39,15 @@ export function describeExperience(state: Experience, opponents?: Set<string>): 
 export interface ExperienceInput {
   dir: string; id: string; name: string; gameId: string; note: string;
   opponents: { key: string; name: string }[];
-  /** Recognized watchers (spectators) who spoke or whispered during the game. */
   watchers?: { key: string; name: string; messages?: string[] }[];
-  /** Chat messages observed by this seat (includes pings). */
   chat?: { name: string; message: string; spectator?: boolean; to?: string; toName?: string }[];
-  /** Who eliminated this player, if eliminated. */
   eliminatedBy?: string | null;
-  /** Only agreements and events observed by this character. */
   deals: Deal[];
   ownWon: boolean; myPlacement: number;
   opponentResults: Record<string, { won: boolean; placement: number }>;
   llm: Llm | null;
   log: (line: string) => void;
 }
-/** Under the shared learning lock. Facts alone affect rapport; model opinions never manufacture betrayals. */
 export async function updateExperience(i: ExperienceInput) {
   const state = await readExperience(i.dir,i.id);
   if (state.processed.includes(i.gameId)) return;

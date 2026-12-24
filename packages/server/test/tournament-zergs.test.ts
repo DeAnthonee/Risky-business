@@ -1,7 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-// Bots move without the 700 ms pause, so whole tables play out in the test. Set before the store module loads.
 vi.hoisted(() => {
   process.env.RISK_BOT_DELAY_MS = '0';
 });
@@ -45,7 +44,6 @@ describe('Zerg entrants in tournaments', () => {
     expect((await call(`/tournaments/${id}/bots`, { kind: 'dragon' }, hostToken)).status).toBe(400);
     expect((await call(`/tournaments/${id}/bots`, { kind: 'zerg', count: 65 }, hostToken)).status).toBe(400);
 
-    // More Zergs than the list: the names go on as "Elon Zerg 2" and so on, still unique.
     const zergs = await call(`/tournaments/${id}/bots`, { kind: 'zerg', count: ZERG_NAMES.length + 2 }, hostToken);
     expect(zergs.status).toBe(201);
     const names: string[] = zergs.body.added.map((a: any) => a.name);
@@ -67,7 +65,6 @@ describe('Zerg entrants in tournaments', () => {
     const done = new Promise<void>((resolve) => store.tournaments.on('change', (changed: string) => changed === id && t.status === 'finished' && resolve()));
     await call(`/tournaments/${id}/start`, {}, hostToken);
 
-    // Round 1: 8 entrants at 2 tables of 4. Every Zerg entrant is a Zerg seat with its tournament name.
     const zergNames = new Set(t.entrants.filter((e) => e.kind === 'zerg').map((e) => e.name));
     for (const m of t.rounds[0].matches) {
       const room = store.get(m.gameId!)!;

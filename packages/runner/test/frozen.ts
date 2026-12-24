@@ -1,10 +1,6 @@
 import { addPlayer, createGame, getMap, startGame, type GameState } from '@risk/engine';
 import { DEFAULT_OPTIONS } from '../src/presets.js';
 
-/**
- * The frozen live game: six players, each with one 30-65 stack on its capital next to another player's big
- * stack. s0 holds Peru (41) between Venezuela (63), Brazil (18) and Argentina (3, a plain territory).
- */
 export function frozenBoard(fog: boolean): GameState {
   let state = createGame('F1', { ...DEFAULT_OPTIONS, maxPlayers: 6, map: 'classic', fogOfWar: fog, blizzards: 0, chooseCapitals: false }, 9);
   for (let i = 0; i < 6; i++) state = addPlayer(state, `s${i}`, `P${i}`, true);

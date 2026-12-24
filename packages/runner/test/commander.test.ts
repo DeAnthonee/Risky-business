@@ -10,7 +10,6 @@ import type { Llm } from '../src/llm.js';
 import { DEFAULT_OPTIONS, pickMap, rotationMaps, shuffled } from '../src/presets.js';
 
 function makeView(opts: { capitals?: boolean } = {}): GameView {
-  // Seed search: seat 'a' must be the one to move, so its view carries legal choices.
   for (let seed = 9; ; seed++) {
     let s = createGame('CM', { ...DEFAULT_OPTIONS, maxPlayers: 3, map: 'classic', chooseCapitals: opts.capitals ?? true }, seed);
     for (const [id, name] of [['a', 'Shen'], ['b', 'Shaco'], ['c', 'Teemo']]) s = addPlayer(s, id, name, true);
@@ -54,7 +53,7 @@ describe('parsePlanReply', () => {
     )!;
     expect(p.focus).toBe(t.id);
     expect(p.target).toBe('b');
-    expect(p.avoid).toEqual(['c']); // deduped, and never ourselves
+    expect(p.avoid).toEqual(['c']);
     expect(p.aggression).toBe(1);
     expect(p.capitalGarrison).toBe(60);
     expect(parsePlanReply(JSON.stringify({ plan: 'x', focus: `${cont.name} [${cont.id}]` }), view, 'a')?.focus).toBe(cont.id);
@@ -90,13 +89,13 @@ describe('Commander', () => {
     const view = makeView({ capitals: false });
     const plan = await c.planFor({ ...view, phase: 'reinforce' });
     expect(plan).toMatchObject({ target: 'b', aggression: 0.7, capitalGarrison: 6 });
-    await c.planFor({ ...view, phase: 'reinforce' }); // same turn: no second call
+    await c.planFor({ ...view, phase: 'reinforce' });
     expect(calls).toHaveLength(1);
     expect(calls[0]).toContain('advice, not rules');
     expect(calls[0]).toContain('hold bonuses');
     expect(calls[0]).toContain('Board facts:');
     await c.planFor({ ...view, turnNumber: view.turnNumber + 1 });
-    expect(calls[1]).toContain('Hold Australia'); // private log comes back
+    expect(calls[1]).toContain('Hold Australia');
     expect(c.planText()).toContain('Hold Australia');
   });
 
@@ -111,10 +110,10 @@ describe('Commander', () => {
     let common = 0;
     while (common < a.length && a[common] === b[common]) common++;
     const seatAt = a.indexOf('YOUR SEAT: you are the commander of the Risk player "Shen"');
-    expect(a.slice(0, common)).toContain('hold bonuses'); // learnings are in the shared part
+    expect(a.slice(0, common)).toContain('hold bonuses');
     expect(a.slice(0, common)).toContain('Use only ids and names');
-    expect(seatAt).toBeGreaterThan(a.indexOf('Use only ids and names')); // the seat comes after the shared part
-    expect(common).toBeGreaterThan(seatAt); // and the prompts only part ways inside the seat's own text
+    expect(seatAt).toBeGreaterThan(a.indexOf('Use only ids and names'));
+    expect(common).toBeGreaterThan(seatAt);
     expect(a.indexOf('Calm.')).toBeGreaterThan(seatAt);
   });
 
@@ -125,10 +124,8 @@ describe('Commander', () => {
     c.onMessages([{ id: 1, name: 'Shaco', message: '⚔️ [attack: Teemo]', at: 0 } as never]);
     await c.planFor({ ...view, phase: 'reinforce' });
     expect(c.popPing()).toMatchObject({ type: 'agree', to: 'Shaco', target: 'attack Teemo' });
-    expect(c.currentPlan()?.target).toBe('c'); // joins the attack on Teemo
-    // The partners leave each other alone while the joint attack runs...
+    expect(c.currentPlan()?.target).toBe('c');
     expect(c.currentPlan()?.avoid).toContain('b');
-    // ...and not for the rest of the game: it ends once its rounds pass.
     const later = { ...view, phase: 'reinforce' as const, round: view.round + JOINT_ROUNDS + 1, turnNumber: view.turnNumber + 20 };
     c.observe(later);
     await c.planFor(later);
@@ -154,7 +151,7 @@ describe('Commander', () => {
     const v = makeView({ capitals: false });
     expect(await c.planFor(v)).toBeNull();
     expect(await c.planFor({ ...v, turnNumber: 5 })).toMatchObject({ plan: 'Second' });
-    expect(await c.planFor({ ...v, turnNumber: 6 })).toMatchObject({ plan: 'Second' }); // kept
+    expect(await c.planFor({ ...v, turnNumber: 6 })).toMatchObject({ plan: 'Second' });
   });
 
   it('times out and keeps the last plan', async () => {
@@ -203,7 +200,6 @@ describe('Commander', () => {
 
   it('keeps only avoids a deal backs, and drops an agreed truce once that player takes our land', async () => {
     const view = makeView({ capitals: false });
-    // A real truce with Shaco (proposed by Shen, accepted by Shaco); nothing backs avoiding Teemo.
     const ledger = new DealLedger({ me: 'Shen', idPrefix: 'S' });
     ledger.sync(view);
     const d = ledger.propose({ kind: 'truce', with: 'Shaco', untilRound: view.round + 8 }, view, 'Peace?')!;
@@ -293,7 +289,7 @@ describe('presets', () => {
     expect(six).toContain('europe');
     expect(six).not.toContain('skirmish');
     expect(six).not.toContain('europe_advanced');
-    expect(rotationMaps(9)).not.toContain('classic'); // classic seats 6
+    expect(rotationMaps(9)).not.toContain('classic');
     expect(rotationMaps(9).length).toBeGreaterThan(0);
   });
 

@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_TERRITORIES_PER_SEAT, MAPS, RuleError, getMap, nestSeed, planNest, planToNest, resolveNest, type NestPlan } from '../src/index.js';
 
-/** Compact form of a plan: tables per round, "4x1+3x23" style, then the final. */
 function shape(p: NestPlan): string {
   return p.rounds
     .map((r) => {
@@ -34,7 +33,6 @@ describe('planNest (tables of 3-6, a final of 6-10, Zergs only when needed)', ()
       const p = planNest(n);
       expect(`${n}: ${shape(p)} +${p.zergs}`).toBe(`${n}: ${want} +${zergs}`);
     }
-    // Fewer than 6 players: Zergs fill the final up to 6.
     expect(planNest(4)).toMatchObject({ zergs: 2, finalSeats: 6 });
     expect(() => planNest(1)).toThrow(RuleError);
   });
@@ -44,7 +42,6 @@ describe('planNest (tables of 3-6, a final of 6-10, Zergs only when needed)', ()
     for (const n of fields) {
       const p = planNest(n);
       const R = p.rounds.length;
-      // Zergs only below 6 and for 11-17 (too many for a lone final, too few for 6 tables of 3).
       expect(p.zergs > 0, `${n}`).toBe(n < 6 || (n >= 11 && n <= 17));
       expect(p.rounds[0].reduce((s, t) => s + t.seats, 0)).toBe(n + p.zergs);
       expect(p.rounds[0].reduce((s, t) => s + t.zergs, 0)).toBe(p.zergs);
@@ -57,7 +54,6 @@ describe('planNest (tables of 3-6, a final of 6-10, Zergs only when needed)', ()
         if (r < R - 1) {
           expect(Math.min(...sizes)).toBeGreaterThanOrEqual(3);
           expect(Math.max(...sizes)).toBeLessThanOrEqual(6);
-          // Uneven by at most one in a round, and every winner has a seat in the next round.
           expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThanOrEqual(1);
           expect(p.rounds[r]).toHaveLength(p.rounds[r + 1].reduce((s, t) => s + t.seats, 0));
           for (const parent of p.rounds[r + 1]) {
@@ -68,7 +64,6 @@ describe('planNest (tables of 3-6, a final of 6-10, Zergs only when needed)', ()
       }
       const z = p.rounds[0].map((t) => t.zergs);
       expect(Math.max(...z) - Math.min(...z)).toBeLessThanOrEqual(1);
-      // A table is never all Zergs while there are humans to seat.
       for (const t of p.rounds[0]) if (n >= p.rounds[0].length) expect(t.zergs).toBeLessThan(t.seats);
     }
   });
@@ -98,7 +93,6 @@ describe('nested boards', () => {
       expect(getMap(k.map).territoryIds).toHaveLength(4 * DEFAULT_TERRITORIES_PER_SEAT);
     }
     expect(new Set(kids.map((k) => k.map)).size).toBe(10);
-    // The same spec is the same tree.
     expect(resolveNest({ v: 1, seed: 9, board: { map: 'world', seats: 10 }, inside: { gen: { seats: 4 } } })).toEqual(nodes);
   });
 
@@ -161,7 +155,6 @@ describe('planToNest', () => {
       const regions = final.portals.map((t) => MAPS.hexworld.territoryById[t].continent);
       expect(new Set(regions).size).toBe(final.portals.length);
       finals.add(final.seats);
-      // Every other table plays on a generated board inside a portal.
       for (const n of nodes.slice(1)) expect(n.map.startsWith('gen1-')).toBe(true);
     }
     expect([...finals].sort((a, b) => a - b)).toEqual([6, 7, 8, 9, 10]);

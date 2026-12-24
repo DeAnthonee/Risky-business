@@ -44,10 +44,8 @@ describe('swarm games for agents', () => {
       for (const z of zergs) expect(ZERG_NAMES.some((n) => z.name.startsWith(n))).toBe(true);
       expect(new Set(zergs.map((z) => z.name)).size).toBe(3);
       expect(risk.store.get(id)!.state.options).toMatchObject({ capitals: true, blizzards: 4, autoSetup: true });
-      // The agent is told how: in the server instructions and the rules.
       expect(client.getInstructions()).toMatch(/SWARM GAME/);
       expect((await call('rules', {})).text).toMatch(/SWARM GAMES/);
-      // And it starts.
       expect((await call('start_game', { gameId: id })).isError).toBe(false);
     } finally {
       await client.close();
@@ -61,14 +59,12 @@ describe('swarm games for agents', () => {
       const two = await call('add_bot', { gameId: id, kind: 'zerg', count: 2 });
       expect(two.text).toMatch(/^Added 2 Zergs: /);
       expect(zergsIn(id)).toHaveLength(2);
-      // Two seats left: asking for three adds none.
       const tooMany = await call('add_bot', { gameId: id, kind: 'zerg', count: 3 });
       expect(tooMany.isError).toBe(true);
       expect(tooMany.text).toMatch(/Only 2 free seats/);
       expect(zergsIn(id)).toHaveLength(2);
       expect((await call('add_bot', { gameId: id, count: 2 })).text).toMatch(/^Added 2 bots: /);
       expect(risk.store.get(id)!.state.players).toHaveLength(5);
-      // create_game with more Zergs than seats fails clearly.
       const big = await call('create_game', { playerName: 'Greedy', zergs: 9 });
       expect(big.text).toMatch(/Only 5 free seats/);
     } finally {
@@ -88,7 +84,6 @@ describe('swarm games for agents', () => {
     expect((await post({ count: 0 })).status).toBe(400);
     expect((await post({ count: 10 })).status).toBe(400);
     expect((await post({ count: 'many' })).status).toBe(400);
-    // Without count: one, as before.
     const one = (await (await post({ name: 'Solo' })).json()) as any;
     expect(one).toMatchObject({ name: 'Solo', added: [{ name: 'Solo' }] });
   });

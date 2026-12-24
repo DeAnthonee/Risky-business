@@ -9,7 +9,6 @@ import { spectatorFrame } from '../src/ws.js';
 import { createRiskServer } from '../src/app.js';
 import type { ChangeMessage } from '../src/store.js';
 
-/** A started game of two built-in bots (they move by themselves). */
 function botGame(store: Store, name = 'Bots') {
   const { room } = store.create(name, { autoSetup: true, maxPlayers: 2 }, 'Bot A', true);
   room.join('Bot B', true);
@@ -42,7 +41,6 @@ describe('scale groundwork', () => {
           ws.on('error', reject);
         });
       }
-      // Wait for a few bot moves to reach every spectator.
       const deadline = Date.now() + 10_000;
       while (frames.some((f) => f.length < 2) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
       const n = Math.min(...frames.map((f) => f.length));
@@ -97,9 +95,7 @@ describe('scale groundwork', () => {
       const saved = JSON.parse(readFileSync(file, 'utf8')) as { id: string; history: unknown[] }[];
       expect(saved.find((s) => s.id === table.id)!.history).toHaveLength(TABLE_SAVED_HISTORY);
       expect(saved.find((s) => s.id === plain.id)!.history.length).toBeGreaterThan(TABLE_SAVED_HISTORY);
-      // In memory the table keeps everything.
       expect(table.history.length).toBeGreaterThan(TABLE_SAVED_HISTORY);
-      // And the saved table loads again.
       const again = new Store(file).get(table.id)!;
       expect(again.state.phase).toBe(table.state.phase);
       store.stopTimers();

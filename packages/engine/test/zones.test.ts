@@ -3,7 +3,6 @@ import { addPlayer, createGame, getMap, MAPS, reinforcementsFor, RULES_TEXT, sta
 
 const map = getMap('mega_earth');
 
-/** A two-seat Mega Earth game where `me` holds exactly `mine` and the other seat everything else. */
 function holding(mine: string[], blizzards: string[] = []): { s: GameState; me: string } {
   let s = createGame('Z', { map: 'mega_earth', maxPlayers: 2, autoSetup: true }, 7);
   s = addPlayer(s, 'a', 'A');

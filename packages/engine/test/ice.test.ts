@@ -27,7 +27,6 @@ function game(map: string, n: number, options: Partial<GameOptions> = {}): GameS
   return startGame(s).state;
 }
 
-/** Play bot moves until `rounds` more round starts have passed (or the game ends). */
 function playRounds(s: GameState, rounds: number): { s: GameState; events: GameEvent[] } {
   const until = s.round + rounds;
   const events: GameEvent[] = [];
@@ -71,7 +70,6 @@ describe('closing ice', () => {
       for (const t of getMap('mega_earth').territoryIds) {
         if (underIce(rings, t, level)) expect([s.blizzards.includes(t), s.territories[t].owner, s.territories[t].armies]).toEqual([true, null, 0]);
       }
-      // Every army on a frozen territory fell back to an open neighbour still held (by the frozen one's owner), or is counted lost.
       for (const m of ice!.retreats) {
         expect(getMap('mega_earth').adjacency[m.from]).toContain(m.to);
         expect([s.blizzards.includes(m.to), s.territories[m.to].owner === null]).toEqual([false, false]);
@@ -90,10 +88,9 @@ describe('closing ice', () => {
     const events: GameEvent[] = [];
     const st = { ...s, round: s.round + 1 } as GameState;
     checkIce(st, events);
-    expect(events).toHaveLength(0); // not due on an odd round
+    expect(events).toHaveLength(0);
     const due = { ...s, round: s.round + 2, territories: { ...s.territories }, players: s.players.map((p) => ({ ...p })), blizzards: [...s.blizzards], capitals: { ...s.capitals }, discard: [...s.discard] } as GameState;
     checkIce(due, events);
-    // 40 safe rings of 48: at most 4 per front, here 3 per step.
     expect(iceOf(due)!.level).toBe(3);
     const again = { ...due, round: due.round + 2 } as GameState;
     checkIce(again, events);
@@ -114,7 +111,6 @@ describe('closing ice', () => {
   describe('on a clock (iceEveryMinutes)', () => {
     const MIN = 60_000;
     const clock = (n = 4, o: Partial<GameOptions> = {}) => startIce(game('world', n, { closingIce: true, iceStartMinutes: 5, iceEveryMinutes: 1, ...o })).state;
-    /** Hand every territory the ice takes next (level 1) to `owner`, and the rest to the others in turn. */
     const dealNorth = (s: GameState, owner: string): string[] => {
       const rings = iceRings(getMap('world'));
       const north = getMap('world').territoryIds.filter((t) => underIce(rings, t, 1));
@@ -169,7 +165,6 @@ describe('closing ice', () => {
       const me = s.currentPlayer!;
       const north = dealNorth(s, s.players.find((p) => p.id !== me)!.id);
       const map = getMap('world');
-      // `me` attacked from a northern territory into an open one, and has not moved in yet.
       const from = north.find((t) => map.adjacency[t].some((n) => !north.includes(n)))!;
       const to = map.adjacency[from].find((n) => !north.includes(n))!;
       s.territories[from] = { owner: me, armies: 7 };
@@ -179,7 +174,6 @@ describe('closing ice', () => {
       const moved = advanceIce(s).state;
       expect(moved.pendingConquest).toBeNull();
       expect(moved.territories[to]).toEqual({ owner: me, armies: 7 });
-      // The other way round: conquering into the ice cancels the conquest, the attackers stay home.
       const back = clock(3);
       const me2 = back.currentPlayer!;
       dealNorth(back, back.players.find((p) => p.id !== me2)!.id);

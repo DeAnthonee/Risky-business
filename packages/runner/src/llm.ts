@@ -10,33 +10,22 @@ export interface Llm {
 }
 
 export interface ChatOptions {
-  /** Rebuild dynamic prompts after waiting for a model slot. Null cancels without calling Ollama. */
   prepare?: () => ChatMessage[] | null;
   maxTokens?: number;
   temperature?: number;
-  /** Ask the model for a JSON document (Ollama's format: "json"). */
   json?: boolean;
-  /** Abort the request (e.g. the caller gave up waiting). */
   signal?: AbortSignal;
-  /** Overrides the client's request timeout (long write-ups need more than a chat line). */
   timeoutMs?: number;
-  /** Names the call in timing stats (e.g. "commander:turn"). */
   label?: string;
 }
 
-/** Timing of one model call, from Ollama's response. Durations in ms. */
 export interface LlmCallStats {
   label: string;
-  /** Time spent waiting for a free request slot. */
   queueMs: number;
-  /** Wall time of the HTTP request. */
   wallMs: number;
-  /** Model load time (non-zero when the model was not in memory). */
   loadMs: number;
-  /** Prompt tokens Ollama had to process (tokens reused from its cache are not counted). */
   promptTokens: number;
   promptMs: number;
-  /** Characters sent, to compare against promptTokens and see cache reuse. */
   promptChars: number;
   outputTokens: number;
   outputMs: number;
@@ -46,22 +35,13 @@ export interface LlmCallStats {
 export interface OllamaOptions {
   baseUrl?: string;
   model?: string;
-  /** Per-request timeout. Default 60 s. */
   timeoutMs?: number;
-  /** Requests in flight at once; the rest queue. Default 2. */
   concurrency?: number;
-  /** Context window (Ollama num_ctx). Default 16384. */
   numCtx?: number;
-  /** How long Ollama keeps the model loaded between calls. Default "30m". */
   keepAlive?: string;
-  /** Called after every request with its timing. */
   onStats?: (s: LlmCallStats) => void;
 }
 
-/**
- * Stats handler for the CLI: appends one JSON line per call to `file` and, when `log` is given, prints a short line.
- * Returns undefined when neither is wanted.
- */
 export function llmStatsSink(file: string | undefined, log?: (line: string) => void): ((s: LlmCallStats) => void) | undefined {
   if (!file && !log) return undefined;
   return (s) => {
@@ -73,7 +53,6 @@ export function llmStatsSink(file: string | undefined, log?: (line: string) => v
   };
 }
 
-/** Counting semaphore: run() waits for a free slot, FIFO. */
 export class Semaphore {
   private free: number;
   private queue: (() => void)[] = [];
@@ -93,12 +72,10 @@ export class Semaphore {
   }
 }
 
-/** Remove <think>...</think> blocks (and an unclosed trailing one) that reasoning models may emit. */
 export function stripThink(text: string): string {
   return text.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/<think>[\s\S]*$/i, '').trim();
 }
 
-/** Ollama's /api/chat, non-streaming. */
 export class OllamaLlm implements Llm {
   private baseUrl: string;
   private model: string;
@@ -185,7 +162,6 @@ export class OllamaLlm implements Llm {
         try {
           this.onStats?.(stats);
         } catch {
-          // stats are best effort
         }
       }
     });

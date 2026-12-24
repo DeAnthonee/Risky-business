@@ -1,11 +1,6 @@
 import { getMap, tradeBonus, nextTradeValue, blitzOdds, type GameView, type PlayerId } from '@risk/engine';
 import { likelyRegion, naturalEnemies, pockets, sweepOpportunities, type SeatIntel } from './strategy.js';
 
-/**
- * The card set math, every turn: under progressive cards the next set's value (the engine's tradeBonus), what one
- * card is worth, how many cards each hand holds and whether this seat already took a card (conquered) this turn.
- * Empty for fixed cards.
- */
 export function cardMath(view: GameView, me: PlayerId): string[] {
   if (view.options.cardValues === 'exponential') {
     const p = view.players.find(p => p.id === me);
@@ -51,10 +46,8 @@ export function eliminationScouting(view: GameView, me: PlayerId, detailed = fal
     const knownTerrs = map.territoryIds.filter((t) => !view.territories[t]?.hidden && view.territories[t]?.owner === victim.id);
     const knownArmies = knownTerrs.reduce((sum, t) => sum + (view.territories[t]?.armies ?? 0), 0);
     const hasFullVis = victim.territoryCount !== null && knownTerrs.length === victim.territoryCount;
-    // Under fog a rival we cannot see at all used to come out as 0 territories and 0 armies, a "100% kill".
     if (knownTerrs.length === 0 && victim.territoryCount === null) {
       if (!detailed) continue;
-      // Fog read: where it was last seen, what its public income says, and the memory's army estimate.
       const seen = intel?.lastSeen?.(victim.id) ?? [];
       const region = likelyRegion(view, seen.map((x) => x.territory));
       if (!region) {
@@ -151,7 +144,6 @@ export function eliminationScouting(view: GameView, me: PlayerId, detailed = fal
     } else if (winP >= 0.70) {
       verdict = `FAVORABLE KILL: ${pct}% Blitz odds; viable if route is clear`;
     }
-    // Odds that count only visible armies, or a rival we do not border, are not a kill this turn.
     if (!borders) {
       verdict = `NO SHARED BORDER: not a kill this turn (you would have to conquer through other players first)`;
     } else if (!hasFullVis && winP >= 0.70) {
@@ -168,7 +160,6 @@ export function eliminationScouting(view: GameView, me: PlayerId, detailed = fal
 
 const MAX_FACTS = 1600;
 
-/** Compact plain-text board summary for the LLM prompt. Null counts (fog) print as "?". */
 export function boardFacts(view: GameView, me: PlayerId): string {
   const map = getMap(view.options.map);
   const terrName = new Map(map.territories.map((t) => [t.id, t.name]));
@@ -188,7 +179,6 @@ export function boardFacts(view: GameView, me: PlayerId): string {
     );
   }
 
-  // Opponents on my borders and the armies they hold there; my biggest stack by name.
   const border = new Map<PlayerId, number>();
   const seen = new Set<string>();
   let biggest: { id: string; armies: number } | null = null;
@@ -260,14 +250,8 @@ export function boardFacts(view: GameView, me: PlayerId): string {
 
 const MAX_COMMANDER_FACTS = 9000;
 
-/** "Name [id]" label used for territories and continents so the model can answer with an id. */
 const label = (name: string | undefined, id: string) => (name && name !== id ? `${name} [${id}]` : `[${id}]`);
 
-/**
- * Longer board summary for the commander prompt: my capital, capitals I can see, blizzards near me, each
- * continent's ownership, threats on my borders, the leader and the current card value. Ids appear in
- * square brackets so the model can name a focus. Fog-aware: hidden territories are never described.
- */
 export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel): string {
   const map = getMap(view.options.map);
   const tName = (id: string) => label(map.territoryById[id]?.name, id);
@@ -294,7 +278,6 @@ export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel):
     lines.push(`1v1 HEADS-UP ENDGAME: Only 2 players remain! Restraint turns off — break every opponent continent bonus and strip their territories to crush their turn income!`);
   }
 
-  // Cards.
   const next = o.cardValues === 'fixed' ? 'fixed 4-10 by set type' : o.cardValues === 'exponential' ? `${nextTradeValue('exponential', 0, view.players.find(p => p.id === me)?.tradesMade ?? 0)} armies (your personal exponential sequence)` : `${tradeBonus(view.tradeCount)} armies (progressive, ${view.tradeCount} sets traded so far)`;
   const sets = view.legal?.tradeableSets.length ?? 0;
   const oppCards = living
@@ -305,7 +288,6 @@ export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel):
   lines.push(...cardMath(view, me), ...eliminationScouting(view, me, true, intel));
   lines.push(...strategyFacts(view, me, intel));
 
-  // Players.
   for (const p of living) {
     const conts = p.continents.map((c) => map.continentById[c]?.name ?? c).join(', ') || 'none';
     lines.push(`${p.name}${p.id === me ? ' (you)' : ''}: ${q(p.territoryCount)} territories, ${q(p.armyCount)} armies, income ${q(p.income?.total)}, ${p.cardCount} cards, bonuses: ${conts}`);
@@ -361,7 +343,6 @@ export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel):
     );
   }
 
-  // Capitals.
   if (o.capitals) {
     const mine = view.capitals?.[me];
     if (mine && ts(mine)) lines.push(`Your capital: ${tName(mine)} with ${ts(mine).armies} armies${ts(mine).owner === me ? '' : ' (LOST)'}; hostile neighbours hold ${hostileNeighbours(mine).reduce((n, t) => n + ts(t).armies, 0)} armies.`);
@@ -371,7 +352,6 @@ export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel):
     const seen = Object.keys(view.capitals ?? {}).length;
     if (seen < total) lines.push(`${total - seen} capital${total - seen > 1 ? 's' : ''} not yet seen. Holding every capital wins.`);
 
-    // Cap run feasibility: can our strike stack sweep all remaining enemy capitals this turn for an instant win?
     const enemyCaps = Object.entries(view.capitals ?? {}).filter(([pid, t]) => pid !== me && ts(t) && !ts(t).hidden && ts(t).owner !== me);
     const unheldCaps = total - (mine && ts(mine)?.owner === me ? 1 : 0);
     if (enemyCaps.length > 0 && enemyCaps.length === unheldCaps) {
@@ -400,12 +380,10 @@ export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel):
     lines.push(`CAPITAL CHOICES: ${opts.join('; ')}.`);
   }
 
-  // Blizzards near me: adjacent to my land or inside a continent I hold land in.
   const myConts = new Set(mineList.map((t) => map.territoryById[t].continent));
   const nearBlizz = [...blizzards].filter((b) => map.adjacency[b].some((n) => mineSet.has(n)) || myConts.has(map.territoryById[b].continent));
   if (nearBlizz.length > 0) lines.push(`Blizzards near you (impassable): ${nearBlizz.map(tName).join(', ')}.`);
 
-  // Continents.
   for (const c of map.continents) {
     const cells = c.territories.filter((t) => !blizzards.has(t));
     const mineHere = cells.filter((t) => mineSet.has(t)).length;
@@ -417,7 +395,6 @@ export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel):
     lines.push(`${label(c.name, c.id)} bonus ${c.bonus}: you ${mineHere}/${cells.length}${rest ? `; ${rest}` : ''}${hidden ? `; ${hidden} unseen` : ''}${holder ? `; held by ${nameOf(holder)}` : ''}`);
   }
 
-  // The three cheapest bonuses for me: fewest territories still missing, then the biggest bonus.
   const cheap = map.continents
     .map((c) => {
       const cells = c.territories.filter((t) => !blizzards.has(t));
@@ -438,7 +415,6 @@ export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel):
     }
   }
 
-  // Geographic viability & attractive bonuses: evaluated by troop concentration, choke points, and early game ease.
   const viable = map.continents
     .map((c) => {
       const cells = c.territories.filter((t) => !blizzards.has(t));
@@ -506,7 +482,6 @@ export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel):
     }
   }
 
-  // Threats on my borders.
   const threats = mineList
     .map((t) => ({ t, foes: hostileNeighbours(t) }))
     .filter((x) => x.foes.length > 0)
@@ -514,8 +489,6 @@ export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel):
     .sort((a, b) => b.sum - ts(b.t).armies - (a.sum - ts(a.t).armies))
     .slice(0, 8);
   if (threats.length > 0) {
-    // Every enemy territory I can see next to each border, with owner and armies, so a target can be checked
-    // against who really holds it.
     lines.push('Your most pressed borders (enemy territories next to each, with owner and armies):');
     for (const x of threats) {
       const foes = [...x.foes].sort((f, g) => ts(g).armies - ts(f).armies).slice(0, 5);
@@ -527,10 +500,6 @@ export function commanderFacts(view: GameView, me: PlayerId, intel?: SeatIntel):
   return lines.join('\n').slice(0, MAX_COMMANDER_FACTS);
 }
 
-/**
- * Strategy reads from play feedback (strategy.ts): natural enemies, sweepable regions, and who just attacked us
- * (retake, then push into their bonus).
- */
 export function strategyFacts(view: GameView, me: PlayerId, intel?: SeatIntel): string[] {
   const map = getMap(view.options.map);
   const nameOf = (id: PlayerId) => view.players.find((p) => p.id === id)?.name ?? id;

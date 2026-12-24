@@ -1,9 +1,7 @@
 import { describe, it } from 'vitest';
 import { playHeadless, type SeatKind } from './headless.js';
 
-/** Opt-in strength check (RUNNER_COMPARE=<games>): planned bot (3 seats) vs the engine bot (3 seats), six players, default options. */
 const games = Number(process.env.RUNNER_COMPARE ?? 0);
-/** RUNNER_COMPARE_GARRISON=30 makes every planned seat ask for a big capital garrison (what froze the live game). */
 const garrison = Number(process.env.RUNNER_COMPARE_GARRISON ?? 0);
 
 describe.skipIf(!games)('planned bot vs engine bot', () => {

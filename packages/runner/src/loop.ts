@@ -15,13 +15,11 @@ import { loadCharacter, type CharacterText } from './roster.js';
 import { SeatRunner } from './seat.js';
 import { createGame, leaveSeats, type SeatSpec } from './setup.js';
 
-/** Two-stage stop: the first request finishes the current game and its write-ups, the second stops now. */
 export class LoopControl {
   soft = false;
   hard = false;
   private runners: SeatRunner[] = [];
   private abandon: (() => Promise<void>) | null = null;
-  /** Returns true when this request was the second one. */
   request(): boolean {
     if (this.soft) {
       this.hard = true;
@@ -31,79 +29,53 @@ export class LoopControl {
     this.soft = true;
     return false;
   }
-  /** `abandon` makes the game's seats leave (called when the loop is stopped hard or the game is given up). */
   attach(runners: SeatRunner[], abandon?: () => Promise<void>) {
     this.runners = runners;
     this.abandon = abandon ?? null;
     if (this.hard) for (const r of runners) r.stop();
   }
-  /** Leave the seats of the game in progress (if any). Never throws. */
   async leaveNow(): Promise<void> {
     try {
       await this.abandon?.();
     } catch {
-      /* best effort */
     }
   }
 }
 
 export interface LoopOptions {
   api: RiskApi;
-  /** Null: no model at all (planned bot only, plain-summary notes). */
   llm: Llm | null;
-  /** Explicit seats (shuffled each game). Without them every game gets a random lineup from `roster`. */
   seats?: SeatSpec[];
-  /** Characters a random lineup draws from (display names become seat names). */
   roster?: RosterEntry[];
-  /** With a roster: how many seats per game, a number or 'random' (5 to 10 within the map). Default 'random'. */
   players?: PlayerCount;
-  /** The repo AI folder, where profiles the server does not have are read from. */
   aiDir?: string | null;
-  /** Per-game time cap: after it every seat leaves and the loop moves on. Default 120 minutes; 0 = no cap. */
   maxGameMs?: number;
-  /** Games to play; 0 = forever. */
   games: number;
   learningsDir: string;
   map: MapChoice;
-  /** Overrides on top of the default preset. */
   options?: Partial<GameOptions>;
   paceMs: number;
-  /** How long moves wait for the commander. */
   planTimeoutMs: number;
-  /** One model call per own turn sets the plan. */
   commander: boolean;
-  /** Post-game results, notes and curation (and the scouting log). */
   learn: boolean;
-  /** Table talk. */
   chat: boolean;
   maxChatPerTurn: number;
-  /** Let the diplomats' own words through; default false (pings and bare deal tags only). */
   freeChat?: boolean;
   charactersKey?: string;
-  /** Pure mechanics training mode: uses generic seats without character profiles, skips chat and character memory/diary writes, and updates only RISK_LEARNINGS.md. */
   mechanicsOnly?: boolean;
-  /** Run the RISK_LEARNINGS.md curator once every N finished games (and on the final game). Default 1. */
   curationInterval?: number;
-  /** Limit commander/LLM reasoning to the first N seats (e.g. 1 smart player vs remaining plain bots). */
   smartSeats?: number;
-  /** Skip character grudge/rivalry memory loading and reflection to optimize test speed and avoid token bloat. Full match stats and leaderboard are still preserved. */
   skipRivalries?: boolean;
-  /** Explicit generation tag for results (e.g. 'gen5', 'gen6'). */
   generation?: string;
-  /** Whether the match is a knockout tournament table. */
   isTournament?: boolean;
-  /** Seats to leave open in the lobby for external players; the host waits until the lobby fills before starting. */
   openSeats?: number;
-  /** Printed in the "watch" line. */
   serverUrl?: string;
   control?: LoopControl;
   random?: () => number;
   log: (line: string) => void;
-  /** Also log chat failures. */
   verbose?: boolean;
 }
 
-/** The commander profile text plus a short excerpt of the starting rapport, when there is one. */
 function withRelationships(profile: string | null, relationships: string | null): string | null {
   if (!relationships) return profile;
   return `${profile ?? ''}\n\nStarting rapport with other players (data from your profile):\n${relationships.slice(0, 10000)}`.trim();
@@ -120,7 +92,6 @@ async function readLearnings(dir: string, log: (l: string) => void): Promise<str
 
 const GENERIC_ROSTER: RosterEntry[] = Array.from({ length: 10 }, (_, i) => ({ id: '', name: `Bot${i + 1}` }));
 
-/** Play games back to back, writing up each one. Resolves with the results of the games played. */
 export async function runLoop(o: LoopOptions): Promise<GameResult[]> {
   const random = o.random ?? Math.random;
   const control = o.control ?? new LoopControl();
@@ -135,7 +106,6 @@ export async function runLoop(o: LoopOptions): Promise<GameResult[]> {
     log('Fast character mode: grudge/rivalry memory reflection bypassed for fast strategic execution; full match stats & leaderboard preserved.');
   }
 
-  // Profiles are refreshed before each game: the server copy, else the local AI folder; a missing one plays the generic persona.
   const profiles = new Map<string, CharacterText | null>();
   const profileFor = async (characterId: string): Promise<CharacterText | null> => {
     const character = await loadCharacter(api, characterId, o.aiDir ?? null);
@@ -152,7 +122,7 @@ export async function runLoop(o: LoopOptions): Promise<GameResult[]> {
   let lastMap: GameOptions['map'] | null = null;
   const openSeats = Math.max(0, o.openSeats ?? 0);
   for (let g = 0; (o.games === 0 || g < o.games) && !control.soft && !control.hard; g++) {
-    profiles.clear(); // Refresh shared character lessons before every new game.
+    profiles.clear();
     let order: SeatSpec[];
     let map: GameOptions['map'];
     if (o.seats) {
@@ -286,7 +256,6 @@ export async function runLoop(o: LoopOptions): Promise<GameResult[]> {
     const abandon = () => leaveSeats(api, setup.identities);
     control.attach(runners, abandon);
 
-    // Per-game time cap: past it the seats stop, leave the game and the loop moves on.
     let timer: ReturnType<typeof setTimeout> | undefined;
     let capped = false;
     const capHit = new Promise<null>((resolve) => {

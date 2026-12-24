@@ -59,10 +59,10 @@ describe('enforceCuration (the stricter curator)', () => {
     const out = enforceCuration(reworded, ctx({ previous: oldSection }))!;
     const bullets = parseBullets(out);
     expect(bullets).toHaveLength(5);
-    expect(bullets[0]).toMatchObject({ games: 3, last: 'G9' }); // 2 -> 3, not 9
+    expect(bullets[0]).toMatchObject({ games: 3, last: 'G9' });
     expect(bullets[1]).toMatchObject({ games: 2, last: 'G9' });
     const lower = enforceCuration('- Blizzard borders stall attacks, so count entry points before a bonus push (1 game, last G9)', ctx({ previous: oldSection }))!;
-    expect(parseBullets(lower)[0]).toMatchObject({ games: 2, last: 'G7' }); // a count never falls
+    expect(parseBullets(lower)[0]).toMatchObject({ games: 2, last: 'G7' });
   });
 
   it('requires the evidence tag with this game id on a new bullet', () => {
@@ -116,11 +116,10 @@ ${base} (4 games, last G9)`;
     const thirtyNine = forty.split('\n').slice(0, 39).join('\n');
     const reply = [...forty.split('\n').slice(0, 36), fresh(0), fresh(1), fresh(2), fresh(3)].join('\n');
     const out = enforceCuration(reply, ctx({ previous: thirtyNine }))!;
-    expect(parseBullets(out)).toHaveLength(40); // the old section plus only as many new bullets as fit
+    expect(parseBullets(out)).toHaveLength(40);
   });
 
   it('accumulates new bullets with existing findings without overwriting them', () => {
-    // Model emits ONLY fresh(0), omitting the oldSection bullets
     const out = enforceCuration(fresh(0), ctx({ previous: oldSection }))!;
     expect(out).toContain('Blizzard borders stall attacks');
     expect(out).toContain('Card sets snowball');
@@ -129,7 +128,6 @@ ${base} (4 games, last G9)`;
   });
 
   it('preserves unmentioned old bullets even when model updates one old bullet and adds one fresh bullet', () => {
-    // Model updates only the first bullet from oldSection, adds fresh(0), and omits the second bullet
     const partialUpdate = [
       '- Blizzard borders stall attacks, so count the entry points before a bonus push (3 games, last G9)',
       fresh(0),
@@ -167,10 +165,10 @@ ${base} (4 games, last G9)`;
     expect(file).toContain('Lux held Oceania');
     expect(file).toContain('Shen won after trading');
     expect(file).toContain('Tryndamere out-waited');
-    expect(file).not.toContain('Jinx stacked'); // the 4th new bullet
-    expect(file).not.toContain('it decides the game in round 5'); // restates the human advice
+    expect(file).not.toContain('Jinx stacked');
+    expect(file).not.toContain('it decides the game in round 5');
     expect(calls[0]).toMatch(/At most 3 NEW bullets/);
-    expect(calls[0]).toContain('- Garrison your capital'); // lead phrase of the human bullet
+    expect(calls[0]).toContain('- Garrison your capital');
     expect(calls[0]).toContain('## Capitals');
     expect(calls[0]).toMatch(/winners/);
     expect(calls[0]).toMatch(/3 or more games/);

@@ -17,9 +17,6 @@ import {
   type GameState,
 } from '../src/index.js';
 
-// The engine's speed paths (the state copy in applyAction, the connected-territory search behind legalMoves) must
-// behave exactly like the plain versions they replaced: structuredClone, and one connectedTerritories per source.
-
 function objects(x: unknown, out = new Set<object>()): Set<object> {
   if (typeof x === 'object' && x !== null) {
     out.add(x);
@@ -56,7 +53,6 @@ function playChecked(players: number, options: Partial<GameOptions>, seed: numbe
     const action = chooseBotAction(s, me, random) ?? { type: 'end_turn' };
     const before = structuredClone(s);
     const next = applyAction(s, me, action).state;
-    // The input is untouched, the result shares no object with it, and it copies like structuredClone.
     expect(s).toEqual(before);
     const old = objects(s);
     expect([...objects(next)].filter((o) => old.has(o))).toEqual([]);
@@ -76,12 +72,10 @@ describe('engine speed paths', () => {
   });
 
   it('a view from shared board stats is the view worked out alone, for every seat, fog or not', { timeout: 60_000 }, () => {
-    // Mega Earth has layered bonus zones, which views list per player too.
     for (const [fogOfWar, map] of [[false, undefined], [true, undefined], [false, 'mega_earth'], [true, 'mega_earth']] as const) {
       let s = createGame('g', { maxPlayers: 4, capitals: true, blizzards: 4, fogOfWar, ...(map ? { map } : {}) }, 9);
       for (let i = 0; i < 4; i++) s = addPlayer(s, `p${i}`, `P${i}`, true);
       s = startGame(s).state;
-      // Hand P0 a whole bonus zone, so the views have real zone lists to compare from the start.
       if (map) for (const t of getMap(map).zones[0].territories) s.territories[t] = { ...s.territories[t], owner: 'p0' };
       const rng = createRng(9);
       let zonesHeld = 0;
@@ -92,7 +86,6 @@ describe('engine speed paths', () => {
         const me = s.currentPlayer!;
         s = applyAction(s, me, chooseBotAction(s, me, () => nextFloat(rng)) ?? { type: 'end_turn' }).state;
       }
-      // On Mega Earth the views compared real zone lists, not only empty ones.
       if (map) expect(zonesHeld).toBeGreaterThan(0);
     }
   });

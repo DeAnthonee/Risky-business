@@ -26,7 +26,6 @@ describe('plan knobs (cleanPlan)', () => {
     const view = smallView();
     const good = { aggression: 0.8, riskTolerance: 9, purposeMin: -2, borderGuard: 9, cardChance: 0.1, moveCapitalStack: true, stallPressure: false, fortify: false, skipCard: true, skipCardReason: 'truce', winPath: 'cards' } as Plan;
     expect(cleanPlan(good, view, 'a')).toMatchObject({ riskTolerance: 1, purposeMin: 0, borderGuard: 2, cardChance: 0.3, moveCapitalStack: true, stallPressure: false, fortify: false, skipCard: true, winPath: 'cards' });
-    // The cards path defaults to a quiet stance; hopeless needs a living target and goes all in.
     expect(cleanPlan({ winPath: 'cards' }, view, 'a')).toMatchObject({ aggression: 0.3, purposeMin: 1.5 });
     expect(cleanPlan({ winPath: 'hopeless', target: 'b' }, view, 'a')).toMatchObject({ winPath: 'hopeless', aggression: 1, target: 'b' });
     expect(cleanPlan({ winPath: 'hopeless', target: 'ghost' }, view, 'a').winPath).toBeNull();
@@ -89,7 +88,6 @@ describe('exponential card facts', () => {
 });
 
 describe('card every turn (progressive cards) and plan knobs', () => {
-  /** s0's capital peru holds 12 against argentina 5; venezuela 63 and brazil 18 next door. */
   const cardBoard = () => {
     const state = frozenBoard(false);
     state.territories.peru.armies = 12;
@@ -101,7 +99,7 @@ describe('card every turn (progressive cards) and plan knobs', () => {
   it('takes a card from a capital when only the card attack is left', () => {
     const a = choosePlannedAction(viewFor(cardBoard(), 's0'), 's0', lazy, seeded(1)) as { type: string; from?: string; to?: string; stopAt?: number };
     expect(a).toMatchObject({ type: 'attack', from: 'peru', to: 'argentina' });
-    expect(a.stopAt).toBeGreaterThanOrEqual(3); // a soft few stay home
+    expect(a.stopAt).toBeGreaterThanOrEqual(3);
   });
 
   it('keeps the plan garrison when it names one', () => {
@@ -135,7 +133,6 @@ describe('card every turn (progressive cards) and plan knobs', () => {
       }
     }
     expect(attacked).toBeGreaterThan(0);
-    // Aimed at a player it cannot reach, it attacks nobody else.
     expect(choosePlannedAction(viewFor(frozenBoard(false), 's0'), 's0', { winPath: 'hopeless', target: 's5' }, seeded(4))?.type).not.toBe('attack');
   });
 
@@ -154,8 +151,8 @@ describe('card every turn (progressive cards) and plan knobs', () => {
   it('fortifies from a border stack back into an interior capital or fortifyTo at end of turn', () => {
     const state = frozenBoard(false);
     for (const t of ['venezuela', 'brazil', 'argentina']) state.territories[t] = { owner: 's0', armies: 1 };
-    state.territories.peru = { owner: 's0', armies: 3 }; // interior capital
-    state.territories.venezuela = { owner: 's0', armies: 25 }; // border stack after expanding out
+    state.territories.peru = { owner: 's0', armies: 3 };
+    state.territories.venezuela = { owner: 's0', armies: 25 };
     state.phase = 'fortify';
     const view = viewFor(state, 's0');
     expect(choosePlannedAction(view, 's0', { fortifyTo: 'peru' }, seeded(1))).toEqual({
@@ -170,8 +167,8 @@ describe('card every turn (progressive cards) and plan knobs', () => {
     const state = frozenBoard(false);
     state.territories.peru = { owner: 's0', armies: 20 };
     state.territories.brazil = { owner: 's0', armies: 5 };
-    state.territories.argentina = { owner: 's3', armies: 1 }; // dead-end pocket (only touches peru & brazil, both owned by s0)
-    state.territories.venezuela = { owner: 's1', armies: 3 }; // active border
+    state.territories.argentina = { owner: 's3', armies: 1 };
+    state.territories.venezuela = { owner: 's1', armies: 3 };
     state.phase = 'reinforce';
     state.players.find((p) => p.id === 's0')!.armiesToPlace = 6;
     const reinforceView = viewFor(state, 's0');
@@ -180,7 +177,6 @@ describe('card every turn (progressive cards) and plan knobs', () => {
       placements: { brazil: 6 },
     });
 
-    // When occupying dead-end pocket argentina from peru while venezuela is still hostile on peru, keep the stack on peru.
     state.phase = 'attack';
     state.territories.argentina = { owner: 's0', armies: 0 };
     state.pendingConquest = { from: 'peru', to: 'argentina', minArmies: 3, maxArmies: 19 };
@@ -190,7 +186,6 @@ describe('card every turn (progressive cards) and plan knobs', () => {
       armies: 3,
     });
 
-    // When occupying along an explicit Commander route (peru -> venezuela -> central_america), advance the stack.
     state.territories.venezuela = { owner: 's0', armies: 0 };
     state.territories.central_america = { owner: 's1', armies: 2 };
     state.pendingConquest = { from: 'peru', to: 'venezuela', minArmies: 3, maxArmies: 19 };
@@ -211,12 +206,10 @@ describe('card every turn (progressive cards) and plan knobs', () => {
     state.territories.siam = { owner: 's5', armies: 4 };
     state.players.find((p) => p.id === 's0')!.conqueredThisTurn = true;
 
-    // 1. Tight border: stops after bonus to preserve choke garrison.
     const tightView = viewFor(state, 's0');
     const tightAction = choosePlannedAction(tightView, 's0', { stopAfterBonus: true }, seeded(1));
     expect(tightAction?.type).not.toBe('attack');
 
-    // 2. Massive surplus on choke: attacks while keeping the defensive garrison.
     state.territories.indonesia.armies = 30;
     const surplusView = viewFor(state, 's0');
     const surplusAction = choosePlannedAction(surplusView, 's0', { stopAfterBonus: true }, seeded(1));
@@ -227,7 +220,6 @@ describe('card every turn (progressive cards) and plan knobs', () => {
     });
     expect((surplusAction as { stopAt?: number })?.stopAt).toBeGreaterThanOrEqual(3);
 
-    // 3. 1v1 endgame: restraint turns off completely to break and starve the rival.
     state.territories.indonesia.armies = 8;
     for (const p of state.players) {
       if (p.id !== 's0' && p.id !== 's5') p.alive = false;

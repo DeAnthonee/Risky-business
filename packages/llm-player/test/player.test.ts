@@ -3,13 +3,11 @@ import type { AddressInfo } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { addPlayer, applyAction, createGame, startGame, viewFor, type GameOptions, type GameState } from '@risk/engine';
 import { HttpRiskApi, RiskHttpError } from '@risk/mcp';
-// The real game server, from source (as its own tests use it): the player talks to it over HTTP only.
 import { DEFAULT_AI_DIR, createRiskServer } from '../../server/src/app.js';
 import { CharacterStore } from '../../server/src/characters.js';
 import { Store } from '../../server/src/store.js';
 import { OpenAICompatModel, asCharacterData, buildDecision, extractJson, parseChoice, parseReflection, playGame, retryServer, type ChatMessage, type ChatModel } from '../src/index.js';
 
-/** Seeded random for repeatable picks. */
 function rng(seed: number) {
   let s = seed >>> 0;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
@@ -94,7 +92,6 @@ describe('OpenAI-compatible client', () => {
 });
 
 describe('decision options', () => {
-  /** Plays whole games on the engine, every seat picking random options: every offered action must be legal. */
   function playOut(options: Partial<GameOptions>, seats: number, seed: number) {
     let state: GameState = createGame('T', { maxPlayers: seats, ...options }, seed);
     for (let i = 0; i < seats; i++) state = addPlayer(state, `p${i}`, `P${i}`);
@@ -113,7 +110,6 @@ describe('decision options', () => {
       expect(d, `no decision in phase ${state.phase}`).not.toBeNull();
       expect(d!.options.length).toBeGreaterThan(0);
       expect(d!.options.length).toBeLessThanOrEqual(13);
-      // Mostly the heuristic's choice, sometimes anything, so long games still end.
       const pick = random() < 0.7 ? d!.options[0] : d!.options[Math.floor(random() * d!.options.length)];
       if (!pick.action) {
         skipTrade = true;
@@ -138,7 +134,6 @@ describe('decision options', () => {
 describe('playing on a live server', () => {
   const KEY = 'test-characters-key';
 
-  /** A stand-in for the local model: picks options, sometimes answers junk or fails, and writes a reflection. */
   function fakeModel(seed: number) {
     const random = rng(seed);
     const calls: ChatMessage[][] = [];
@@ -184,7 +179,6 @@ describe('playing on a live server', () => {
       expect(summary.turns).toBeGreaterThan(0);
       expect(summary.modelCalls).toBeGreaterThan(5);
       expect(summary.fallbacks).toBeGreaterThan(0);
-      // The model saw the layers: general player, the character's profile and memory, framed as data.
       const system = calls[0][0].content;
       expect(system).toContain('<general-player>');
       expect(system).toContain('<character-data id="marvel/ultron">');
@@ -193,11 +187,9 @@ describe('playing on a live server', () => {
       expect(calls[0][1].content).toContain('OPTIONS:\n1. ');
       expect(calls[0][1].content).not.toContain('YOUR LEGAL MOVES');
 
-      // At most one chat line per turn.
       const chat = (await api.chat(created.gameId, 0)).messages.filter((m) => m.name === 'Ultron');
       expect(chat.length).toBeLessThanOrEqual(summary.turns);
 
-      // Diary entry #2 (the repo holds #1) with the game's record, and the relationship note.
       expect(summary.diaryEntry).toBe(2);
       const diary = characters.readDiary('marvel/ultron', 1).entries[0];
       expect(diary).toMatchObject({ n: 2, title: 'Lost a skirmish', gameId: created.gameId, outcome: summary.outcome, map: 'skirmish', opponents: ['Bot 1'], strategy: 'early push' });
@@ -205,7 +197,6 @@ describe('playing on a live server', () => {
       const bot = characters.memorySummary('marvel/ultron').relationships.find((r) => r.with === 'Bot 1');
       expect(bot).toMatchObject({ rapport: -12 });
       expect(lines.some((l) => l.includes('saved diary entry #2'))).toBe(true);
-      // Every option the player sent was legal.
       expect(lines.filter((l) => l.includes('was refused'))).toEqual([]);
     });
   }, 60_000);
@@ -238,8 +229,6 @@ describe('playing on a live server', () => {
       const created = await api.createGame('Local AI', 'llm test', { map: 'skirmish', autoSetup: true, maxPlayers: 2 });
       await api.addBot(created.gameId, created.token);
       await api.start(created.gameId, created.token);
-      // The server "restarts": two 503s on the first read, a refused connection on the first move; after a few
-      // more moves the host closes the game.
       let reads = 0;
       let acts = 0;
       const flaky: HttpRiskApi = Object.assign(Object.create(api), {
@@ -277,7 +266,6 @@ describe('playing on a live server', () => {
         },
       });
       const sleeps: number[] = [];
-      // While it waits for the stuck turn to move on, the host closes the game.
       const sleep = async (ms: number) => {
         sleeps.push(ms);
         await api.closeGame(created.gameId, created.token);

@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GameEvent } from '@risk/engine';
 import { sumReports, zergReport, type ReportStep } from '../src/zerg-report.js';
 
-// Bots move without the 700 ms pause, so the live game plays out in the test. Set before the store module loads.
 vi.hoisted(() => {
   process.env.RISK_BOT_DELAY_MS = '0';
 });
@@ -31,14 +30,12 @@ const step = (player: string | null, type: string, ...events: GameEvent[]): Repo
 describe('zergReport (a crafted game)', () => {
   const steps: ReportStep[] = [
     step(null, 'start', turn('zerg_a', 10)),
-    // Alarm 1: a Zerg attacks a fellow Zerg while Ann (prey) is alive.
     step('zerg_a', 'attack', battle('zerg_a', 'zerg_b', 1, 2)),
     step('zerg_a', 'attack', battle('zerg_a', 'p_ann', 2, 3), conquered('zerg_a', 'p_ann')),
     step('zerg_a', 'attack', battle('zerg_a', 'neutral', 0, 2), conquered('zerg_a', 'neutral')),
     step('zerg_a', 'end_turn', turn('p_ann', 6)),
     step('p_ann', 'attack', battle('p_ann', 'zerg_b', 1, 1)),
     step('p_ann', 'end_turn', turn('zerg_b', 7)),
-    // Alarm 2: Mark Zergburg surrenders while Ann is alive; it held 7 territories at its last turn.
     step('zerg_b', 'surrender', out('zerg_b', null)),
     step('zerg_a', 'attack', battle('zerg_a', 'p_ann', 1, 4), conquered('zerg_a', 'p_ann'), out('p_ann', 'zerg_a'), { type: 'game_over', winner: 'zerg_a', reason: 'domination' } as GameEvent),
   ];
@@ -47,7 +44,6 @@ describe('zergReport (a crafted game)', () => {
   it('counts attacks, trades, conquests and knockouts for the swarm', () => {
     expect(r.zergs).toBe(2);
     expect(r.attacks).toEqual({ onPrey: 2, onZergs: 1, onNeutral: 1 });
-    // Destroyed by Zergs: Ann 3 + 4 (+1 Ann lost attacking Mark), Zergs 2, neutral 2. Lost by Zergs: 1+2 (Zerg on Zerg) + 2 + 0 + 1 (Mark defending) + 1.
     expect(r.destroyed).toEqual({ prey: 8, zergs: 2, neutral: 2 });
     expect(r.lost).toBe(7);
     expect(r.tradeRatio).toBe(1.71);
@@ -107,7 +103,6 @@ describe('Zerg reports over HTTP', () => {
     return { status: res.status, body: (await res.json()) as any };
   };
 
-  /** A game of 2 Zergs + 1 built-in bot (the host surrenders at once). Resolves when it is finished. */
   async function zergGame(finish = true) {
     const created = (await call('/games', { playerName: 'Host', options: { autoSetup: true } })).body;
     for (let i = 0; i < 2; i++) await call(`/games/${created.gameId}/bots`, { kind: 'zerg' }, created.token);
@@ -125,7 +120,6 @@ describe('Zerg reports over HTTP', () => {
   }
 
   it('a finished game with Zergs: its live tally (added to THE HOUSE as it ends) equals the report from its record', async () => {
-    // Fill the finished total first (empty), so this game's live tally is what gets added when it ends.
     expect((await call('/house-bots')).body.swarm.games).toBe(0);
     const gameId = await zergGame();
     expect((store as any).zergTallies.has(gameId)).toBe(false);
@@ -140,7 +134,6 @@ describe('Zerg reports over HTTP', () => {
     expect(first.body.seats).toHaveLength(4);
     expect((await call(`/history/${entry.id}/report`)).body).toEqual(first.body);
 
-    // THE HOUSE's total came from the live walk; it equals the record's walk, number for number.
     const swarm = (await call('/house-bots')).body.swarm;
     expect(swarm).toEqual(sumReports([first.body]));
     expect((await call('/history/NOPE00-xx/report')).status).toBe(404);
@@ -153,7 +146,6 @@ describe('Zerg reports over HTTP', () => {
     expect((await call('/house-bots')).body.swarm.games).toBe(before + 1);
     store.delete(gameId, 'admin');
     expect((store as any).zergTallies.has(gameId)).toBe(false);
-    // Counted once: as a live game before, as a finished (closed) one after.
     expect((await call('/house-bots')).body.swarm.games).toBe(before + 1);
   }, 60_000);
 

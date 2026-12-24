@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
-// Bots move at once here, so a whole game plays out in the test (set before the store module loads).
 vi.hoisted(() => {
   process.env.RISK_BOT_DELAY_MS = '0';
 });
@@ -41,7 +40,6 @@ describe('a live game ended by the Zerg-only rule is archived', () => {
     const record = store.archive.get(entry.id)!;
     expect(record.outcome.finished).toBe(true);
     expect(record.outcome.winner).toBe(room.state.winner);
-    // The live journal was turned into the record, not left behind.
     expect(readdirSync(join(dir, 'archive', 'live'))).toEqual([]);
   }, 150_000);
 });

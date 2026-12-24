@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LEGACY_MAP_IDS, MAP_IDS, TOURNAMENT_MAP_IDS } from '@risk/engine';
 import { RANDOM_MIN_PLAYERS, rotationMaps } from '../src/presets.js';
-// The map status tracker (npm run maps:status) lives in scripts/; it is plain JS with no types.
 // @ts-expect-error untyped .mjs module
 import { fileHash, gather, generatedPath, mapStatus, parseMatrixMaps, parseRuleFiles, toMarkdown } from '../../../scripts/map-status.mjs';
 
@@ -31,11 +30,8 @@ describe('map status tracker', () => {
     const s = mapStatus(base);
     const row = (id: string) => s.rows.find((r: { id: string }) => r.id === id);
     expect(row('old')).toMatchObject({ registered: 'offered', generated: true, ruleFiles: true, matrix: true, gpuVerified: true, rotation: true });
-    // in RULE_FILES but never recorded (a new map before verify.py): not verified
     expect(row('fresh')).toMatchObject({ ruleFiles: true, matrix: false, gpuVerified: false, rotation: true });
-    // regenerated since the last verification: not verified
     expect(row('edited')).toMatchObject({ gpuVerified: false, rotation: false });
-    // legacy boards are never trained on, so they need no verification
     expect(row('legacy')).toMatchObject({ registered: 'legacy', generated: false, ruleFiles: false, gpuVerified: false });
     expect(s.unverified).toEqual(['fresh', 'edited']);
     expect(s.staleRuleFiles).toEqual([]);
@@ -54,7 +50,6 @@ describe('map status tracker', () => {
     writeFileSync(join(dir, 'lf.json'), '{"a":1}\n{"b":2}\n');
     writeFileSync(join(dir, 'crlf.json'), '{"a":1}\r\n{"b":2}\r\n');
     expect(fileHash(dir, 'crlf.json')).toBe(fileHash(dir, 'lf.json'));
-    // the same digest as Python's hashlib.sha256 of the LF file's bytes
     expect(fileHash(dir, 'lf.json')).toBe('3881dc2ee848fe04d776737c86afbc783e482e7c5be6431d3aab36fa8fa2c928');
     expect(fileHash(dir, 'nope.json')).toBe('missing');
   });
@@ -74,7 +69,6 @@ describe('map status tracker', () => {
     for (const r of s.rows) {
       expect(r.generated).toBe(true);
       expect(r.rotation).toBe(rotation.includes(r.id));
-      // every offered board is wired into the GPU mirror's RULE_FILES and rules matrix
       if (r.registered === 'offered') expect([r.id, r.ruleFiles, r.matrix]).toEqual([r.id, true, true]);
     }
     expect(toMarkdown(s)).toContain('| `classic` |');

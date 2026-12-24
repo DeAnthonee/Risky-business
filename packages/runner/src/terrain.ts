@@ -1,6 +1,5 @@
 import { getMap, type GameView, type PlayerId } from '@risk/engine';
 
-/** Public geography only: fog hides armies and ownership, never the map's connections or blizzards. */
 export function terrainTopology(view: GameView) {
   const map = getMap(view.options.map);
   const frozen = new Set(view.blizzards ?? []);
@@ -27,7 +26,6 @@ export function terrainTopology(view: GameView) {
   return { adjacency, components, bottlenecks: [...bottlenecks], deadEnds: open.filter(t => adjacency[t].length <= 1), frozen: [...frozen] };
 }
 
-/** Detailed opening map reconnaissance, then a shorter reminder on later turns. */
 export function terrainBriefing(view: GameView, me: PlayerId, detailed = false): string {
   const map = getMap(view.options.map);
   const terrain = terrainTopology(view);

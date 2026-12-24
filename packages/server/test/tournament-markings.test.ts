@@ -6,8 +6,6 @@ import { createRiskServer, type RiskServer } from '../src/app.js';
 import { ogTags } from '../src/og.js';
 import { tableLabel, type TournamentTableRef } from '../src/tournaments.js';
 
-// Tournament tables are marked everywhere (tournament-hosting P1-C): the games list, the game socket's first state
-// (the in-game banner) and link previews all carry {id, name, round, table, tables, final}.
 let risk: RiskServer;
 let base: string;
 let tournamentId: string;
@@ -17,7 +15,6 @@ beforeAll(async () => {
   risk = createRiskServer(new Store(null), { clientDir: null, sweepIntervalMs: 0 });
   await new Promise<void>((resolve) => risk.server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(risk.server.address() as AddressInfo).port}`;
-  // A knockout of 4 bots at tables of 2: round 1 has two tables. Bots take their time, so both are still playing.
   const t = risk.store.tournaments.create({ name: 'Marked Cup', options: { map: 'skirmish' }, groupSize: 2, fillBots: false });
   tournamentId = t.id;
   risk.store.tournaments.addBots(t.id, 'bot', 4);
@@ -61,7 +58,6 @@ describe('tournament table markings', () => {
 
   it('the final is marked: the last round of one table (knockout), the plan\'s last round (nested)', () => {
     const t = risk.store.tournaments.get(tournamentId)!;
-    // A knockout's later round with a single table is its final.
     t.rounds.push({ round: 2, matches: [{ ...t.rounds[0].matches[0], gameId: 'FINAL1' }] } as (typeof t.rounds)[number]);
     expect(risk.store.tournaments.tableOf(tournamentId, 'FINAL1')).toMatchObject({ round: 2, table: 1, final: true });
     t.rounds.pop();

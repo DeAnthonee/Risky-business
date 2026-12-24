@@ -17,9 +17,6 @@ export interface Campaign {
   occupy?: number;
 }
 
-/** Budget an entire visible objective, including branches and separate launch stacks. Bounded search;
- * conservative expected casualties and 90% odds for each battle, not a guarantee of campaign success.
- */
 export function planConquest(view: GameView, me: PlayerId, targets: TerritoryId[], options: CampaignOptions): Campaign | null {
   const map = getMap(view.options.map);
   const own = (t: string) => view.territories[t]?.owner === me && !view.territories[t]?.hidden;
@@ -72,7 +69,6 @@ export function planConquest(view: GameView, me: PlayerId, targets: TerritoryId[
       delete placements[tr.from]; delete placements[tr.to];
     }
     if (deficit > (options.reinforcements ?? 0)) return;
-    // Use existing troops efficiently; do not split just for appearances when one route is cheaper.
     if (best && (deficit > best.deficit || (deficit === best.deficit && roots.length >= Object.keys(best.requirements).length))) return;
     best = { cost: ts.reduce((s, t) => s + base.get(t)!.losses + 1, 0), deficit, requirements, placements, occupy,
       attacks: ts.filter(t => own(parents.get(t)!)).map(t => ({ from: parents.get(t)!, to: t, keep: required(parents.get(t)!) - needed.get(t)! })) };
@@ -86,20 +82,13 @@ export function planConquest(view: GameView, me: PlayerId, targets: TerritoryId[
   return best;
 }
 
-/**
- * Multi-hop Capital Run Campaign:
- * Calculates a complete attack tree to capture all remaining unowned capitals in a single turn.
- * Uses multi-source Dijkstra from all owned launchpads across transit territories,
- * computes exact casualty requirements, tree branching and stack transfers.
- * Works even if the player currently holds 0 capitals!
- */
 export function findCapRun(view: GameView, me: PlayerId, options: CampaignOptions): Campaign | null {
   if (!view.options.capitals) return null;
   const allCaps = Object.values(view.capitals ?? {});
   if (allCaps.length <= 1) return null;
 
   const unownedCapitals = allCaps.filter((t) => view.territories[t]?.owner !== me);
-  if (unownedCapitals.length === 0) return null; // Already hold all capitals
+  if (unownedCapitals.length === 0) return null;
 
   const map = getMap(view.options.map);
   const own = (t: string) => view.territories[t]?.owner === me && !view.territories[t]?.hidden;
@@ -113,8 +102,6 @@ export function findCapRun(view: GameView, me: PlayerId, options: CampaignOption
   const uncovered = new Set<string>(unownedCapitals);
   const edgeList: { from: TerritoryId; to: TerritoryId }[] = [];
 
-  // Expected losses are cheap and drive the path search; the safe stack (an odds table that can reach 250k cells for
-  // big stacks) is needed only for the few territories on the chosen tree, so it is computed there, once each.
   const lossOf = (t: string) => Math.ceil(armies(t) * (allCaps.includes(t) ? 2.0 : 1.25)) + 2;
   const safeMemo = new Map<string, number>();
   const minSafeOf = (t: string) => {
@@ -127,7 +114,6 @@ export function findCapRun(view: GameView, me: PlayerId, options: CampaignOption
     return n;
   };
 
-  // Repeatedly connect the closest uncovered capital to the growing active tree
   while (uncovered.size > 0) {
     const dist = new Map<string, number>();
     const prev = new Map<string, string>();

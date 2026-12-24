@@ -9,7 +9,6 @@ import { jaccard, sentences, sharesSequence, tokens } from './similarity.js';
 
 export type ChatMsg = ChatResult['messages'][number];
 
-/** A chat line to post; `to` makes it a whisper. */
 export interface Outgoing {
   message: string;
   to?: string;
@@ -21,64 +20,42 @@ export interface DiplomatOptions {
   playerId: PlayerId;
   characterMarkdown: string | null;
   personalMemory?: string;
-  /** Starting rapport with other characters (the relationships file of a local profile), if any. */
   relationships?: string | null;
-  /** Messages this seat may post per game turn. Default 2. */
   maxPerTurn?: number;
-  /** Minimum time between two of its messages. Default 15 s. */
   cooldownMs?: number;
   now?: () => number;
   random?: () => number;
-  /** Chance of an opening line at the start of its own turn. Default 0.5. */
   openingChance?: number;
-  /** The seat's current secret plan in words (from the commander), so its talk fits its intent. */
   getPlan?: () => string | null;
-  /** Chance that a reply to a public message goes back as a whisper to its author. Default 0.5. */
   whisperReplyChance?: number;
-  /** This seat's deal ledger (shared with its commander). Default: a private one. */
   ledger?: DealLedger;
-  /** Own turns since this seat last conquered something (from StallTracker). */
   getStall?: () => number;
 }
 
 const HISTORY = 25;
 const CHARACTER_CHARS = 3500;
 const MAX_SAY = 280;
-/** Own lines remembered for the repetition guard; the prompt shows only the last PROMPT_LINES of them. */
 const OWN_LINES = 10;
 const PROMPT_LINES = 5;
-/** A new line may not begin with the same words as one of the last PROMPT_LINES: this many words. */
 const OPENING_WORDS = 4;
-/** Table lines (any speaker) a new line is compared with. */
 const TABLE_LINES = 12;
-/** Token Jaccard at or above which a line or sentence counts as a repeat. */
 const SIMILAR = 0.55;
-/** A shared run of this many words is a repeat. */
 const SHARED_WORDS = 5;
-/** Jaccard is only meaningful with a few words on both sides. */
 const MIN_WORDS = 4;
 
 export const PING_ALL_RE = /(^|[^\p{L}\p{N}_])@(?:all|everyone|everybody)(?=$|[^\p{L}\p{N}_])/iu;
 
-/** True when a message pings the whole table (@all, @everyone, @everybody, or a spectator addressing everyone/everybody). */
 export function isPingAll(message: string, spectator = false): boolean {
   if (PING_ALL_RE.test(message)) return true;
   if (spectator && /(^|[^\p{L}\p{N}_])(?:everyone|everybody)(?=$|[^\p{L}\p{N}_])/iu.test(message)) return true;
   return false;
 }
 
-/**
- * Tidy a line before it is posted: no em or en dashes (they read as machine-written), no doubled
- * punctuation or spaces, and no @all/@everyone/@everybody tags that would chain-ping the whole table. Idempotent.
- */
 export function cleanChat(text: string): string {
   let t = text
     .replace(/(^|[^\p{L}\p{N}_])@(all|everyone|everybody)\b/giu, '$1$2')
-    // Strip cartoon laughter / scoff prefixes at string start or after punctuation
     .replace(/(^|[.!?]\s*)(?:hehe|heh|haha|mwahaha|bwahaha|gah|pfft|tsk|lol)\b[,!.:-]?\s*/gi, '$1')
-    // A dash between digits is a range.
     .replace(/(\d)\s*[\u2013\u2014]\s*(\d)/g, '$1 to $2')
-    // After a sentence end the dash is just a pause; elsewhere it becomes a comma.
     .replace(/([.!?:;,])\s*[\u2013\u2014]+\s*/g, '$1 ')
     .replace(/\s*[\u2013\u2014]+\s*/g, ', ')
     .replace(/\s+([,.!?;:])/g, '$1')
@@ -93,7 +70,6 @@ export function cleanChat(text: string): string {
   return t;
 }
 
-/** The first `n` words of a line (normalised), or null when it has fewer. */
 function opening(message: string, n: number): string | null {
   const words = tokens(message);
   return words.length >= n ? words.slice(0, n).join(' ') : null;
@@ -102,11 +78,6 @@ function opening(message: string, n: number): string | null {
 const GENERIC_PERSONA =
   'You are a sharp, calculating, polite Risk player. You speak like a professional military diplomat: short, pointed, polite, and strictly strategic.';
 
-/**
- * Sanitize character persona markdown for table diplomacy:
- * Strips out taunting, teasing, mocking, cackling, spite grudges, and cartoon hostility,
- * keeping character strategic style while ensuring diplomatic decorum.
- */
 export function sanitizePersona(raw: string | null): string {
   if (!raw) return GENERIC_PERSONA;
 
@@ -144,10 +115,6 @@ export function sanitizePersona(raw: string | null): string {
   return (cleaned || GENERIC_PERSONA).slice(0, CHARACTER_CHARS);
 }
 
-/**
- * Detect non-actionable whispers (rejections, dismissals, refusals, threats, posturing, or acknowledgements)
- * that do not propose or negotiate any concrete deal.
- */
 export function isNonActionableWhisper(message: string): boolean {
   if (/\[(?:deal|coalition)\b/i.test(message)) return false;
 
@@ -161,9 +128,6 @@ export function isNonActionableWhisper(message: string): boolean {
   return banterPatterns.some((re) => re.test(message));
 }
 
-/**
- * Detect hostile taunts, threats, laughter, sneering, or mocking that violate the professional diplomat code.
- */
 export function hasHostilityOrBanter(message: string): boolean {
   if (!message) return false;
   const hostilePatterns = [
@@ -175,16 +139,12 @@ export function hasHostilityOrBanter(message: string): boolean {
   return hostilePatterns.some((re) => re.test(message));
 }
 
-/**
- * Detect spoken rejections or dismissals when no formal deal, coalition, or acceptance tag is attached.
- */
 export function isVerbalRejectionWithoutDeal(spoken: string, finalMessage: string): boolean {
   if (!spoken) return false;
   if (/\[(?:deal|coalition|accept)\b/i.test(finalMessage)) return false;
   return /\b(?:not interested|own plans|other plans|cannot accept|no deal|no thanks|pass on this|will not join|will not agree|sticking to my)\b/i.test(spoken);
 }
 
-/** The first JSON object in a model reply (fences and chatter around it are ignored), or null. */
 export function extractJsonObject(raw: string): Record<string, unknown> | null {
   const text = raw.replace(/```(?:json)?/gi, '').trim();
   const start = text.indexOf('{');
@@ -198,7 +158,6 @@ export function extractJsonObject(raw: string): Record<string, unknown> | null {
   }
 }
 
-/** Pull {"say","to"} out of a model reply; plain text becomes the whole `say`. */
 export function parseReply(raw: string): { say: string | null; to: string | null } {
   const obj = extractJsonObject(raw);
   if (obj) return { say: typeof obj.say === 'string' ? obj.say : null, to: typeof obj.to === 'string' ? obj.to : null };
@@ -207,7 +166,6 @@ export function parseReply(raw: string): { say: string | null; to: string | null
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** One seat's table talk. Moves never depend on it. */
 export class Diplomat {
   private gameMemory: (view: GameView) => string = () => '';
   setGameMemory(provider: (view: GameView) => string) { this.gameMemory=provider; }
@@ -266,7 +224,6 @@ export class Diplomat {
     this.nameWords = new Set(tokens(opts.seatName));
   }
 
-  /** Take in the latest view: round and players for the ledger, names to ignore in the repetition guard. */
   observe(view: GameView) {
     if (this.latestView && view.version < this.latestView.version) return;
     this.latestView = view;
@@ -307,7 +264,6 @@ export class Diplomat {
     );
   }
 
-  /** Who the opening whisper goes to, from the board: a neighbour, the leader, or a possible ally. */
   private pickWhisperTarget(view: GameView): { name: string; why: string } | null {
     const livingZergs = view.players.filter((p) => p.alive && !p.isNeutral && isZergName(p.name));
     const others = view.players.filter((p) => p.alive && !p.isNeutral && p.id !== this.playerId && !isZergName(p.name) && !isModelName(p.name));
@@ -374,11 +330,8 @@ export class Diplomat {
       this.seenIds.add(m.id);
       this.history.push(m);
       if (this.isOwn(m)) continue;
-      // Do not trigger on rejection, decline, accept, or join tags unless there is also a new deal/coalition offered.
       if (/\[(?:reject|decline|accept|join)\b/i.test(m.message) && !/\[(?:deal|coalition)\b/i.test(m.message)) continue;
-      // Do not trigger on non-actionable whispers (dismissals, idle chatter, banter, acknowledgements, threats)
       if (isNonActionableWhisper(m.message)) continue;
-      // A whisper we can read that we did not send is a whisper to us; @all / @everyone pings everybody.
       if (m.to !== undefined || mention.test(m.message) || isPingAll(m.message, !!m.spectator)) trigger = m;
     }
     if (this.history.length > HISTORY) this.history.splice(0, this.history.length - HISTORY);
@@ -398,7 +351,6 @@ export class Diplomat {
     return out;
   }
 
-  /** The table name of a living rival called `name`, or undefined. */
   private aliveName(view: GameView, name: string): string | undefined {
     return view.players.find((p) => p.alive && !p.isNeutral && p.id !== this.playerId && p.name.toLowerCase() === name.toLowerCase())?.name;
   }
@@ -418,7 +370,7 @@ export class Diplomat {
     if (!this.allowed(turn)) return null;
     this.busy = true;
     let generatedView = this.latestView ?? view;
-    const signal = AbortSignal.timeout(60_000); // Includes time waiting in the shared model queue.
+    const signal = AbortSignal.timeout(60_000);
     try {
       const raw = await this.llm.chat(
         [
@@ -446,7 +398,6 @@ export class Diplomat {
       this.ledger.sync(view);
       const obj = extractJsonObject(raw);
       const first = this.finish(raw, view, trigger, whisperTo, !!(obj && (obj.deal || obj.respond || obj.coalition || obj.coalitionRespond)));
-      // The echo guard looks at the spoken words only (a line that is just a deal tag has none).
       if (!first || (first.message && this.isEcho(first.message))) return null;
       if (hasHostilityOrBanter(first.message)) {
         this.report(`chat dropped: hostility, taunting, or banter in message: "${first.message}"`);
@@ -486,11 +437,6 @@ export class Diplomat {
     }
   }
 
-  /**
-   * Record the deal the model proposed or the answer it gave in the ledger and add the matching tags to the
-   * line. A deal goes by whisper to the other party; public coalitions and responses go to all chat.
-   * Invalid/expired deals suppress the entire message, including its spoken offer.
-   */
   private attachDeals(out: Outgoing, obj: Record<string, unknown> | null, view: GameView): Outgoing | null {
     const tags: string[] = [];
     let partner: string | undefined;
@@ -548,8 +494,6 @@ export class Diplomat {
     if (say.toLowerCase() === 'null') say = '';
     if (!say && !allowEmpty) return null;
     if (say.length > MAX_SAY) say = say.slice(0, MAX_SAY).trimEnd();
-    // A player's whisper is answered by whisper (a spectator's can't be: watchers have no seat to whisper to);
-    // otherwise honour a valid target from the model.
     let to: string | undefined;
     if (trigger && trigger.to !== undefined && !trigger.spectator) to = trigger.name;
     else if (whisperTo) to = whisperTo;
@@ -560,12 +504,6 @@ export class Diplomat {
     return to ? { message: say, to } : { message: say };
   }
 
-  /**
-   * A line that repeats what was just said, by us or by anyone at the table. Compared after lower-casing,
-   * stripping punctuation, deal tags and player names: an identical or contained line; the same first four
-   * words as one of our own lines; token Jaccard of at least 0.55 (whole lines and single sentences) against
-   * our last 10 lines or the table's last 12; or any shared run of five words.
-   */
   private isEcho(message: string): boolean {
     const mine = tokens(message, this.nameWords);
     if (mine.length === 0) return true;
@@ -593,7 +531,6 @@ export class Diplomat {
   }
 
   private systemPrompt(): string {
-    // Rules shared by every seat come first, so Ollama can reuse its cached prompt work; the seat's identity goes last.
     return [
       'You are playing the board game Risk and chatting with the other players at the table. Your seat name and character are given after these rules.',
       'PROFESSIONAL DIPLOMACY — ALWAYS THE PERCEPTION OF AN ALLY:',
@@ -658,7 +595,6 @@ export class Diplomat {
   }
 }
 
-/** Detect offers with past deadlines without suppressing recollections of expired or broken deals. */
 export function hasExpiredOffer(message: string, round: number): boolean {
   const historical = /\b(?:expired|ended|broken|betrayed|previous|earlier|last game|you broke|we had)\b/i.test(message);
   const negotiating = /\b(?:truce|alliance|ceasefire|pact|joint attack|border deal)\b/i.test(message);
@@ -670,10 +606,6 @@ export function hasExpiredOffer(message: string, round: number): boolean {
   return [...message.matchAll(/\bround\s+(\d+)\s+is\s+(?:still\s+)?(?:ahead|in the future)\b/gi)].some(m => Number(m[1]) < round);
 }
 
-/**
- * Detect when a spoken line proposes attacking or forming an alliance against the speaker themselves (`me`),
- * or proposes an alliance/joint-attack with `to` against `to`.
- */
 export function hasSelfOrPartnerTarget(message: string, me: string, to?: string): boolean {
   if (!message) return false;
   const targetVerbs = '(?:against|vs\\.?|versus|target(?:ing)?|take\\s+down|burn(?:ing)?|attack(?:ing)?|eliminat(?:e|ing)|crush(?:ing)?|stop(?:ping)?|focus(?:ing)?\\s+on|strik(?:e|ing)|gang(?:ing)?\\s+up\\s+on|team(?:ing)?\\s+up\\s+on)';
@@ -693,10 +625,6 @@ export function hasSelfOrPartnerTarget(message: string, me: string, to?: string)
   return false;
 }
 
-/**
- * Detect when a spoken line in non-fog games promises/offers more troops than the player's total budget
- * (army count + reinforcement income).
- */
 export function hasOverbudgetTroopOffer(message: string, budget: number | null): boolean {
   if (budget === null || !message) return false;
   const commitPatterns = [

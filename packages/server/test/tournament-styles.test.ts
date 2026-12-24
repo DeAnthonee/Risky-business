@@ -1,7 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import { describe, expect, it, vi } from 'vitest';
 
-// Bots move at once here, so whole tables play out in the test (set before the store module loads).
 vi.hoisted(() => {
   process.env.RISK_BOT_DELAY_MS = '0';
 });
@@ -15,7 +14,6 @@ const { TournamentRankings } = await import('../src/tournament-scoring.js');
 const { modelLabel } = await import('../src/roster.js');
 type TournamentClock = import('../src/tournaments.js').TournamentClock;
 
-/** A clock the test moves by hand. */
 class FakeClock implements TournamentClock {
   timers: { at: number; fn: () => void }[] = [];
   constructor(public t = Date.UTC(2026, 9, 27, 18, 50)) {}
@@ -60,7 +58,6 @@ describe('tournament styles', () => {
     expect(() => store.tournaments.create({ ...FAST, style: '1v1', finalMap: 'world' })).toThrow(/1v1/);
     const t = store.tournaments.create({ ...FAST, style: 'survival', minTable: 4 });
     expect(store.tournaments.view(t.id).nested).toMatchObject({ style: 'survival', minTable: 4 });
-    // A 100-seat preview at a minimum of 5: round 1 at 5+ a table and no planner Zergs.
     const p = store.tournaments.preview({ ...FAST, minTable: 5, delove: 100 });
     expect(p.plannerZergs).toBe(0);
     expect(Math.min(...p.seatsPerRound[0])).toBeGreaterThanOrEqual(5);
@@ -69,7 +66,6 @@ describe('tournament styles', () => {
 
   it('plays a 1v1 bracket to a champion: two seats at every table, the final included', async () => {
     const store = new Store(null, {}, { clock: new FakeClock() });
-    // No capitals in 1v1 (owner, 2026-10-28), even when the options ask for them; other styles keep the default.
     const t = store.tournaments.create({ ...FAST, style: '1v1', options: { ...FAST.options, capitals: true, chooseCapitals: true } });
     expect(t.options).toMatchObject({ capitals: false });
     expect(t.options.chooseCapitals).toBeUndefined();
@@ -77,7 +73,6 @@ describe('tournament styles', () => {
     for (let i = 1; i <= 6; i++) t.entrants.push({ id: `e_${i}`, name: `B${i}`, isBot: true, joinedAt: 0 });
     store.tournaments.start(t.id);
     expect(t.rounds[0].matches.every((m) => store.get(m.gameId!)!.state.options.capitals === false)).toBe(true);
-    // Six players and two planner Zergs: 8 > 4 > 2 > 1.
     expect(t.nested!.plan!.rounds.map((r) => r.map((x) => x.seats))).toEqual([[2, 2, 2, 2], [2, 2], [2]]);
     await until(() => t.status === 'finished');
     expect(t.rounds.flatMap((r) => r.matches).every((m) => m.entrants.length === 2)).toBe(true);
@@ -91,11 +86,9 @@ describe('tournament styles', () => {
     expect(() => store.tournaments.create({ ...FAST, style: 'mega', maxEntrants: 101 })).toThrow(/at most 100/);
     expect(() => store.tournaments.create({ ...FAST, style: 'mega', minTable: 4 })).toThrow(/minTable/);
     expect(() => store.tournaments.create({ ...FAST, style: 'mega', finalMap: 'world' })).toThrow(/mega_earth/);
-    // On a clock by default (5 minutes in, then every minute); this table steps it at round starts instead.
     expect(store.tournaments.create({ ...FAST, style: 'mega' }).options).toMatchObject({ closingIce: true, iceStartMinutes: 5, iceEveryMinutes: 1 });
     const t = store.tournaments.create({ ...FAST, style: 'mega', options: { ...FAST.options, iceStartMinutes: 0, iceEveryMinutes: 0 } });
     expect(t).toMatchObject({ maxEntrants: 100, nested: { style: 'mega', finalMap: 'mega_earth', roundMinutes: 240 } });
-    // Closing ice is on by default at a mega table (a host may turn it off); other styles leave it off.
     expect(t.options.closingIce).toBe(true);
     expect(store.tournaments.create({ ...FAST, style: 'mega', options: { closingIce: false } }).options.closingIce).toBe(false);
     expect(store.tournaments.create({ ...FAST }).options.closingIce).toBeUndefined();
@@ -106,11 +99,9 @@ describe('tournament styles', () => {
     expect(room.state.options.map).toBe('mega_earth');
     expect(room.state.players).toHaveLength(30);
     expect(new Set(room.state.players.map((p) => p.color)).size).toBe(30);
-    // Bots play on for a few seconds, then the round's deadline (240 minutes by default) decides the table on standing.
     const v = room.state.version;
     await new Promise((r) => setTimeout(r, 3000));
     console.log(`mega: ${room.state.version - v} moves in 3 s, round ${room.state.round}`);
-    // iceStartMinutes 0: the server started the ice on the first move, and it has advanced at each round start since.
     const ice = (room.state as { ice?: { level: number } }).ice;
     expect(ice).toBeDefined();
     if (room.state.round > 2) expect(room.state.blizzards.length).toBeGreaterThan(0);
@@ -129,14 +120,13 @@ describe('tournament styles', () => {
     room.join('C');
     room.start();
     const v = room.state.version;
-    // Three minutes in (nobody has moved): the ice started and made one step a minute.
     room.state.startedAt = Date.now() - 3 * 60_000 - 1000;
-    (room.state as { ice?: { startedAt?: number } }).ice!.startedAt = room.state.startedAt; // the steps count from the ice's start
+    (room.state as { ice?: { startedAt?: number } }).ice!.startedAt = room.state.startedAt;
     room.armIceClock();
     await until(() => ((room.state as { ice?: { steps?: number } }).ice?.steps ?? 0) === 3, 10_000);
     expect(room.state.blizzards.length).toBeGreaterThan(0);
     expect(room.history.filter((h) => h.action.type === 'system' && h.action.note === 'the closing ice advances')).toHaveLength(3);
-    expect(room.state.version).toBe(v + 3); // three steps (the ice started with the game: iceStartMinutes 0)
+    expect(room.state.version).toBe(v + 3);
     expect(room.chat.some((m) => /every minute, even mid-turn/.test(m.message))).toBe(true);
     store.stopTimers();
   });
@@ -148,10 +138,8 @@ describe('tournament styles', () => {
     room.join('C');
     room.start();
     expect(room.turnDeadline).not.toBeNull();
-    // As if the mover had already used 30 s: a restarted clock would put the deadline back to a full 90 s.
     const deadline = room.turnDeadline! - 30_000;
     room.turnDeadline = deadline;
-    // A minute on, with nobody moving: the ice steps, and the mover's deadline stays where it was.
     room.state.startedAt = Date.now() - 61_000;
     (room.state as { ice?: { startedAt?: number } }).ice!.startedAt = room.state.startedAt;
     const v = room.state.version;
@@ -166,12 +154,10 @@ describe('tournament styles', () => {
     const t = store.tournaments.create({ format: 'nested', style: 'mega' });
     expect(t.nested).toMatchObject({ botDelayMs: 0 });
     expect(t.options).toMatchObject({ cardValues: 'fixed', turnTimer: 'turn', turnTimerSeconds: 90, closingIce: true });
-    // A host's own settings win; other styles keep the per-move timer and progressive cards.
     expect(store.tournaments.create({ format: 'nested', style: 'mega', botDelayMs: 500, options: { cardValues: 'progressive', turnTimer: 'off' } })).toMatchObject({ nested: { botDelayMs: 500 }, options: { cardValues: 'progressive', turnTimer: 'off' } });
     const classic = store.tournaments.create({ format: 'nested' });
     expect(classic.nested).toMatchObject({ botDelayMs: 300 });
     expect(classic.options.cardValues).toBeUndefined();
-    // Twelve outside seats at one mega table: each seat's view carries the table's pace.
     const mega = store.tournaments.create({ format: 'nested', style: 'mega', options: { turnTimer: 'off' } });
     const seats = Array.from({ length: 12 }, (_, i) => store.tournaments.join(mega.id, `Seat ${i + 1}`, 'AI agent'));
     store.tournaments.start(mega.id);
@@ -182,7 +168,6 @@ describe('tournament styles', () => {
     expect(room.view(ids[0]).pace).toBe(0);
     const mover = room.state.currentPlayer!;
     const other = ids.find((id) => id !== mover)!;
-    // A seat that is not to move hears of another seat's move only after the coalescing window, with the latest state.
     const since = room.state.version;
     const started = Date.now();
     const waiting = room.waitFor(other, since, 10_000).then((r) => ({ r, ms: Date.now() - started }));
@@ -190,7 +175,6 @@ describe('tournament styles', () => {
     const woke = await waiting;
     expect(woke.r).not.toBe('timeout');
     expect(woke.ms).toBeGreaterThanOrEqual(WAKE_COALESCE_MS - 20);
-    // The seat to move is never held: a move of its own (place, attack) answers its wait at once.
     const turn = room.state.currentPlayer!;
     const v = room.state.version;
     const t0 = Date.now();
@@ -205,7 +189,6 @@ describe('tournament styles', () => {
   it('Zerg survival: every table moves on its best non-Zerg (never a Zerg), and a table ends at its last non-Zerg', async () => {
     const store = new Store(null, {}, { clock: new FakeClock() });
     const t = store.tournaments.create({ ...FAST, style: 'survival' });
-    // Nine house players (plain bots here, so the tables play themselves) and nine Zerg entrants.
     for (let i = 1; i <= 9; i++) t.entrants.push({ id: `e_${i}`, name: `B${i}`, isBot: true, joinedAt: 0 });
     store.tournaments.addBots(t.id, 'zerg', 9);
     store.tournaments.start(t.id);
@@ -213,10 +196,6 @@ describe('tournament styles', () => {
     const rooms = r1.map((m) => store.get(m.gameId!)!);
     expect(rooms.every((r) => r.survival)).toBe(true);
     await until(() => t.status === 'finished');
-    // A table seated with two or more non-Zergs and left with one, Zergs still in, ended right then, won by that
-    // non-Zerg (the engine's endBySurvival, or its finish share when the same conquest reached it). Checked on every
-    // table: whether any table ends that way depends on the dice. Skipped: a table a Zerg won outright (one conquest
-    // that took the second-last non-Zerg out and the finish share too; the table still moves its non-Zerg on, below).
     for (const room of t.rounds.flatMap((r) => r.matches).map((m) => store.get(m.gameId!)!)) {
       const seated = room.state.players.filter((p) => !p.isNeutral && !room.isZerg(p.id));
       const alive = room.state.players.filter((p) => p.alive && !p.isNeutral);
@@ -229,18 +208,15 @@ describe('tournament styles', () => {
     for (const m of t.rounds.flatMap((r) => r.matches)) {
       if (!m.entrants.some((e) => !zerg(e))) continue;
       expect(zerg(m.winner)).toBe(false);
-      // The table's order lists every non-Zerg ahead of the Zergs.
       const firstZerg = m.order!.findIndex(zerg);
       if (firstZerg >= 0) expect(m.order!.slice(firstZerg).every(zerg)).toBe(true);
     }
     expect(zerg(t.champion)).toBe(false);
-    // The board knows the style.
     expect(store.tournamentBoard.rows('survival').length + store.tournamentBoard.rows('classic').length).toBeGreaterThanOrEqual(0);
     store.stopTimers();
   }, 180_000);
 
   it('a survival table ends the moment one non-Zerg is left: two bots and four Zergs always end that way', async () => {
-    // The first bot out leaves one non-Zerg, so whatever the dice, the survival rule (engine endBySurvival) ends it.
     const store = new Store(null, {}, { clock: new FakeClock() });
     const players = [
       { name: 'Bot One', isBot: true },
@@ -271,13 +247,11 @@ describe('tournament styles', () => {
     expect(() => parseSchedule({ ...rotation[2], zergs: 90, roster: 20 }, store.tournaments)).toThrow(/maxEntrants/);
     expect(() => parseSchedule({ ...rotation[0], minTable: [3, 9] }, store.tournaments)).toThrow(/minTable/);
     expect(() => parseSchedule({ ...rotation[1], minTable: 4 }, store.tournaments)).toThrow(/minTable/);
-    // The classic slots take 3, 4, 5, 3... in turn.
     const slots = [0, 1, 2, 3].map((k) => slotMinTable(entries[0], Date.UTC(2026, 9, 27, 0, 0) + k * 45 * 60_000));
     expect(new Set(slots.slice(0, 3))).toEqual(new Set([3, 4, 5]));
     expect(slots[3]).toBe(slots[0]);
 
     const sched = new TournamentScheduler(store.tournaments, entries, null);
-    // 18:50 UTC: 19:30 is a classic slot (19:30 = 1170 min, a multiple of 45), 18:45 was one, 19:00 is 1v1, 19:15 survival.
     const seen: string[] = [];
     for (let k = 0; k < 6; k++) {
       const n = sched.next().next!;
@@ -285,7 +259,6 @@ describe('tournament styles', () => {
       clock.advance(n.startsAt - clock.now() + 1);
     }
     expect(seen).toEqual([STYLE_LABELS['1v1'], STYLE_LABELS.survival, STYLE_LABELS.classic, STYLE_LABELS['1v1'], STYLE_LABELS.survival, STYLE_LABELS.classic]);
-    // The survival slot opened with its 25 Zergs in the field, and its style on the bracket.
     const swarm = [...store.tournaments.tournaments.values()].find((t) => t.nested?.style === 'survival')!;
     expect(swarm.entrants.filter((e) => e.kind === 'zerg').length).toBeGreaterThanOrEqual(25);
     sched.stop();
@@ -304,7 +277,6 @@ describe('tournament styles', () => {
     expect(t).toMatchObject({ status: 'registering', nested: { style: 'mega', finalMap: 'mega_earth' } });
     expect(t.scheduled!.startsAt).toBeGreaterThanOrEqual(clock.now() + 3 * 60_000);
     expect(sched.next().next!.startsAt).toBe(nextBefore);
-    // Two people check in (joining inside the window checks in), then it starts by itself at its time.
     store.tournaments.join(t.id, 'Ann', undefined, undefined, 'ip:a');
     store.tournaments.join(t.id, 'Bob', undefined, undefined, 'ip:b');
     clock.advance(t.scheduled!.startsAt - clock.now() + 1);
@@ -313,7 +285,6 @@ describe('tournament styles', () => {
     sched.stop();
     store.stopTimers();
 
-    // Over HTTP: admin only; 404 with no schedule.
     const bare = new Store(null, {}, { clock: new FakeClock() });
     const risk = createRiskServer(bare, { clientDir: null, sweepIntervalMs: 0, adminToken: 'adm' });
     await new Promise<void>((resolve) => risk.server.listen(0, '127.0.0.1', resolve));
@@ -358,7 +329,6 @@ describe('tournament styles', () => {
     expect(modelLabel('claude-opus')).toBeUndefined();
     expect(modelLabel(undefined)).toBeUndefined();
 
-    // Over HTTP: ?style picks the board, every row carries the model label; a roster name shows its bound model.
     const store = new Store(null, {}, { clock: new FakeClock() });
     const [tom] = store.roster.create('delove@14', 1);
     store.tournamentBoard.record({ ...bracket('H1', '1v1', 'delove@13+search'), entrants: [{ id: 'a', name: tom.name, isBot: false, rosterId: tom.id }, { id: 'b', name: 'Dee', isBot: false, model: 'delove@13+search' }] });

@@ -17,7 +17,6 @@ import {
   type TourneyAccessConfig,
 } from '../src/tournament-access.js';
 
-// Fake codes, set only here. Real values live only in the server's environment.
 const ADMIN_CODE = 'test-admin-code';
 const LIMITED_CODE = 'test-limited-code';
 const CODES = { adminCode: ADMIN_CODE, limitedCode: LIMITED_CODE };
@@ -42,7 +41,6 @@ function setup(config: Partial<TourneyAccessConfig> = {}, file: string | null = 
   const clock = new FakeClock();
   const store = new Store(null, {}, { clock });
   const access = new TournamentAccess(store.tournaments, { ...CODES, ...config }, file, lag);
-  /** One create the way POST /tournaments does it. */
   const create = (code: unknown, spec: Record<string, unknown> = {}, ip = '1.1.1.1', open = false) => {
     const tier = access.hostTier(ip, code, open);
     const t = store.tournaments.create(access.checkCreate(tier, spec));
@@ -52,7 +50,6 @@ function setup(config: Partial<TourneyAccessConfig> = {}, file: string | null = 
   return { clock, store, access, create };
 }
 
-/** The status a call throws with (RiskHttpError), or 'ok'. */
 function status(fn: () => unknown): number | 'ok' {
   try {
     fn();
@@ -64,7 +61,6 @@ function status(fn: () => unknown): number | 'ok' {
 
 describe('hosting codes', () => {
   it('reads every setting from the environment, and open mode defaults off once a code is set', () => {
-    // Unset RISK_TOURNEY_STRICT: testing mode (owner, 2026-10-22). STRICT=1: the launch levers.
     expect(tourneyAccessFromEnv({})).toEqual(TESTING_TOURNEY_ACCESS);
     expect(tourneyAccessFromEnv({ RISK_TOURNEY_STRICT: '1' })).toEqual(DEFAULT_TOURNEY_ACCESS);
     const c = tourneyAccessFromEnv({ RISK_TOURNEY_STRICT: '1', RISK_TOURNEY_ADMIN_CODE: ADMIN_CODE, RISK_TOURNEY_LIMITED_PER_DAY: '3', RISK_TOURNEY_MAX_LIVE_SEATS: '90', RISK_TOURNEY_EXPIRE_HOURS: '6', RISK_TOURNEY_MAX_ACTIVE: 'lots' });
@@ -89,7 +85,6 @@ describe('hosting codes', () => {
     expect(msg).toBe('Wrong tournament code');
     expect(access.checkCode('2.2.2.2', ADMIN_CODE)).toBe('admin');
     expect(access.checkCode('2.2.2.2', LIMITED_CODE)).toBe('limited');
-    // Open mode lets anyone create without a code, but a code given is still checked.
     expect(access.hostTier('3.3.3.3', undefined, true)).toBe('open');
     expect(status(() => access.hostTier('3.3.3.3', 'nope', true))).toBe(403);
   });
@@ -97,13 +92,12 @@ describe('hosting codes', () => {
   it('locks an IP out for an hour after 5 wrong codes in 15 minutes, and the whole site after 50 wrong tries in an hour', () => {
     const { clock, access } = setup();
     for (let i = 0; i < 4; i++) expect(status(() => access.checkCode('9.9.9.9', 'bad'))).toBe(403);
-    // Spread over more than 15 minutes, the old tries no longer count.
     clock.t += 16 * 60_000;
     expect(status(() => access.checkCode('9.9.9.9', 'bad'))).toBe(403);
     for (let i = 0; i < 3; i++) expect(status(() => access.checkCode('9.9.9.9', 'bad'))).toBe(403);
-    expect(status(() => access.checkCode('9.9.9.9', 'bad'))).toBe(429); // the 5th within 15 min
-    expect(status(() => access.checkCode('9.9.9.9', ADMIN_CODE))).toBe(429); // even the right code, while locked
-    expect(access.checkCode('8.8.8.8', ADMIN_CODE)).toBe('admin'); // other IPs are not locked
+    expect(status(() => access.checkCode('9.9.9.9', 'bad'))).toBe(429);
+    expect(status(() => access.checkCode('9.9.9.9', ADMIN_CODE))).toBe(429);
+    expect(access.checkCode('8.8.8.8', ADMIN_CODE)).toBe('admin');
     clock.t += H;
     expect(access.checkCode('9.9.9.9', ADMIN_CODE)).toBe('admin');
 
@@ -136,7 +130,6 @@ describe('testing mode (RISK_TOURNEY_STRICT off)', () => {
     expect(tourneyAccessFromEnv({ RISK_TOURNEY_STRICT: '1' })).toMatchObject({ seatsAdmin: 128, seatsLimited: 64, maxLiveSeats: 200, deloveLimited: 16, deloveAtOnce: 48 });
     expect(tourneyAccessFromEnv({ RISK_TOURNEY_MAX_ACTIVE: '3', RISK_TOURNEY_ATTEMPTS_PER_IP: '5' })).toMatchObject({ strict: false, maxActive: 3, attempts: { perIp: 5, global: 0 } });
     expect(tourneyAccessFromEnv({ RISK_TOURNEY_STRICT: '1' }).attempts).toMatchObject({ perIp: 5, global: 50 });
-    // The startup line names what is set, never a value.
     const line = describeTourneyAccess({ ...t, adminCode: ADMIN_CODE });
     expect(line).toBe('[tourney] codes: admin set, limited unset, strict off');
     expect(line).not.toContain(ADMIN_CODE);
@@ -162,7 +155,6 @@ describe('testing mode (RISK_TOURNEY_STRICT off)', () => {
     const strict = setup({}, file);
     for (let i = 0; i < 5; i++) status(() => strict.access.checkCode('6.6.6.6', 'bad'));
     expect(status(() => strict.access.checkCode('6.6.6.6', ADMIN_CODE))).toBe(429);
-    // Back in testing mode: the saved lockout is gone, and 60 wrong codes lock nobody out.
     const testing = new TournamentAccess(strict.store.tournaments, { ...TESTING_TOURNEY_ACCESS, ...CODES }, file);
     expect(testing.checkCode('6.6.6.6', ADMIN_CODE)).toBe('admin');
     for (let i = 0; i < 60; i++) expect(status(() => testing.checkCode('6.6.6.6', 'bad'))).toBe(403);
@@ -172,11 +164,9 @@ describe('testing mode (RISK_TOURNEY_STRICT off)', () => {
 
   it('with no codes set on the server, a typed code is ignored: never checked, never counted (owner: no code blocks testing)', () => {
     const { access } = setup({ adminCode: null, limitedCode: null, attempts: { ...DEFAULT_TOURNEY_ACCESS.attempts } });
-    // Create: open mode as if no code were given; with open mode off, the usual "host only".
     for (let i = 0; i < 10; i++) expect(access.hostTier('5.5.5.5', 'anything', true)).toBe('open');
     expect(status(() => access.hostTier('5.5.5.5', 'anything', false))).toBe(403);
     expect(access.usable('anything')).toBe(false);
-    // Start: open mode lets anyone start while no codes are set; once a code is set, it does not.
     expect(access.openStart(true)).toBe(true);
     expect(access.openStart(false)).toBe(false);
     expect(setup().access.openStart(true)).toBe(false);
@@ -192,7 +182,7 @@ describe('testing mode (RISK_TOURNEY_STRICT off)', () => {
     const { store, access, create } = setup({ maxActive: 0, maxActiveLimited: 0 });
     const own = create(LIMITED_CODE, { maxEntrants: 4 });
     const open = create(undefined, { maxEntrants: 4 }, '1.1.1.1', true);
-    const before = store.tournaments.create({ name: 'Before codes', maxEntrants: 4 }); // no record: made before the codes
+    const before = store.tournaments.create({ name: 'Before codes', maxEntrants: 4 });
     const admins = create(ADMIN_CODE, { maxEntrants: 4 });
     for (const t of [own, open, before]) expect(access.canStart('4.4.4.4', LIMITED_CODE, t.id), t.name).toBe(true);
     expect(access.canStart('4.4.4.4', LIMITED_CODE, admins.id)).toBe(false);
@@ -204,27 +194,24 @@ describe('caps', () => {
   it('2 tournaments at once, 1 per limited code; the admin key and the schedule still count toward them', () => {
     const { store, create } = setup();
     const first = create(LIMITED_CODE, { maxEntrants: 16 });
-    expect(status(() => create(LIMITED_CODE, { maxEntrants: 16 }))).toBe(429); // one limited at once
-    // Made with the admin key (or by the schedule): no gate, but it fills the second slot.
+    expect(status(() => create(LIMITED_CODE, { maxEntrants: 16 }))).toBe(429);
     store.tournaments.create({ name: 'Key', maxEntrants: 16 });
-    expect(status(() => create(ADMIN_CODE, { maxEntrants: 16 }))).toBe(429); // two at once
+    expect(status(() => create(ADMIN_CODE, { maxEntrants: 16 }))).toBe(429);
     store.tournaments.cancel(first.id, 'test');
-    create(LIMITED_CODE, { maxEntrants: 16 }); // a slot is free again
+    create(LIMITED_CODE, { maxEntrants: 16 });
   });
 
   it('seats: 128 with the admin code, 64 with the limited one, 200 reserved in total', () => {
     const { store, create } = setup({ maxActive: 10, maxActiveLimited: 10 });
     expect(status(() => create(LIMITED_CODE, { maxEntrants: 65 }))).toBe(400);
-    // Seat counts (the create form) set the cap to their sum, which must fit the code's seats too.
     expect(status(() => create(LIMITED_CODE, { format: 'nested', zergs: 10, open: 60 }))).toBe(400);
     const counted = create(LIMITED_CODE, { format: 'nested', zergs: 4, open: 4 });
     expect(counted.maxEntrants).toBe(8);
     store.tournaments.delete(counted.id);
-    expect(create(LIMITED_CODE, { format: 'nested' }).maxEntrants).toBe(64); // the nested default (128) is capped
+    expect(create(LIMITED_CODE, { format: 'nested' }).maxEntrants).toBe(64);
     expect(status(() => create(ADMIN_CODE, { maxEntrants: 129 }))).toBe(400);
     const big = create(ADMIN_CODE, { format: 'nested' });
     expect(big.maxEntrants).toBe(128);
-    // 64 + 128 reserved: 8 seats are left of 200.
     let msg = '';
     try {
       create(ADMIN_CODE, { maxEntrants: 16 });
@@ -239,12 +226,11 @@ describe('caps', () => {
 
   it('5 creates a UTC day per limited code and 20 site-wide; a new day starts over', () => {
     const { clock, store, create } = setup();
-    // Each is called off at once, so only the daily counts can refuse.
     const made = (code: string) => store.tournaments.cancel(create(code, { maxEntrants: 4 }).id, 'test');
     for (let i = 0; i < 5; i++) made(LIMITED_CODE);
     expect(status(() => made(LIMITED_CODE))).toBe(429);
     for (let i = 0; i < 15; i++) made(ADMIN_CODE);
-    expect(status(() => made(ADMIN_CODE))).toBe(429); // 20 today, site-wide
+    expect(status(() => made(ADMIN_CODE))).toBe(429);
     clock.t = Date.UTC(2026, 9, 23, 0, 1);
     made(LIMITED_CODE);
     expect(store.tournaments.tournaments.size).toBe(21);
@@ -279,7 +265,6 @@ describe('expiry', () => {
     clock.t = plain.createdAt + 24 * H + 1;
     expect(access.expire()).toEqual([plain.id]);
     expect(plain.scheduled?.cancelled).toBe(CANCEL_EXPIRED);
-    // A started tournament never expires.
     const started = store.tournaments.create({ name: 'Run', maxEntrants: 4 });
     store.tournaments.join(started.id, 'A');
     store.tournaments.join(started.id, 'B');
@@ -309,7 +294,7 @@ describe('over HTTP and MCP', () => {
       expect(made.status).toBe(201);
       const id = made.body.tournament.id;
       for (const n of ['A', 'B']) await call(`/tournaments/${id}/join`, { playerName: n });
-      expect((await call(`/tournaments/${id}/start`, { code: 'whatever' })).status).toBe(200); // no host token needed
+      expect((await call(`/tournaments/${id}/start`, { code: 'whatever' })).status).toBe(200);
       const second = (await call('/tournaments', { name: 'Second', maxEntrants: 4 })).body.tournament.id;
       for (const n of ['C', 'D']) await call(`/tournaments/${second}/join`, { playerName: n });
       const r = (await agent.callTool({ name: 'start_tournament', arguments: { tournamentId: second, code: 'whatever' } })) as { content: { text: string }[]; isError?: boolean };
@@ -346,19 +331,16 @@ describe('over HTTP and MCP', () => {
       expect(lim.body.tournament.maxEntrants).toBe(4);
       const adm = await call('/tournaments', { name: 'Adm', maxEntrants: 4, code: ADMIN_CODE });
       for (const t of [lim, adm]) for (const n of ['A', 'B']) await call(`/tournaments/${t.body.tournament.id}/join`, { playerName: n });
-      // The limited code starts its own tournament, not the admin code's; the admin code starts any.
       expect((await call(`/tournaments/${adm.body.tournament.id}/start`, { code: LIMITED_CODE })).status).toBe(403);
       expect((await call(`/tournaments/${lim.body.tournament.id}/start`, { code: LIMITED_CODE })).status).toBe(200);
       expect((await call(`/tournaments/${adm.body.tournament.id}/start`, { code: ADMIN_CODE })).status).toBe(200);
 
-      // MCP: the same gate.
       expect((await tool('create_tournament', { name: 'M' })).text).toMatch(/needs a tournament code/);
       const made = await tool('create_tournament', { name: 'M', maxEntrants: 4, code: LIMITED_CODE });
       expect(made.isError).toBe(false);
       const id = made.text.match(/Created tournament (\w+)/)![1];
       await tool('join_tournament', { tournamentId: id, playerName: 'C' });
       await tool('join_tournament', { tournamentId: id, playerName: 'D' });
-      // Another connection has no host token: a code starts it.
       const other = new Client({ name: 'other', version: '0' });
       await other.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
       const start = (await other.callTool({ name: 'start_tournament', arguments: { tournamentId: id, code: ADMIN_CODE } })) as { content: { text: string }[]; isError?: boolean };

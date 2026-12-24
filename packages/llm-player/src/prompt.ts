@@ -9,21 +9,14 @@ const CHAT_LINES = 8;
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[... cut for length]` : s);
 
-/** Text for inside a <character-data> block: a closing tag in it would end the data early, so it is escaped. */
 export const asCharacterData = (s: string) => s.replace(/<\/(character-data)/gi, '<\\/$1');
 
-/** Who the model plays: the general player, plus a character's profile and memory when one is given. */
 export interface PlayerContext {
   characterId: string | null;
-  /** Display name for prompts: the character's name, or the seat name. */
   name: string;
   system: string;
 }
 
-/**
- * Loads the layers a character is built from (README "How a character is built"): the general player's
- * playbook, then the character's profile and memory (record, rapport, latest diary titles).
- */
 export async function loadContext(api: RiskApi, seatName: string, characterId?: string): Promise<PlayerContext> {
   const docs = (await api.modelInfo().catch(() => ({ docs: [] }))).docs;
   const playbook = docs.find((d) => d.file === 'general-player/playbook.md')?.markdown ?? '';
@@ -48,7 +41,6 @@ export async function loadContext(api: RiskApi, seatName: string, characterId?: 
   return { characterId: characterId ?? null, name, system };
 }
 
-/** The board as MCP agents see it, without its raw legal-move list (the numbered options replace it). */
 export function boardText(view: GameView): string {
   const full = formatState(view);
   const i = full.indexOf('\nYOUR LEGAL MOVES:');
@@ -75,7 +67,6 @@ export function decisionMessages(ctx: PlayerContext, view: GameView, decision: D
   ];
 }
 
-/** The model's pick as a 0-based index, or null when the reply is unusable. */
 export function parseChoice(reply: string, count: number): { index: number; say: string } | null {
   const json = extractJson(reply);
   const raw = json?.choice ?? json?.option;
@@ -121,7 +112,6 @@ export function reflectionMessages(ctx: PlayerContext, view: GameView, outcome: 
   ];
 }
 
-/** A usable reflection from the model's reply; relationships only with players who were at the table. */
 export function parseReflection(reply: string, players: string[]): Reflection | null {
   const json = extractJson(reply);
   if (!json || typeof json.title !== 'string' || typeof json.text !== 'string' || !json.title.trim() || !json.text.trim()) return null;

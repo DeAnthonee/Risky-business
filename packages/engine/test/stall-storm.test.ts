@@ -21,14 +21,12 @@ import {
   type StormEvent,
 } from '../src/index.js';
 
-/** A 3-player classic game, dealt and placed, at the first turn. */
 function game(opts: Partial<GameOptions> = {}): GameState {
   let s = createGame('stall', { autoSetup: true, maxPlayers: 3, ...opts }, 7);
   for (const id of ['a', 'b', 'c']) s = addPlayer(s, id, id.toUpperCase());
   return startGame(s).state;
 }
 
-/** The current player places everything on their first territory. */
 function place(s: GameState, events: GameEvent[] = []): GameState {
   const me = s.currentPlayer!;
   const lm = legalMoves(s, me);
@@ -38,7 +36,6 @@ function place(s: GameState, events: GameEvent[] = []): GameState {
   return r.state;
 }
 
-/** The current player places everything and ends the turn, attacking nobody. */
 function passTurn(s: GameState, events: GameEvent[] = []): GameState {
   s = place(s, events);
   const r = applyAction(s, s.currentPlayer!, { type: 'end_turn' });
@@ -51,7 +48,6 @@ function passRound(s: GameState, events: GameEvent[] = []): GameState {
   return s;
 }
 
-/** The current player takes one territory: a 30-army stack next to a 1-army enemy, blitzed. */
 function conquer(s: GameState, events: GameEvent[] = []): GameState {
   s = place(s, events);
   const me = s.currentPlayer!;
@@ -72,9 +68,8 @@ describe('stall reliever step 2: the storm wears down big stacks (stallStorm)', 
   it('from N stalled rounds, every round start: each player stack over STORM_MIN loses a fifth, never the last', () => {
     let s = game({ stallStorm: 2 });
     const events: GameEvent[] = [];
-    s = passRound(s, events); // 1 stalled round: no storm yet
+    s = passRound(s, events);
     expect(storms(events)).toHaveLength(0);
-    // Round 2: big stacks, one at the threshold (spared).
     s = passTurn(s, events);
     s = passTurn(s, events);
     s = place(s, events);
@@ -90,28 +85,24 @@ describe('stall reliever step 2: the storm wears down big stacks (stallStorm)', 
     const storm = storms(r.events);
     expect(storm).toHaveLength(1);
     expect(storm[0].rounds).toBe(2);
-    // The storm comes at the round's start, before the first turn of the new round.
     expect(r.events.findIndex((e) => (e as AnyGameEvent).type === 'storm')).toBeLessThan(r.events.findIndex((e) => e.type === 'turn_started'));
     expect(storm[0].losses[owned[0]]).toBe(5);
     expect(storm[0].losses[owned[2]]).toBe(2);
     expect(storm[0].losses).not.toHaveProperty(owned[1]);
-    // Exactly the stacks over STORM_MIN, each down by floor(20%) (the new turn's reinforcements are not placed yet).
     for (const [t, was] of Object.entries(before)) {
       const hit = !!was.owner && was.armies > STORM_MIN;
       expect(storm[0].losses[t] ?? 0, t).toBe(hit ? Math.floor(was.armies * 0.2) : 0);
       expect(s.territories[t].armies, t).toBe(was.armies - (storm[0].losses[t] ?? 0));
     }
     expect(stallOf(s)?.stormRound).toBe(3);
-    // It repeats every stalled round ...
     s = passRound(s, events);
     expect(storms(events).map((e) => e.rounds)).toEqual([2, 3]);
-    // ... until a capture resets the count and stops it.
     s = conquer(s, events);
     expect(stallOf(s)).toEqual({ lastCaptureRound: 4 });
-    for (let i = 0; i < 3; i++) s = passTurn(s, events); // the rest of round 4
-    s = passRound(s, events); // round 5 played: 1 stalled round
+    for (let i = 0; i < 3; i++) s = passTurn(s, events);
+    s = passRound(s, events);
     expect(storms(events)).toHaveLength(2);
-    s = passRound(s, events); // round 6 played: 2, the storm is back
+    s = passRound(s, events);
     expect(storms(events).map((e) => e.rounds)).toEqual([2, 3, 2]);
   });
 
@@ -135,7 +126,7 @@ describe('stall relievers, the end: a stalled game is decided on standing (stall
   it('is due stallEnd rounds after the last reliever came on; endInStalemate ends it on standing', () => {
     let s = game({ stallStorm: 2, stallEnd: 2 });
     for (let r = 0; r < 3; r++) s = passRound(s);
-    expect(stalemateDue(s)).toBe(false); // 3 stalled: storm since 2, the end at 2 + 2
+    expect(stalemateDue(s)).toBe(false);
     expect(() => endInStalemate(s)).toThrow();
     s = passRound(s);
     expect(stalemateDue(s)).toBe(true);
@@ -146,8 +137,7 @@ describe('stall relievers, the end: a stalled game is decided on standing (stall
     expect(over).toEqual({ type: 'game_over', winner: stalemate.standing[0], reason: 'stalemate' });
     expect(state).toMatchObject({ phase: 'finished', winner: stalemate.standing[0], currentPlayer: null, finishedAt: 123, version: s.version + 1 });
     expect(stallOf(state)?.stalemate).toEqual({ round: s.round, standing: stalemate.standing, rolls: stalemate.rolls });
-    expect(s.phase).not.toBe('finished'); // pure
-    // Standing: territories first, then armies.
+    expect(s.phase).not.toBe('finished');
     const held = (p: string) => Object.values(s.territories).filter((t) => t.owner === p).length;
     const armies = (p: string) => Object.values(s.territories).filter((t) => t.owner === p).reduce((n, t) => n + t.armies, 0);
     for (let i = 1; i < stalemate.standing.length; i++) {
@@ -155,7 +145,6 @@ describe('stall relievers, the end: a stalled game is decided on standing (stall
       expect(held(a) > held(b) || (held(a) === held(b) && armies(a) >= armies(b))).toBe(true);
     }
     expect(() => applyAction(state, 'a', { type: 'end_turn' })).toThrow();
-    // Seeded: the same state always ends the same way.
     expect(endInStalemate(s, [], 123)).toEqual(endInStalemate(s, [], 123));
   });
 
@@ -163,7 +152,7 @@ describe('stall relievers, the end: a stalled game is decided on standing (stall
     expect(stalemateRound({ fogOfWar: true, stallFogLift: 3, stallEnd: 1 } as GameOptions)).toBe(4);
     expect(stalemateRound({ fogOfWar: false, stallFogLift: 3, stallEnd: 1 } as GameOptions)).toBe(1);
     expect(stalemateRound({ stallEnd: 2 } as GameOptions)).toBe(2);
-    expect(stalemateRound({ fogOfWar: true, stallFogLift: 3, stallStorm: 5, stallEnd: 5 } as GameOptions)).toBe(10); // tournaments
+    expect(stalemateRound({ fogOfWar: true, stallFogLift: 3, stallStorm: 5, stallEnd: 5 } as GameOptions)).toBe(10);
     expect(stalemateRound({ stallStorm: 5 } as GameOptions)).toBeNull();
     let s = game({ stallEnd: 2 });
     s = passRound(s);
@@ -181,14 +170,12 @@ describe('the storm and the end are off by default and leave other games bit-ide
       for (let r = 0; r < 12; r++) s = passRound(s, events);
       return { s, events };
     };
-    // Off (fog or not): none of the three stall options is a key, and no stall state appears.
     for (const opts of [{}, { fogOfWar: true }]) {
       const { s } = run(opts);
       for (const key of ['stallFogLift', 'stallStorm', 'stallEnd']) expect(s.options, key).not.toHaveProperty(key);
       expect(s).not.toHaveProperty('stall');
       expect(s).not.toHaveProperty('fogLifted');
     }
-    // A capture with only stallEnd on is recorded (the counter runs for any reliever).
     let only = game({ stallEnd: 3 });
     only = passRound(only);
     only = conquer(only);

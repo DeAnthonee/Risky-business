@@ -108,7 +108,6 @@ async function main() {
     const out: StartPosition[] = [];
     let records = 0;
     for (const f of files) {
-      // The server's archive gzips its records (.json.gz); older ones, and copies, are plain JSON.
       const raw = readFileSync(f);
       const r = JSON.parse((f.endsWith('.gz') ? gunzipSync(raw) : raw).toString('utf8')) as GameRecord;
       if (r.format !== RECORD_FORMAT) continue;
@@ -161,7 +160,6 @@ async function main() {
       if (!options.maxPlayers) fail('--agents split:... needs the table size as maxPlayers in --options');
       split = { shares, seats: options.maxPlayers };
     }
-    /** Ratio scenario of game i (seed s), kept for the summary's per-share results. */
     const splits = new Map<number, SplitPosition>();
     const agents = positions || split ? stageAgents! : list(lead);
     const games = intArg(values.games, 'games', 100);
@@ -191,7 +189,6 @@ async function main() {
     });
     process.stderr.write('\n');
     const winsBySeat = positions || split ? [] : agents.map((_, s) => results.filter((r) => r.winner === s).length);
-    // ratio scenarios: how each share did (the survivor holding share j at the start), whoever played it
     const byShare = split?.shares.map((share, j) => {
       const rows = results.map((r) => ({ r, q: splits.get(r.index)!.survivors[j] }));
       return { share, wins: rows.filter(({ r, q }) => r.winner === q).length, meanPlacement: Math.round((rows.reduce((a, { r, q }) => a + r.placement[q], 0) / rows.length) * 100) / 100 };
@@ -229,11 +226,9 @@ async function main() {
       minGames: intArg(values['min-games'], 'min-games', DEFAULT_PROMOTION.minGames),
       threshold: values.threshold === undefined ? DEFAULT_PROMOTION.threshold : Number(values.threshold),
     };
-    // NaN would make every `score < threshold` check false and silently skip the rule.
     if (!Number.isFinite(rule.threshold) || rule.threshold < 0 || rule.threshold > 1) fail('--threshold must be a number between 0 and 1');
     if (resolveAgent(values.candidate).id === resolveAgent(bestId).id) fail('--candidate and --best are the same version');
     const players = intArg(values.players, 'players', 2);
-    // Seats alternate between the two versions, so an odd table gives one of them more seats in every game.
     if (players < 2 || players % 2 !== 0) fail('--players must be an even number (2, 4, ...) for a ladder match');
     let done = 0;
     const result = await runMatch({
@@ -263,7 +258,6 @@ async function main() {
   fail(cmd ? `Unknown command "${cmd}"` : 'No command given');
 }
 
-/** Record files under a path: the file itself, or every .json / .json.gz below a folder (an archive's games/), sorted. */
 function recordFiles(path: string): string[] {
   if (!statSync(path).isDirectory()) return [path];
   return readdirSync(path, { recursive: true, encoding: 'utf8' })

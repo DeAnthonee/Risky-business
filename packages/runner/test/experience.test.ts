@@ -25,7 +25,6 @@ describe('persistent personality and rivalries',()=>{
       state=await readExperience(dir,input.id);
       expect(state.relationships['league/ahri']).toMatchObject({meetings:2,rapport:-17,winsAgainst:1,lossesAgainst:1,aheadFinishes:1,behindFinishes:1});
       expect(state.playstyle).toContain('reserves');
-      // An offer that timed out without acceptance must not build trust.
       await updateExperience({...input,gameId:'G3',deals:[{...input.deals[0],accepted:false,status:'expired'}],llm:null});
       expect((await readExperience(dir,input.id)).relationships['league/ahri'].rapport).toBe(-17);
     } finally {await rm(dir,{recursive:true,force:true});}
@@ -69,7 +68,6 @@ describe('persistent personality and rivalries',()=>{
       });
       expect(state.relationships['watcher:deanthonee'].facts[0].text).toContain('Break the stalemate in Asia!');
       expect(state.relationships['watcher:deanthonee'].impressions[0].text).toContain('coalition plays');
-      // Even when filtering by a specific opponent set, recognized Watchers are included in describeExperience
       const desc = describeExperience(state, new Set(['league/zed']));
       expect(desc).toContain('DeAnthonee (watcher:deanthonee, watcher): rapport 0/100; watched 1 games.');
       expect(desc).toContain('coalition plays');
@@ -94,11 +92,9 @@ describe('persistent personality and rivalries',()=>{
         log: () => {},
       });
       const state = await readExperience(dir, 'league/shen');
-      // Ahri sent camaraderie (+10) and alliance (+5) = +15 rapport
       expect(state.relationships['league/ahri'].rapport).toBe(15);
       expect(state.relationships['league/ahri'].facts.some(f => f.text.includes('Diplomatic pings from Ahri') && f.text.includes('camaraderie') && f.text.includes('alliance offer'))).toBe(true);
 
-      // Zed sent anger (-15) and taunt (-10) = -25 rapport
       expect(state.relationships['league/zed'].rapport).toBe(-25);
       expect(state.relationships['league/zed'].facts.some(f => f.text.includes('Diplomatic pings from Zed') && f.text.includes('anger') && f.text.includes('taunt'))).toBe(true);
     } finally {await rm(dir,{recursive:true,force:true});}
@@ -120,7 +116,6 @@ describe('persistent personality and rivalries',()=>{
         log: () => {},
       });
       const state = await readExperience(dir, 'league/shen');
-      // alliance (+5) - backstab penalty (-25) = -20
       expect(state.relationships['league/ahri'].rapport).toBe(-20);
       expect(state.relationships['league/ahri'].facts.some(f => f.text.includes('pinged alliance but eliminated me (backstab)'))).toBe(true);
     } finally {await rm(dir,{recursive:true,force:true});}

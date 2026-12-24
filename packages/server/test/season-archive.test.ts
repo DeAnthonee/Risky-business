@@ -7,7 +7,6 @@ import { Store } from '../src/store.js';
 import { createRiskServer } from '../src/app.js';
 import { SeasonKeyGuard, sameSecret } from '../src/season-key.js';
 
-// Test values only (never a real key).
 const KEY = 'test-season-key';
 const ADMIN = 'test-admin-token';
 const dirs: string[] = [];
@@ -91,12 +90,10 @@ describe('archive the season from the site (RISK_SEASON_KEY)', () => {
     const first = new SeasonKeyGuard(KEY, { perIp: 3, global: 20, lockMs: 60_000 }, () => now, file);
     for (let i = 0; i < 3; i++) first.check('10.1.1.1', 'nope');
     expect(first.check('10.1.1.1', KEY)).toMatchObject({ ok: false, status: 429 });
-    // A new guard (a restarted server) reads the same file: still locked, even with the right password.
     const second = new SeasonKeyGuard(KEY, { perIp: 3, global: 20, lockMs: 60_000 }, () => now, file);
     expect(second.check('10.1.1.1', KEY)).toMatchObject({ ok: false, status: 429 });
     now += 60_001;
     expect(second.check('10.1.1.1', KEY)).toEqual({ ok: true });
-    // The file never holds the password or a guess.
     expect(readFileSync(file, 'utf8')).not.toMatch(/nope|test-season-key/);
   });
 

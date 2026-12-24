@@ -3,54 +3,27 @@ import type { GameRoom, Store } from './store.js';
 import type { TournamentMatch, TournamentSnapshot } from './tournaments.js';
 import { excitementScore, pickFollow, type Excitement, type FollowState } from './excitement.js';
 
-/**
- * The tournament feed (orchestration PR 9): live summaries of a tournament's current tables for its watchers, over the
- * WebSocket, in the shape the client's tournament page draws (TableSnapshot in Inception.tsx). Each table is sent at
- * most every `FEED_TABLE_MS` (2 updates a second; the last change of a burst always arrives), with its excitement
- * score (excitement.ts) and the server's pick of the table to follow, so every watcher who turns "Follow the action"
- * on sees the same table.
- *
- * It is built from each table's public spectator view and carries names but no player-type labels. A socket that
- * sends an entrant token of the tournament is refused, but that check is cosmetic: an entrant can subscribe without
- * one and see every table, including their own fog table, as any spectator can (hardening #2). One hub per watched
- * tournament builds every message once and writes the same string to each of its sockets.
- */
-
 export const FEED_TABLE_MS = 500;
-/** How far back a table's events count for its excitement (the longest signal window is 30 s). */
 const RECENT_MS = 30_000;
 
 export interface FeedTable {
-  /** Nested: the table's index in resolveNest(spec) order (the tournament view's nodes); null for a knockout. */
   node: number | null;
   gameId: string;
   version: number;
   round: number;
   status: 'waiting' | 'playing' | 'finished' | 'decided';
-  /** Seat order; `owners` and `leader` index into it. */
   players: { name: string; color: string; alive: boolean }[];
-  /** Owner of each territory, in getMap(map).territoryIds order, as an index into `players` (null: nobody or a blizzard). */
   owners: (number | null)[];
-  /** Armies on each territory, in the same order as `owners` (null where the view hides it). */
   armies: (number | null)[];
-  /**
-   * The table's latest battle in the last 30 s, as indexes into the map's territoryIds, with its time (absolute ms);
-   * null when none, or when either side is hidden in the view.
-   */
   lastAttack: { from: number; to: number; at: number } | null;
-  /** Index into `players`: the winner once finished or decided, else the leader (territories, then armies). */
   leader: number | null;
-  /** The tournament's last table. */
   final: boolean;
   excitement: { score: number; why: string | null; signals: Excitement['signals'] };
 }
 
 export interface FeedRound {
-  /** The round number, 1-based. */
   n: number;
-  /** When the round ends at the latest (absolute ms; nested only), else null. */
   deadline: number | null;
-  /** Tables finished so far, and how many the round needs before the rest are decided on standing. */
   finished: number;
   needed: number;
 }
@@ -61,7 +34,6 @@ export interface FeedFollow {
   caption: string;
 }
 
-/** Nested: [round][index] → node index, walking the plan breadth-first from the final like planToNest. */
 export function nodeIndex(t: Pick<TournamentSnapshot, 'nested'>): Map<string, number> {
   const plan = t.nested?.plan;
   const out = new Map<string, number>();
@@ -79,11 +51,9 @@ export function nodeIndex(t: Pick<TournamentSnapshot, 'nested'>): Map<string, nu
 function isFinal(t: TournamentSnapshot, round: number): boolean {
   const planned = t.nested?.plan?.rounds?.length;
   if (planned) return round === planned;
-  // A knockout: a round with a single table is the final.
   return (t.rounds[round - 1]?.matches.filter((x) => x.gameId).length ?? 0) === 1;
 }
 
-/** One table's summary from its room's spectator view. */
 export function tableSummary(t: TournamentSnapshot, round: number, m: TournamentMatch, room: GameRoom, now = Date.now(), nodes = nodeIndex(t)): FeedTable {
   const view = room.view(null);
   const final = isFinal(t, round);
@@ -100,11 +70,9 @@ export function tableSummary(t: TournamentSnapshot, round: number, m: Tournament
   if (leader === null && seats.length)
     leader = seats.map((_, i) => i).sort((a, b) => held(b).length - held(a).length || armies(b) - armies(a) || a - b)[0];
   const status: FeedTable['status'] = m.status === 'decided' ? 'decided' : m.status === 'finished' || m.status === 'abandoned' ? 'finished' : view.phase === 'lobby' ? 'waiting' : 'playing';
-  // The last 30 s of history, walked back from the end (a long game's history is never scanned in full).
   const recent = [];
   for (let i = room.history.length - 1; i >= 0 && now - room.history[i].at <= RECENT_MS; i--) recent.push(room.history[i]);
   const ex = excitementScore(view, recent, now, { final });
-  // The newest battle in that window (recent is newest first), if both sides are visible to spectators.
   let lastAttack: FeedTable['lastAttack'] = null;
   const index = new Map(ids.map((id, k) => [id, k]));
   for (const h of recent) {
@@ -135,12 +103,10 @@ function roundClock(t: TournamentSnapshot): FeedRound | null {
   if (!r) return null;
   const tables = r.matches.filter((m) => m.gameId);
   const finished = r.matches.filter((m) => m.status === 'finished' || m.status === 'bye').length;
-  // Every table must finish (or be decided after the deadline's last lap): no early close on a share since 2026-10-22.
   const needed = r.matches.length;
   return { n: r.round, deadline: r.deadline ?? null, finished: Math.min(finished, r.matches.length), needed: tables.length ? needed : 0 };
 }
 
-/** A watcher's socket. `send` returns false when it skipped the message because the socket is backed up. */
 export interface FeedSocket {
   send(json: string): boolean;
 }
@@ -156,7 +122,6 @@ interface Watched {
   summary: FeedTable;
 }
 
-/** The feed of one tournament: its current round's tables, watched while anyone subscribes. */
 class TournamentHub {
   sockets = new Set<Socket>();
   private watched = new Map<string, Watched>();
@@ -178,7 +143,6 @@ class TournamentHub {
     return this.store.tournaments.get(this.id);
   }
 
-  /** The table to follow, picked once for every watcher (pickFollow: stay 20 s, switch for +15 or when a table ends). */
   private followPick(now: number): FeedFollow | null {
     const candidates = [...this.watched.values()].map((w) => ({
       tableId: w.room.id,
@@ -199,7 +163,6 @@ class TournamentHub {
     return JSON.stringify({ type: 'tournament_tables', tournamentId: t.id, version: this.version, full, round: roundClock(t), tables, follow: this.followPick(now) });
   }
 
-  /** Everything a new watcher needs: the bracket, then every current table. */
   snapshot(): string[] {
     const t = this.tournament();
     if (!t) return [JSON.stringify({ type: 'tournament_closed', tournamentId: this.id })];
@@ -209,10 +172,6 @@ class TournamentHub {
     ];
   }
 
-  /**
-   * Updates are per-table deltas, so a socket that skipped one (backed up) is stale: it gets no more deltas, and the
-   * next time a message goes out and it has drained, it gets the whole feed again (bracket and every table) instead.
-   */
   private stale = new Set<Socket>();
 
   private broadcast(json: string) {
@@ -228,7 +187,6 @@ class TournamentHub {
     this.stale.delete(socket);
   }
 
-  /** The bracket changed (a table settled, a round began): watch the current round's tables and send the news. */
   private refresh(send = true) {
     const t = this.tournament();
     if (!t) {
@@ -245,7 +203,7 @@ class TournamentHub {
       const w = this.watched.get(gameId);
       if (w) {
         w.m = m;
-        w.summary = tableSummary(t, round, m, w.room, now, nodes); // its status may have changed
+        w.summary = tableSummary(t, round, m, w.room, now, nodes);
         continue;
       }
       if (!room || room.closed) continue;
@@ -260,7 +218,6 @@ class TournamentHub {
     this.broadcast(this.message([...this.watched.values()].map((x) => x.summary), true, now));
   }
 
-  /** A table moved: send it now, or once FEED_TABLE_MS has passed since its last update (coalescing a burst). */
   private tableChanged(gameId: string) {
     const w = this.watched.get(gameId);
     if (!w || w.timer) return;
@@ -293,16 +250,11 @@ class TournamentHub {
   }
 }
 
-/** Every watched tournament's hub; a hub lives while it has a socket. */
 export class TournamentFeeds {
   private hubs = new Map<string, TournamentHub>();
 
   constructor(private store: Store) {}
 
-  /**
-   * Subscribe a spectator socket. Returns the first messages to send (the bracket and every table), or an error:
-   * unknown tournament, or a token belonging to one of its entrants (the feed is for spectators only).
-   */
   subscribe(tournamentId: string, socket: Socket, token?: string): { ok: true; first: string[] } | { ok: false; error: string } {
     const t = this.store.tournaments.get(tournamentId);
     if (!t) return { ok: false, error: 'Tournament not found' };

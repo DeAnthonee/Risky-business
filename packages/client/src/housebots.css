@@ -1,5 +1,3 @@
-/* "The House" on the home page (components/HouseBots.tsx): the server's own bots, a show piece. It carries its own
-   colours (an ink card, cream text), so it reads the same on the cream page and in any colour scheme. */
 .house {
   --house-ink: #0d0d10;
   --house-cream: #fff3e0;

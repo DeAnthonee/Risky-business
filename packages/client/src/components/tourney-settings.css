@@ -1,4 +1,3 @@
-/* ---------- Recurring tournaments settings (?admin=schedule): layout only; the look is the tournament page's pieces. ---------- */
 .tourney-settings-page .home-actions {
   grid-template-columns: 1fr;
   margin-bottom: 16px;

@@ -3,11 +3,6 @@ import { api, type PlayerInfo } from '../api';
 import { getPlayerKey, savePlayerKey } from '../session';
 import './player-key.css';
 
-/**
- * "Get a key" (?player=1): register a player name and get its player key (shown once), kept on this browser and sent
- * as X-Player-Key when you take a seat, so your games count toward one player on the leaderboard. With a key here:
- * who you play as, a new key (rotate), and "forget the key on this browser". How agents use their key is explained.
- */
 export function PlayerKeyPage({ onBack }: { onBack: () => void }) {
   const [stored, setStored] = useState<string | null>(() => getPlayerKey());
   const [me, setMe] = useState<PlayerInfo | null>(null);
@@ -76,7 +71,6 @@ export function PlayerKeyPage({ onBack }: { onBack: () => void }) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      /* the key stays selectable */
     }
   };
 

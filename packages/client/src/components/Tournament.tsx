@@ -16,7 +16,6 @@ const STATUS_LABEL: Record<TournamentView['status'], string> = {
   finished: 'Finished',
 };
 
-/** A tournament bracket: join while it is open, then play your table or watch any table, round by round. */
 export function Tournament({
   id,
   name,
@@ -36,12 +35,9 @@ export function Tournament({
   const [t, setT] = useState<TournamentView | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // The host's start: this browser's host token (from the create form), or a hosting code from anywhere.
   const hostToken = getHostToken(id);
   const [code, setCode] = useState('');
-  // The host bar's live entrants (HostEntrants shares what it fetches), for the seat count beside Start now.
   const [hostView, setHostView] = useState<HostEntrantsView | null>(null);
-  // Nested: a click on an entrant's name asks the Map tab's globe to find their table (the count makes repeats fire).
   const [pick, setPick] = useState<{ id: string; seq: number } | null>(null);
   const findEntrant = (entrantId: string) => setPick((p) => ({ id: entrantId, seq: (p?.seq ?? 0) + 1 }));
   const start = async () => {
@@ -57,7 +53,6 @@ export function Tournament({
     }
   };
 
-  // Follow the bracket with a long-poll: it returns as soon as anything changes.
   useEffect(() => {
     let alive = true;
     let version = -1;
@@ -71,7 +66,6 @@ export function Tournament({
           setErr(null);
         } catch (e) {
           if (!alive) return;
-          // A stale entrant token (another server, a deleted tournament): drop it and look as a visitor.
           if (token && e instanceof ApiError && e.status === 400) {
             saveEntrantToken(id, null);
             setToken(null);
@@ -94,7 +88,6 @@ export function Tournament({
     setBusy(true);
     setErr(null);
     try {
-      // A player key first, unless this browser has one: the setup prompt hands it to the player's AI.
       if (wantKey && !getPlayerKey()) {
         const p = await api.registerPlayer(name.trim());
         if (p.key) savePlayerKey(p.key);
@@ -103,11 +96,9 @@ export function Tournament({
       saveEntrantToken(id, r.token);
       setToken(r.token);
       setT(r.tournament);
-      // Shown once: the key and seat code with the setup prompt for the player's AI (a failure here never undoes the join).
       try {
         setSetup(await api.tournamentSetup(id, r.token, Intl.DateTimeFormat().resolvedOptions().timeZone));
       } catch {
-        /* the seat is saved anyway; the page shows it */
       }
     } catch (e) {
       setErr((e as Error).message);
@@ -133,8 +124,6 @@ export function Tournament({
   const you = t.you;
   const mapName = MAPS[t.map as keyof typeof MAPS]?.name ?? t.map;
   const nested = t.format === 'nested';
-  // The host controls (Start now, who joined) sit above every view of a registering tournament: for this browser's host
-  // token, or for anyone in open mode (testing, no hosting codes), so another window or Incognito can still start it.
   const canHost = !!hostToken || !!t.openMode;
   const hostBar = t.status === 'registering' && !t.scheduled && canHost;
 
@@ -304,7 +293,6 @@ export function Tournament({
   );
 }
 
-/** A scheduled tournament's wait: a live countdown to the start, and to check-in until it opens. */
 function StartClock({ scheduled }: { scheduled: NonNullable<TournamentView['scheduled']> }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {

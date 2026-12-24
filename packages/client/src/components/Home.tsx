@@ -11,7 +11,6 @@ import { pickLiveGame } from './AutoAdvance';
 import { QuickPlay } from './QuickPlay';
 
 const TITLE = 'Risky Business';
-/** Ransom-note letter styles and tilts, cycled through the title so every letter looks cut from a different page. */
 const CUTS = ['cut-ink', 'cut-paper', 'cut-red', 'cut-orange', 'cut-paper', 'cut-ink', 'cut-red'];
 const TILTS = [-6, 4, -3, 7, -5, 2, -8, 5, -2, 6, -4, 3, -7, 4];
 
@@ -35,7 +34,6 @@ function RansomTitle() {
   );
 }
 
-/** Rooms you can sit down in come first, then games being played, then finished ones. */
 const phaseOrder = (g: GameSummary) => (g.joinable ? 0 : g.phase === 'finished' ? 2 : 1);
 
 function GameTicket({
@@ -119,7 +117,6 @@ export function Home({
   setName: (n: string) => void;
   onEnter: (s: Session) => void;
   onSpectate: (gameId: string) => void;
-  /** Opt in to the auto-spectate live stream (moves on to the next live game when one ends). */
   onAutoSpectate: () => void;
   onOpenTournament: (id: string) => void;
 }) {
@@ -182,7 +179,6 @@ export function Home({
     });
 
   const hasName = !!name.trim();
-  // A key saved on this browser: the button opens it ("Your player key") instead of offering a new one.
   const hasPlayerKey = !!getPlayerKey();
   const openTournaments = tournaments
     .filter((t) => t.status !== 'finished')
@@ -195,7 +191,6 @@ export function Home({
   const sorted = [...games].sort((a, b) => phaseOrder(a) - phaseOrder(b) || b.updatedAt - a.updatedAt);
   const live = games.filter((g) => g.phase !== 'lobby' && g.phase !== 'finished').length;
   const waiting = games.filter((g) => g.joinable).length;
-  // A finished room stays up for a while: its final board can be opened from the match history.
   const finishedRooms = new Set(games.filter((g) => g.phase === 'finished').map((g) => g.id));
 
   return (
@@ -260,7 +255,6 @@ export function Home({
         </div>
       </section>
 
-      {/* Tournaments first (owner's request): host or find one, the next scheduled one, The House, then the list. */}
       <div className="home-headline">
         <div className="tourney-entry" role="group" aria-label="Tournaments">
           <button className="primary" onClick={() => window.location.assign('?host=1')} title="Set up a tournament: seats, Zergs, boards, and a preview of the rounds">
@@ -380,9 +374,7 @@ export function OptionsForm({
   options: Partial<GameOptions>;
   onChange: (o: Partial<GameOptions>) => void;
   disabled?: boolean;
-  /** Players seated so far (in a lobby); the preview's starting armies use it. Defaults to the seat count. */
   players?: number;
-  /** Pick the map from a grid of board silhouettes instead of a dropdown. */
   mapTiles?: boolean;
 }) {
   const map = getMap(options.map ?? 'classic');
@@ -411,7 +403,6 @@ export function OptionsForm({
           <label>
             Map
             <select disabled={disabled} value={options.map ?? 'classic'} onChange={(e) => pickMap(e.target.value as GameOptions['map'])}>
-              {/* A lobby saved on a legacy or generated board (not offered in MAP_IDS) still shows its map. */}
               {(options.map && !(MAP_IDS as string[]).includes(options.map) ? [...MAP_IDS, options.map] : MAP_IDS).map((id) => (
                 <option key={id} value={id} disabled={!(MAP_IDS as string[]).includes(id)}>
                   {getMap(id).name} · up to {getMap(id).maxPlayers} players

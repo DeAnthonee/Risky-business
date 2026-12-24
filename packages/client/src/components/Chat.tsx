@@ -2,23 +2,12 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { GameConnection } from '../useGame';
 import { getName, setName } from '../session';
 
-/**
- * Game chat. Seated players post under their seat and can whisper to one other player (only the two of
- * them and spectators see it); spectators post under a display name of their choosing (remembered in
- * this browser), their messages are marked as coming from the crowd, and they can whisper to any player
- * (that player and the other spectators see it).
- */
 interface Mentionable {
   id: string;
   name: string;
   color: string;
 }
 
-/**
- * Returns a function that splits a chat message so each player it names (whole word, any case, with or
- * without "@") can be drawn in that player's colour, and @all / @everyone / @everybody pings everyone.
- * Longer names win, so "Bot 12" isn't read as "Bot 1".
- */
 function mentioner(players: Mentionable[], you: string | null): (text: string) => ReactNode[] {
   const named = players.filter((p) => p.name.trim()).sort((a, b) => b.name.length - a.name.length);
   const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -103,7 +92,6 @@ export function Chat({ conn, canSend, spectator }: { conn: GameConnection; canSe
           <div
             key={m.id}
             className={`chat-msg${m.spectator ? ' spectator' : ''}${m.to ? ' whisper' : ''}`}
-            // Tap a whisper you received to whisper back.
             onClick={m.to && m.to === conn.you && m.playerId ? () => setTo(m.playerId!) : undefined}
             title={m.to ? (m.to === conn.you ? (m.playerId ? 'Whisper: tap to whisper back' : 'Whisper from a spectator: hidden from the other players') : 'Whisper: hidden from the other players') : undefined}
           >

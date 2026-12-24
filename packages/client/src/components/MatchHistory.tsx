@@ -3,7 +3,6 @@ import { MAPS } from '@risk/engine';
 import { api, type MatchSummary } from '../api';
 import { CharacterName } from './Profiles';
 
-/** "just now", "12m ago", "3h ago", "2d ago", then the date. */
 function ago(at: number, now: number): string {
   const s = Math.max(0, Math.round((now - at) / 1000));
   if (s < 60) return 'just now';
@@ -18,10 +17,8 @@ function duration(ms: number): string {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-/** The leaderboard key the server ranks a seat under (see /games/:id/players/:player/profile). */
 const profileKey = (p: MatchSummary['players'][number]) => p.characterId ?? `${p.isBot ? 'bot' : 'player'}:${p.name.trim().toLowerCase()}`;
 
-/** Finished games, newest first, beside the leaderboard. `openRooms` are rooms still on the server, which can be watched. */
 export function MatchHistory({ openRooms, onWatch }: { openRooms: Set<string>; onWatch: (gameId: string) => void }) {
   const [games, setGames] = useState<MatchSummary[]>([]);
   const [enabled, setEnabled] = useState(true);
@@ -67,7 +64,6 @@ export function MatchHistory({ openRooms, onWatch }: { openRooms: Set<string>; o
       {!!games.length && (
         <ol className="matches">
           {games.map((g) => {
-            // Places are numbered by finishing order among the seats (a record's placings can count a Neutral).
             const seats = [...g.players].sort((a, b) => (a.place ?? 99) - (b.place ?? 99));
             const winner = seats.find((p) => p.id === g.winner.id);
             return (

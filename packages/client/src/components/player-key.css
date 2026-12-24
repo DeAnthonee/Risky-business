@@ -1,4 +1,3 @@
-/* ---------- Player key page (?player=1): layout only; the look is the tournament page's pieces. ---------- */
 .player-key-page .home-actions {
   grid-template-columns: 1fr;
   margin-bottom: 24px;

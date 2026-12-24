@@ -1,11 +1,8 @@
-// "Next tournament" on the home page: the server's scheduled nested tournament (GET /api/tournaments/next), with a
-// countdown, the sign-up count and Join / Watch. Hidden when the server has no schedule (docs/tournaments.md).
 import { useEffect, useRef, useState } from 'react';
 import { api, type NextTournament } from '../api';
 
 const REFRESH_MS = 15_000;
 
-/** A clock countdown: "12:34", or "1:02:03" past an hour; "0:00" once it is time. */
 export function countdown(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(s / 3600);
@@ -14,7 +11,6 @@ export function countdown(ms: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
-/** The viewer's own local time with its zone ("11:03 PM PDT"); the weekday too when it is not today. */
 const at = (ms: number, now = Date.now()) =>
   new Date(ms).toLocaleString(undefined, {
     ...(new Date(ms).toDateString() === new Date(now).toDateString() ? {} : { weekday: 'short' }),
@@ -23,7 +19,6 @@ const at = (ms: number, now = Date.now()) =>
     timeZoneName: 'short',
   });
 
-/** One line on what the style plays like, under its name. */
 function styleLine(next: NonNullable<NextTournament['next']>): string | null {
   if (next.style === '1v1') return 'Head to head: two seats a table, winners move on.';
   if (next.style === 'mega') return 'One game, everyone at the same table, on the Mega Earth globe.';
@@ -36,7 +31,6 @@ export function NextTournamentCard({ onOpen }: { onOpen: (id: string) => void })
   const [info, setInfo] = useState<NextTournament | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
-  // Past the start, the card rolls on to the next slot by itself (once per slot, not every second).
   const rolled = useRef<number | null>(null);
   const loadRef = useRef<() => void>(() => {});
   useEffect(() => {

@@ -3,7 +3,6 @@ import { getMap, type GameView, type RankingRow } from '@risk/engine';
 import { API } from '../api';
 import { CharacterName, type Whisper } from './Profiles';
 
-/** Where the card sits over the board and how big it is (remembered in this browser). */
 interface Layout {
   x: number | null;
   y: number | null;
@@ -20,7 +19,6 @@ function loadLayout(): Layout {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
     if (saved && typeof saved === 'object') return { ...DEFAULT_LAYOUT, ...saved };
   } catch {
-    /* storage unavailable or corrupt: use the default spot */
   }
   return DEFAULT_LAYOUT;
 }
@@ -28,11 +26,9 @@ function saveLayout(layout: Layout) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
   } catch {
-    /* storage unavailable: keep it for this visit only */
   }
 }
 
-/** Ranking rows by player id for this game; refetched when the turn passes or the game ends. */
 function useRanking(gameId: string, playerId: string | null, refreshKey: string) {
   const cache = useRef(new Map<string, RankingRow>());
   const [row, setRow] = useState<RankingRow | null>(null);
@@ -56,11 +52,6 @@ function useRanking(gameId: string, playerId: string | null, refreshKey: string)
   return { row, error };
 }
 
-/**
- * A floating card over the board for the player whose turn it is (the winner once the game ends):
- * this game's numbers plus their leaderboard standing. Drag it by its header, resize it from the
- * bottom-right corner, fold it down to the header; where it sits is remembered in this browser.
- */
 export function PlayerCard({ view, gameId, you, whisperTo }: { view: GameView; gameId: string; you: string | null; whisperTo: (id: string) => Whisper | undefined }) {
   const finished = view.phase === 'finished';
   const subjectId = finished ? view.winner : view.currentPlayer;
@@ -78,7 +69,6 @@ export function PlayerCard({ view, gameId, you, whisperTo }: { view: GameView; g
     saveLayout(next);
   };
 
-  // Keep the card on the board, between the top bar and the action bar: on first show (default spot: top right) and when the window resizes.
   const bounds = () => {
     const el = card.current;
     const parent = el?.offsetParent as HTMLElement | null;
@@ -110,7 +100,6 @@ export function PlayerCard({ view, gameId, you, whisperTo }: { view: GameView; g
     return () => window.removeEventListener('resize', place);
   }, [layout.x, layout.y, layout.collapsed, !!p, maxHeight]);
 
-  // Resizing uses the browser's corner grip; remember the size it ends at.
   useEffect(() => {
     const el = card.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -118,7 +107,6 @@ export function PlayerCard({ view, gameId, you, whisperTo }: { view: GameView; g
     const ro = new ResizeObserver(() => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        // The grip sets an inline height; until it is used the card keeps its natural height.
         const w = Math.round(el.offsetWidth);
         const cur = layoutRef.current;
         const h = cur.collapsed ? cur.h : el.style.height ? Math.round(el.offsetHeight) : null;
@@ -132,7 +120,6 @@ export function PlayerCard({ view, gameId, you, whisperTo }: { view: GameView; g
     };
   }, [!!p]);
 
-  // Dragging by the header (buttons and the name link inside it still click normally).
   const drag = useRef<{ dx: number; dy: number; id: number } | null>(null);
   const onPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest('button, a, input') || !pos) return;
@@ -149,7 +136,6 @@ export function PlayerCard({ view, gameId, you, whisperTo }: { view: GameView; g
     drag.current = null;
     if (pos) update({ x: pos.x, y: pos.y });
   };
-  // Arrow keys move the focused header, for anyone not using a mouse.
   const onKeyDown = (e: ReactKeyboardEvent<HTMLElement>) => {
     const step = e.shiftKey ? 40 : 10;
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
@@ -167,7 +153,6 @@ export function PlayerCard({ view, gameId, you, whisperTo }: { view: GameView; g
   const kills = view.players.filter((x) => x.eliminatedBy === p.id).length;
   const held = (p.zones ?? []).map((z) => map.zoneById[z]).filter(Boolean);
   const micros = held.filter((z) => z.tier === 'micro').length;
-  // Mega Earth's layered bonuses: continents and sections by name, micro zones as a count.
   const continents = [
     ...held.filter((z) => z.tier === 'continent').map((z) => z.name),
     ...p.continents.map((c) => map.continentById[c]?.name ?? c),

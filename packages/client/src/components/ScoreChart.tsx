@@ -1,10 +1,6 @@
 import { useState } from 'react';
 import type { GameView } from '@risk/engine';
 
-/**
- * Who's winning, as a chart. Each living player's "power" is a weighted blend of their share of all
- * armies, territories and income on the board, so the bars add up to 100%.
- */
 export const SCORE_WEIGHTS = { armies: 0.4, territories: 0.3, income: 0.3 } as const;
 const PARTS = [
   { key: 'armies', label: 'Armies', opacity: 1 },
@@ -18,21 +14,16 @@ export interface PlayerScore {
   name: string;
   color: string;
   raw: Record<PartKey, number>;
-  /** Weighted contribution of each part, in percentage points of the whole board. */
   points: Record<PartKey, number>;
   total: number;
-  /** Fog of war hides this player's armies and income from the viewer. */
   hidden: boolean;
-  /** Cards in hand: public even under fog of war. Not part of the power score. */
   cards: number;
 }
 
-/** True when fog of war hides other players' numbers from this viewer (a seated player in a fog game). */
 export function scoresFogged(view: GameView): boolean {
   return view.players.some((p) => p.alive && !p.isNeutral && (p.armyCount === null || p.territoryCount === null));
 }
 
-/** Weights in use: under fog only territory counts are public, so they carry the whole score. */
 export function activeWeights(view: GameView): Record<PartKey, number> {
   return scoresFogged(view) ? { armies: 0, territories: 1, income: 0 } : { ...SCORE_WEIGHTS };
 }
@@ -58,7 +49,6 @@ export function playerScores(view: GameView): PlayerScore[] {
 export function ScoreChart({ view }: { view: GameView }) {
   const [hover, setHover] = useState<string | null>(null);
   if (scoresFogged(view)) {
-    // No ranking under fog, but card counts are public: list them in turn order.
     const order = view.turnOrder.length ? view.turnOrder : view.players.map((p) => p.id);
     const players = order.map((id) => view.players.find((p) => p.id === id)!).filter((p) => p && p.alive && !p.isNeutral);
     return (
@@ -146,7 +136,6 @@ export function ScoreChart({ view }: { view: GameView }) {
   );
 }
 
-/** Cards in hand. Warms up at 3+ (a set is possible) and 4 (one more card forces a trade). */
 function CardBadge({ count }: { count: number }) {
   const level = count >= 4 ? ' full' : count >= 3 ? ' ready' : '';
   return (

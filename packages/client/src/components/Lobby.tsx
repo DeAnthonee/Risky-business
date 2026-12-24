@@ -35,7 +35,6 @@ export function Lobby({ conn, gameId, session, onLeave, onJoin }: { conn: GameCo
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      /* ignore */
     }
   };
 

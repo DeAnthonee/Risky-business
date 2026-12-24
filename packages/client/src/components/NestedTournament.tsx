@@ -20,15 +20,9 @@ function saveFollow(on: boolean) {
   try {
     localStorage.setItem(FOLLOW_KEY, on ? '1' : '0');
   } catch {
-    // Private mode or blocked storage: the switch just isn't remembered.
   }
 }
 
-/**
- * A nested ("Inception") tournament: the round clock, the boards inside boards (zoom in and out), the bracket and the
- * live tables. "Follow the action" is opt-in, off by default, and never offered to a viewer holding a seat in this
- * tournament (README hard rule 10).
- */
 export function NestedTournament({ t, onWatch, pick }: { t: TournamentView; onWatch: (gameId: string) => void; pick?: { id: string; seq: number } | null }) {
   const [tab, setTab] = useState<Tab>('map');
   const sectionRef = useRef<HTMLElement>(null);
@@ -50,8 +44,6 @@ export function NestedTournament({ t, onWatch, pick }: { t: TournamentView; onWa
   }, [feed.tables, nodes]);
   const following = !seated && followOn && feed.live ? feed.follow : null;
 
-  // A click on an entrant's name (the Entrants chips or the host's list): open the Map tab and send the globe to their
-  // table, focused (the viewer clicks Watch table from there). Knocked out: their last table, with a note.
   useEffect(() => {
     if (!pick) return;
     const spot = entrantSpot(t, pick.id);
@@ -67,7 +59,6 @@ export function NestedTournament({ t, onWatch, pick }: { t: TournamentView; onWa
       const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
       sectionRef.current?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
     }
-    // Only a new click acts; the tournament view refreshing does not re-run it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pick?.seq]);
   useEffect(() => {
@@ -114,7 +105,6 @@ export function NestedTournament({ t, onWatch, pick }: { t: TournamentView; onWa
   );
 }
 
-/** "Round 1 · 9 of 17 tables needed · 14:20 left": a round ends when enough tables finish or its deadline passes. */
 function RoundClock({ t }: { t: TournamentView }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -144,7 +134,6 @@ function RoundClock({ t }: { t: TournamentView }) {
   );
 }
 
-/** The tables being played now, the most exciting first (with the live feed), else the tightest. */
 function LiveTables({ t, feed, onWatch }: { t: TournamentView; feed: ReturnType<typeof useTournamentFeed>; onWatch: (gameId: string) => void }) {
   const round = t.rounds.at(-1);
   const playing = (round?.matches ?? []).filter((m) => m.status === 'playing' && m.gameId);

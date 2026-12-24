@@ -70,7 +70,6 @@ export function DicePanel({
 }: {
   battle: BattleEvent;
   rolling: boolean;
-  /** Rolls in a row on this attack; above 1 the panel shows a blitz counter. */
   streak?: number;
   attackerColor: string;
   defenderColor: string;

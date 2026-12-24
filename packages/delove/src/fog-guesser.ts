@@ -4,35 +4,25 @@ import { encodeDecision, fogInputs, makeTraits, seatInput, type Candidate } from
 import type { SeatMemory } from './fog-sampler.js';
 import { NetScorer, seatOrder } from './net-agent.js';
 
-/** The fog guess layout this player reads (fog_guess.py FOG_GUESS_VERSION). */
 export const FOG_GUESS_VERSION = 2;
 const MAX_SLOTS = 10;
 const END_ONLY: Candidate[] = [['end_turn']];
 
-/** One hidden territory's guess: who may own it (player ids) with their probabilities, and the army bins' chances. */
 export interface TerritoryGuess {
   owners: PlayerId[];
   p: number[];
   bins: number[];
 }
 
-/** A whole view's guess: each hidden territory's, and the army bins ([lo, hi] inclusive). */
 export interface FogGuess {
   territories: Map<TerritoryId, TerritoryGuess>;
   armyBins: [number, number][];
 }
 
-/**
- * The learned fog guesser (packages/delove/python/fog_guess.py, docs/delove-fog.md section 4.5): one ONNX call on a
- * seat's view gives, for every hidden territory, a distribution over its owner (the opponents still alive and the
- * Neutral) and over its armies in bins. The fog sampler (fog-sampler.ts) draws from it instead of its hand-written
- * guesses. The view is encoded exactly as the networks see it (seatInput, then fog.ts's seat view with the fog columns).
- */
 export class FogGuesser {
   private readonly net: NetScorer;
   private readonly armyBins: [number, number][];
   private readonly owners: number;
-  /** Memory columns per territory (fog_guess.py MEMORY; 0: a guesser of the current view only). */
   private readonly memory: number;
 
   constructor(readonly path: string) {
@@ -46,17 +36,12 @@ export class FogGuesser {
     this.net = new NetScorer(path);
   }
 
-  /**
-   * The guess for `me`'s view `state` (a state rebuilt by stateFromView; its hidden territories are marked), with what
-   * the seat saw before (`memory`, FogTracker) when the guesser reads it.
-   */
   guess(state: GameState, me: PlayerId, memory?: SeatMemory): FogGuess {
     const map = getMap(state.options.map);
     const T = map.territoryIds.length;
     const seatIds = seatOrder(state);
     const input = seatInput(state, seatIds, me, makeTraits(), END_ONLY);
     const x = fogInputs(encodeDecision(input), map.id, true);
-    // slot k (0 = me, by turn order) -> player id, as encode.ts numbers them
     const order = input.state.order;
     const n = order.length;
     const myPos = order.indexOf(input.seat);
@@ -65,7 +50,6 @@ export class FogGuesser {
     const neutral = state.players.find((p) => p.isNeutral && p.alive)?.id ?? null;
     let territory = x.territory;
     if (this.memory) {
-      // fog_guess.py memory_columns: last-seen owner slot (or the Neutral), seen, log armies, rounds since / 10 (at most 3)
       const slotOf = new Map<PlayerId, number>([...bySlot].map(([k, id]) => [id, k]));
       const neutralId = state.players.find((p) => p.isNeutral)?.id;
       const W = x.territory.length / T;

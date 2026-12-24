@@ -4,16 +4,6 @@ import { hordeOf } from './zerg-branch.js';
 
 type StepPick = (ctx: StepContext) => number;
 
-/**
- * A rollout policy for branch and score at horde tables (docs/zergs.md): Zerg seats (players named after a Zerg agent)
- * play the hand-coded horde bot's move (each seat its own version: zerg@1 or zerg@2, `zergParamsFor`), mapped onto the candidate list; every other seat plays `base` (the branch
- * teacher). So a searching Delove seat foresees the horde ganging up instead of imagining the Zergs as Jacob Sensei.
- * A Zerg move that is not a candidate (a surrender to feed the swarm, an off-list placement) falls back to `base`, or,
- * when that would attack a fellow Zerg, to ending the turn (else the first candidate that doesn't). Once no prey is
- * left the weaker Zergs surrender (not a candidate, so they end their turns in a rollout) and the strongest keeps the
- * table; Zergs never attack each other.
- * Lives outside the mirrored branch.ts: branchAgent takes any StepPick.
- */
 export function hordeRolloutPick(base: StepPick): StepPick {
   return (ctx) => {
     const player = ctx.state.players.find((p) => p.id === ctx.me);

@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# Cycle 7: the range specialists (the owner's plan; packages/delove/README.md "Range specialists"). No new games: three
-# networks fine-tuned from delove@4 on the decisions of cycles 5-6 with that many players alive, then the routed trio
-# (delove-range@1) gated against delove@4. From the repo root:
-#
-#   DELOVE_MODELS=<models> DATA=<data> OUT=<runs>/c7 PYTHON=<venv python> bash packages/delove/scripts/cycles/c7-specialists.sh
-#
-# Steps resume: a trained specialist (its .onnx) and finished gate chunks are kept.
-#
-# RANGE_OBJECTIVES=1: each specialist learns its own objective (train.py --range long|mid|close: points / top 2 with the
-# threat credit / the win, each with range credit) instead of cycle 7's shared points target. Name the run with
-# PREFIX (default c7) and ROUTER (default delove-range@1) so it does not overwrite cycle 7: a direct A/B against
-# cycle 7 on the same games, e.g. PREFIX=c7o ROUTER=delove-range@2 BASE=delove@6 RANGE_OBJECTIVES=1. For newer data,
-# call train.py --range directly (packages/delove/README.md "Range specialists").
 set -euo pipefail
 models=${DELOVE_MODELS:?} data=${DATA:?} out=${OUT:?} python=${PYTHON:?}
 base=${BASE:-delove@4}
@@ -23,12 +10,10 @@ t0=$(date +%s)
 stamp() { echo -e "$1\t$(( $(date +%s) - t0 ))" >> "$times"; echo "[$(date +%T)] $1"; }
 stamp start
 
-# Training data per range: cycle 6 (branch-tag weighted), cycle 5's 2-player data as a share, and cycle 5's multiplayer
-# tables as value-only data (their moves were mostly Sensei 2's).
 c6_multi=(c6-classic4/classic c6-big/world c6-big/world_large c6-big/greater_europe c6-big/fantasy c6-big/europe
   c6-big/usa c6-big/asia c6-big/europe_classic c6-big/classic)
 c5_value=(c5-big/world c5-big/fantasy c5-big/europe c5-big/usa c5-big/asia c5-big/greater_europe c5-big/classic c5-classic4/classic)
-specialist() {  # specialist <range> <LO-HI> <dataset specs...>
+specialist() {
   local range=$1 alive=$2; shift 2
   local cand="$models/${PREFIX:-c7}-$range"
   local target=(--alive "$alive" --value-target points)
@@ -47,10 +32,8 @@ specialist long 4-10 "${multi[@]}"
 specialist mid 3-3 "${multi[@]}"
 specialist close 2-2 "${multi[@]}" c6-classic2/classic c6-micro/skirmish "c5-classic2/classic#0.3" "c5-micro/skirmish#0.3"
 
-# The routed trio: delove-range@1 plays each decision with the specialist for the players still alive.
 p=${PREFIX:-c7}; echo "{\"close\": \"$p-close\", \"mid\": \"$p-mid\", \"long\": \"$p-long\"}" > "$models/${ROUTER:-delove-range@1}.json"
 
-# Gates: the trio against the base, on the cycle 6 tables (CPU ladder; the router is not on the GPU mirror).
 L='"autoSetup":true,"balancedBlitz":true,"chooseCapitals":true'
 gates=(
   "$base 2 800 {}"

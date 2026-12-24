@@ -1,27 +1,4 @@
 #!/usr/bin/env node
-// Paired gate statistics and a sequential test (SPRT) for a cycle's ladder gates, as Stockfish's fishtest decides
-// patches: games stream in until the call is made at preset error rates, so clear results stop early and only close
-// calls run long. docs: packages/delove/README.md "Gates: paired statistics and SPRT".
-//
-//   node packages/delove/scripts/sprt.mjs <gates dir> [--h0 0] [--h1 0.15] [--alpha 0.05] [--beta 0.05]
-//        [--next <chunks per table>] [--max-games N] [--base <opponent id>] [--json]
-//
-// <gates dir> is a cycle's OUT/gates: pool.txt ("i k opponent players games options" per chunk, written by cycle.sh)
-// and g<i>-<k>.json (one ladder result per chunk). The unit is a mirrored pair (same seed, seats swapped): the pair's
-// points difference per seat (pairPointsDiff, written by runMatch and delove_gpu.ladder). Chunks from before that
-// field fall back to the chunk's own points difference, one unit per chunk.
-//
-// The decision follows the owner's promotion rule (docs/delove-status.md section 3): pooled mean leaderboard points
-// per seat at 4-10 players against the gate's opponent table, each table weighted equally (the mean of the per-table
-// means), compared with H0: diff <= h0 against H1: diff >= h1. The log-likelihood ratio of the pooled mean under a
-// normal model is LLR = (h1 - h0) / var * (mean - (h0 + h1) / 2); H1 is accepted at LLR >= ln((1 - beta) / alpha),
-// H0 at LLR <= ln(beta / (1 - alpha)), otherwise the test continues. 2-player tables are reported with their paired
-// 95% interval (the rule: not significantly worse at 2 players). Only gates against one opponent (the first gate's)
-// (or --base's) are pooled; reference-panel gates are reported, never pooled.
-//
-// --next K prints, for an undecided test, K more chunk lines per pooled table (and per 2-player table whose interval
-// still crosses 0), "i k opponent players games options" continuing each table's chunk numbering, up to --max-games
-// per table; cycle.sh (GATE_SPRT=1) plays them and asks again.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -42,7 +19,6 @@ const beta = opt('beta', 0.05);
 const next = opt('next', 0);
 const maxGames = opt('max-games', 800);
 
-// Gate definitions from the pool: per gate index, opponent, players, options, chunk size and the chunks planned.
 const gates = new Map();
 for (const line of readFileSync(join(dir, 'pool.txt'), 'utf8').split('\n')) {
   if (!line.trim()) continue;
@@ -52,7 +28,6 @@ for (const line of readFileSync(join(dir, 'pool.txt'), 'utf8').split('\n')) {
   gates.set(+i, g);
 }
 
-// Units per gate: the pairs of every finished chunk.
 const files = readdirSync(dir);
 for (const g of gates.values()) {
   g.units = [];
@@ -87,13 +62,11 @@ const lower = Math.log(beta / (1 - alpha));
 let verdict = llr >= upper ? 'H1' : llr <= lower ? 'H0' : 'continue';
 const duelWorse = duels.some((g) => g.mean + 1.96 * g.se < 0);
 const duelOpen = duels.filter((g) => g.mean - 1.96 * g.se < 0 && g.mean + 1.96 * g.se > 0);
-// Every pooled table has reached its cap and the test is still open: stop, undecided.
 const capped = pooled.every((g) => g.games >= maxGames);
 if (verdict === 'continue' && capped) verdict = 'undecided (cap)';
 
 const f2 = (x) => (Number.isFinite(x) ? (x >= 0 ? '+' : '') + x.toFixed(2) : 'n/a');
 if (next > 0) {
-  // More chunks: pooled tables while the test is open; 2-player tables while their interval crosses 0.
   const grow = verdict === 'continue' ? [...pooled, ...duelOpen] : [];
   for (const g of grow) {
     let kk = g.maxK;

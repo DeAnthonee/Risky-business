@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-// Measures what real 3- and 2-alive stage starts look like, for the ratio scenarios' STAGE_STATS
-// (packages/selfplay/src/scenario.ts): Jacob Sensei plays every seat of a league-settings game on each 6-10 seat table
-// of the split jobs (4 settings each), and the first turn start with 3 and with 2 real players alive is measured:
-// armies per playable territory, rounds played (turns / seats), card sets traded per seat, the discard pile's share of
-// the undrawn cards and hand sizes. Prints STAGE_STATS as JSON (median per map-seats, pooled deciles of value / median)
-// plus the leader's shares and how lumpy the armies are, for comparing with the scenarios. From the repo root, after
-// npm run build:
-//
-//   node packages/delove/scripts/stage/measure-stages.mjs [GAMES_PER_SETTING=25] [SEED=777]
 import { addPlayer, applyAction, createGame, getMap, legalMoves, startGame } from '@risk/engine';
 import { aliveCount, candidates, gameSeed, makeTraits, mixSeed, resolveAgent, seededRandom } from '@risk/selfplay';
 import '../../dist/register.js';

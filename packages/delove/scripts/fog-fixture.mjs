@@ -1,6 +1,3 @@
-// Decisions with their full-board features and fog.ts's seat view, for packages/delove/python/test_fog.py (which checks
-// fog.py against them). Built-in bot games on several maps and settings; prints one JSON object. From the repo root,
-// after `npm run build`:  node packages/delove/scripts/fog-fixture.mjs [every N-th decision, default 9]
 import { getMap } from '../../engine/dist/index.js';
 import * as sp from '../../selfplay/dist/index.js';
 

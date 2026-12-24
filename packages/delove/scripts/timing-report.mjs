@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Where each Delove cycle's time went, as Markdown: time per phase, per step and per map / table size; how much of the
-// cycle the GPU and the CPU were busy; idle gaps; throughput (games/min, decisions/s, training samples/s); the slowest
-// tail (stragglers at the turn limit); and a short list of bottlenecks. Works from the files cycle.sh writes (times*.tsv,
-// chunk files, gpu.json / gpu.log, train.log, gates/), plus the dashboard's saved samples when there are any.
-//
-//   node packages/delove/scripts/timing-report.mjs <run dir> [<run dir> ...] [--batch 512] [--out report.md]
-//
-// --batch: the training batch size, when the cycle config (found next to the jobs files in plan.tsv) is not at hand.
 import { writeFileSync, existsSync } from 'node:fs';
 import { runTiming } from './run-timing.mjs';
 
@@ -43,7 +35,6 @@ function report(r) {
   L.push('| step | where | map / seats | games | minutes | games/min | decisions | decisions/s | turn limit | mean turns | batch | peak GB | last 5% of games |', '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |');
   for (const s of r.steps) {
     for (const c of s.cfgs ?? []) {
-      // GPU: wall minutes of the configuration; CPU: thread-minutes summed over its chunks.
       const sec = s.where === 'gpu' ? c.seconds : c.threadSeconds;
       L.push(`| ${s.step} | ${s.where.toUpperCase()}${s.where === 'cpu' ? ' (thread-min)' : ''} | ${c.cfg} | ${n(c.games)} | ${m(sec)} | ${sec ? n(c.games / (sec / 60), 1) : '–'} | ${big(c.decisions)} | ${sec && c.decisions ? n(c.decisions / sec) : '–'} | ${c.turnLimit == null ? '–' : `${n(c.turnLimit)} (${pct(c.turnLimit, c.games)})`} | ${c.meanTurns ? c.meanTurns.toFixed(1) : '–'} | ${c.batch ?? ''} | ${c.peakGb ?? ''} | ${c.tailSeconds == null ? '' : `${m(c.tailSeconds)} min (${pct(c.tailSeconds, c.seconds)})`} |`);
     }
@@ -52,7 +43,6 @@ function report(r) {
   }
   const cpuSteps = r.steps.filter((s) => s.pool);
   if (cpuSteps.length) {
-    // The CPU steps share one pool (most expensive step first), so a step's own tail is filled by the next step's chunks.
     L.push('', '| CPU pool | chunks at once (peak) | wall min | thread-min | threads busy | tail (fewer than peak running) | slowest chunks |', '| --- | --- | --- | --- | --- | --- | --- |');
     for (const [label, p] of [...cpuSteps.map((s) => [s.step, s.pool]), ...(cpuSteps.length > 1 && r.cpuPool ? [['**all CPU steps**', r.cpuPool]] : [])]) L.push(`| ${label} | ${p.peak} | ${m((p.end - p.start) / 1000)} | ${m(p.busySeconds)} | ${pct(p.occupancy, 1)} | ${m(p.tailSeconds)} min | ${p.slowest.map((c) => `${c.name} ${m(c.seconds)} min`).join(', ')} |`);
   }

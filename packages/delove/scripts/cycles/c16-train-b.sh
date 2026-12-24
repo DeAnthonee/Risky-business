@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Cycle 16, candidate (b): delove@12 with --fog-dropout 0.5 (the next step of docs/delove-fog.md's ramp), trained on a
-# second rented pod at the same time as c16.cycle's candidate (a), from the same datasets on the RunPod network volume.
-# Start it once (a)'s training pod has merged cycle 16's games into datasets on the volume (its OUT/remote-train.log
-# shows the training starting), so the two pods never merge the same archives. From the repo root:
-#
-#   REMOTE_VOLUME=<volume id> DELOVE_MODELS=<models> DATA=<data> OUT=<runs>/c16-b PYTHON=<venv python> \
-#     bash packages/delove/scripts/cycles/c16-train-b.sh
-#
-# The candidate is c161-candidate ([rc]N-candidate: the agent registry loads only these names); gate it with
-# FOG_CANDIDATE=c161-candidate and c16-fog.cycle. Home training is the fallback (train.py with the same data and flags).
 set -euo pipefail
 models=${DELOVE_MODELS:?} data=${DATA:?} out=${OUT:?} python=${PYTHON:?} volume=${REMOTE_VOLUME:?}
 mkdir -p "$out"

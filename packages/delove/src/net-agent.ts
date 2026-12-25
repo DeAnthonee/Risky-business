@@ -38,7 +38,9 @@ export class NetScorer {
   }
 
   private wait(what: string): void {
-    const r = Atomics.wait(this.ctl, 0, 0, TIMEOUT_MS);
+    const deadline = performance.now() + TIMEOUT_MS;
+    let r: 'ok' | 'not-equal' | 'timed-out' = 'not-equal';
+    while (Atomics.load(this.ctl, 0) === 0 && r !== 'timed-out') r = Atomics.wait(this.ctl, 0, 0, Math.max(0, deadline - performance.now()));
     const state = Atomics.load(this.ctl, 0);
     if (state === 1) return;
     const msg = receiveMessageOnPort(this.errors.port2)?.message;

@@ -61,6 +61,7 @@ export const FORCED_TRADE_CARDS = 5;
 export const CAPITAL_DEFENSE_DICE = 3;
 
 export const CAPITAL_PLACEMENT_ARMIES = 3;
+/** @deprecated use CAPITAL_PLACEMENT_ARMIES */
 export const CHOSEN_CAPITAL_ARMIES = CAPITAL_PLACEMENT_ARMIES;
 
 export const DEFAULT_OPTIONS: GameOptions = {

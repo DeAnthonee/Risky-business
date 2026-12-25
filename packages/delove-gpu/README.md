@@ -680,6 +680,9 @@ does. The GPU is also the cheap way to more games per big-board gate (their 95% 
 
 ## Keeping the mirror in step with the engine
 
+`delove_gpu/branch.py` reads `STYLE_SCALES`, `STYLE_SALT` and the format `parseStyles` accepts straight from
+`packages/delove/src/styles.ts` with regular expressions. Keep those constants literal there.
+
 The mirror is only right for the engine it was checked against. `engine-fingerprint.json` records hashes of the engine
 and self-play files it copies (`RULE_FILES` in `delove_gpu/fingerprint.py`: `engine.ts`, `cards.ts`, `rng.ts`,
 `types.ts`, `maps.ts`, every map's generated JSON, `ranking.ts`, self-play's `actions.ts`, `encode.ts`, `log.ts`,

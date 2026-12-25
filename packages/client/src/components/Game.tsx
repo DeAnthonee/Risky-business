@@ -23,10 +23,8 @@ type Mode = 'idle' | 'capital' | 'place' | 'attack' | 'fortify';
 const BATTLE_ROLL_MS = 420;
 const BATTLE_SHOW_MS = 650;
 const BATTLE_LINGER_MS = 2200;
-/** How long a "+N troops" pop-up stays on the board. */
 const FLOAT_PLAYER_MS = 1800;
 const FLOAT_SPECTATOR_MS = 3200;
-/** Faster timings while the same attack keeps rolling (a blitz, or repeated single rolls on one border). */
 const BLITZ_ROLL_MS = 170;
 const BLITZ_SHOW_MS = 230;
 
@@ -46,13 +44,9 @@ export function Game({
   session: Session | null;
   onLeave: () => void;
   onJoin?: () => void;
-  /** A tournament table's banner opens its bracket. */
   onOpenTournament?: (id: string) => void;
-  /** Auto-spectate viewers only: move on to the next live game once this one ends. */
   autoSpectate?: AutoSpectate;
-  /** Generation training matches: transitions straight to the next match's lobby. */
   isGeneration?: boolean;
-  /** A tournament table a spectator watches: move on to another table of the tournament once it ends. */
   tournamentId?: string;
 }) {
   const view = conn.view!;
@@ -66,21 +60,16 @@ export function Game({
   const shortName = (id: string) => territoryName(map, id);
   const colorOf = useCallback((pid: string | null | undefined) => view.players.find((p) => p.id === pid)?.color ?? '#888', [view.players]);
 
-  // ---------- local interaction state ----------
   const [selected, setSelected] = useState<string | null>(null);
   const [target, setTarget] = useState<string | null>(null);
   const [pending, setPending] = useState<Record<string, number>>({});
   const [dice, setDice] = useState(3);
   const [moveArmies, setMoveArmies] = useState(1);
-  // Blitz commitment: armies thrown at the target; the rest stay home (sent as stopAt). Defaults to all in.
   const [commit, setCommit] = useState(Infinity);
-  // A partial blitz shrinks the stack: start the next commitment from "all in" rather than an old count.
   const sourceArmies = selected ? view.territories[selected]?.armies : undefined;
   useEffect(() => setCommit(Infinity), [sourceArmies]);
   const [showCards, setShowCards] = useState(false);
   const [tab, setTab] = useState<'log' | 'chat'>('log');
-  // Phones/narrow screens: the board fills the screen; panels open underneath it so the map stays visible.
-  // A phone held sideways is wide but short: it gets the phone layout too, laid out in a row (styles.css).
   const isMobile = useMediaQuery('(max-width: 900px), (orientation: landscape) and (max-height: 540px) and (pointer: coarse)');
   const isLandscape = useMediaQuery('(orientation: landscape) and (max-height: 540px)');
   const [sheet, setSheet] = useState<'players' | 'log' | 'chat' | null>(null);
@@ -89,7 +78,6 @@ export function Game({
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ text: string; color: string } | null>(null);
-  // Scoreboard: player list, or a "who's winning" chart (remembered in this browser).
   const [scoreView, setScoreView] = useState<'list' | 'chart'>(() => {
     try {
       return localStorage.getItem('risk.scoreView') === 'chart' ? 'chart' : 'list';
@@ -102,10 +90,8 @@ export function Game({
     try {
       localStorage.setItem('risk.scoreView', v);
     } catch {
-      /* storage unavailable */
     }
   };
-  // Draggable divider between the scoreboard and the log/chat (height remembered in this browser).
   const sidebarRef = useRef<HTMLElement>(null);
   const [playersHeight, setPlayersHeight] = useState<number | null>(() => {
     try {
@@ -121,7 +107,6 @@ export function Game({
       if (h === null) localStorage.removeItem('risk.playersHeight');
       else localStorage.setItem('risk.playersHeight', String(Math.round(h)));
     } catch {
-      /* storage unavailable: keep it for this visit only */
     }
   };
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -131,13 +116,11 @@ export function Game({
     e.preventDefault();
     const startY = e.clientY;
     const startH = panel.getBoundingClientRect().height;
-    const maxH = aside.getBoundingClientRect().height - 140; // keep room for the tabs and a few lines of chat
+    const maxH = aside.getBoundingClientRect().height - 140;
     const handle = e.currentTarget;
     handle.setPointerCapture(e.pointerId);
     const heightAt = (ev: PointerEvent) => Math.max(60, Math.min(maxH, startH + ev.clientY - startY));
     const move = (ev: PointerEvent) => setPlayersHeight(heightAt(ev));
-    // pointercancel / lostpointercapture (touch gesture taken over, alt-tab, a dialog) end the drag too,
-    // otherwise the move listener would stay attached and the panel would follow a released pointer.
     const up = (ev: PointerEvent) => {
       if (handle.hasPointerCapture(ev.pointerId)) handle.releasePointerCapture(ev.pointerId);
       for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) handle.removeEventListener(t, up);
@@ -148,14 +131,10 @@ export function Game({
     for (const t of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) handle.addEventListener(t, up);
   };
   const spectator = !me;
-  // Spectator fog preview: follow the current player by default; click a player to pin, click again to see all.
-  // Fog is off once the stall breaker lifted it (stallFogLift): every view sees the whole board from then on.
   const fogOn = !!view.options.fogOfWar && !view.fogLifted;
   const [fogPin, setFogPin] = useState<string | null>(null);
   const [followTurn, setFollowTurn] = useState(true);
-  // "Hide fog" reveals the whole map at a glance without forgetting which fog view was chosen.
   const [fogRevealed, setFogRevealed] = useState(false);
-  // Bonuses view: regions colour-coded with their bonuses, no armies (toggle with B or the buttons).
   const [bonusView, setBonusView] = useState(false);
   const [reactionsOn, toggleReactions] = useReactionsToggle();
   useEffect(() => {
@@ -172,7 +151,7 @@ export function Game({
     if (!spectator || !fogOn) return;
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (e.ctrlKey || e.metaKey || e.altKey) return; // leave Ctrl/Cmd+F (find in page) alone
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
       if (e.key === 'f' || e.key === 'F') setFogRevealed((r) => !r);
     };
@@ -211,24 +190,20 @@ export function Game({
             ? 'fortify'
             : 'idle';
 
-  // Reset selection when the turn/phase changes.
   useEffect(() => {
     setSelected(null);
     setTarget(null);
     setPending({});
   }, [view.phase, view.currentPlayer, legal?.pendingConquest?.to]);
 
-  // Auto-open cards when forced to trade.
   useEffect(() => {
     if (legal?.mustTrade) setShowCards(true);
   }, [legal?.mustTrade]);
 
-  // Default occupy armies.
   useEffect(() => {
     if (legal?.pendingConquest) setMoveArmies(legal.pendingConquest.maxArmies);
   }, [legal?.pendingConquest?.to, legal?.pendingConquest?.maxArmies]);
 
-  // Clear the banner after a moment.
   useEffect(() => {
     if (!banner) return;
     const t = setTimeout(() => setBanner(null), 1800);
@@ -246,17 +221,13 @@ export function Game({
     }
   }, [conn.error]);
 
-  // ---------- animations ----------
-  // Fast-forward is a spectator control: a seated player always gets the animations.
   const anim = useAnimations(conn.batches, view, colorOf, setBanner, conn.fastForward && !me);
 
-  // ---------- actions ----------
   const run = async (fn: () => Promise<void>) => {
     setBusy(true);
     try {
       await fn();
     } catch {
-      /* error surfaced via conn.error */
     } finally {
       setBusy(false);
     }
@@ -324,7 +295,6 @@ export function Game({
     if (!selected || !target) return;
     const fromArmies = view.territories[selected].armies;
     const c = Math.max(1, Math.min(commit, fromArmies - 1));
-    // Committing less than everything keeps the rest home: a blitz that stops at fromArmies - commit.
     const stopAt = blitz && c < fromArmies - 1 ? fromArmies - c : undefined;
     return run(() => conn.act({ type: 'attack', from: selected, to: target, dice: blitz ? undefined : dice, blitz, ...(stopAt ? { stopAt } : {}) }));
   };
@@ -342,7 +312,6 @@ export function Game({
     onLeave();
   };
 
-  // ---------- highlights ----------
   const highlights = useMemo(() => {
     const h: Record<string, Highlight> = {};
     if (!myTurn || !legal) return h;
@@ -371,10 +340,8 @@ export function Game({
   const attackInfo = selected && target ? legal?.attacks.find((a) => a.from === selected && a.to === target) : null;
   const fortifyInfo = selected && target ? legal?.fortifies.find((f) => f.from === selected && f.to === target) : null;
 
-  // Only dim when we are choosing a source/target.
   const dimOthers = myTurn && (mode === 'attack' || mode === 'fortify') && !!selected;
 
-  // Whisper from a player's profile card: seated players to anyone else, watchers to anyone (if spectator chat is on).
   const canWhisper = spectator ? view.options.spectatorChat !== false : !!session;
   const whisperTo = (pid: string): Whisper | undefined =>
     canWhisper && pid !== you ? { spectator, send: (message, name) => conn.sendChat(message, name, pid) } : undefined;
@@ -435,7 +402,6 @@ export function Game({
         </div>
   );
 
-  // Unread counts for the mobile dock: anything newer than what was on screen when the sheet was last open.
   const lastChatId = conn.chat.at(-1)?.id ?? 0;
   const lastBatchId = conn.batches.at(-1)?.id ?? 0;
   useEffect(() => {
@@ -540,7 +506,6 @@ export function Game({
           </div>
         )}
 
-        {/* ---------- action bar ---------- */}
         <div className="action-bar">
           {view.phase === 'finished' ? (
             <div className="action-group">
@@ -592,7 +557,6 @@ export function Game({
                 {bonusView ? 'Back to board' : 'Bonuses'} <kbd>B</kbd>
               </button>
               <span className="spacer" />
-              {/* Off for now (owner, 2026-10-22): shown only when the server sends pop-ups (RISK_REACTIONS=1). */}
               {conn.reactionsEnabled && (
                 <button className={`small ${reactionsOn ? 'primary' : ''}`} aria-pressed={reactionsOn} title="Show a short pop-up with a line from each side when someone takes a lot in one turn" onClick={toggleReactions}>
                   💬 Reactions
@@ -759,7 +723,6 @@ export function Game({
         </div>
       </div>
 
-      {/* ---------- sidebar (desktop) / bottom sheets (mobile) ---------- */}
       {!isMobile ? (
         <aside className="sidebar" ref={sidebarRef}>
           <div className="players-slot" style={playersHeight !== null ? { height: playersHeight, flex: 'none' } : undefined}>
@@ -840,13 +803,8 @@ export function Game({
 
 const CARD_ICON: Record<Card['kind'], string> = { infantry: '🪖', cavalry: '🐎', artillery: '💣', wild: '🃏' };
 
-/** The server's turn timer as the state carries it (absent or null when the game has none). */
 type TimerView = { mode: 'move' | 'turn'; seconds: number; player: string | null; deadline: number | null; secondsLeft: number | null };
 
-/**
- * Countdown for the turn timer. It counts from `secondsLeft` as received, on this browser's own clock, so a
- * server clock that differs from the viewer's does not matter.
- */
 function TurnCountdown({ view, myTurn }: { view: GameView; myTurn: boolean }) {
   const timer = (view as GameView & { timer?: TimerView | null }).timer ?? null;
   const [left, setLeft] = useState<number | null>(null);
@@ -882,12 +840,10 @@ function HandSummary({ cards, shortName }: { cards: Card[]; shortName: (id: stri
   );
 }
 
-/** Hover text explaining a player's income: territories, each continent bonus, capitals. */
 function incomeTitle(income: NonNullable<GameView['players'][number]['income']>, map: ReturnType<typeof getMap>): string {
   if (income.hidden) return `Income next turn, before cards: ${income.total} (breakdown hidden by fog)`;
   const parts = [`${income.fromTerritories} from ${income.territories} territories${income.fromTerritories === 3 && income.territories < 9 ? ' (minimum 3)' : ''}`];
   for (const c of income.continents) parts.push(`${c.bonus} for ${map.continentById[c.id]?.name ?? c.id}`);
-  // Mega Earth's layered bonuses: continents and sections by name, micro zones summed.
   const zones = (income.zones ?? []).map((z) => ({ ...z, def: map.zoneById[z.id] }));
   for (const z of zones) if (z.def?.tier !== 'micro') parts.push(`${z.bonus} for ${z.def?.name ?? z.id}${z.def?.tier === 'section' ? ' (section)' : ''}`);
   const micros = zones.filter((z) => z.def?.tier === 'micro');
@@ -937,12 +893,7 @@ function PhaseSteps({ phase }: { phase: GameView['phase'] }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// Animation state derived from event batches.
-// ---------------------------------------------------------------------------
-
 interface AnimState {
-  /** streak: how many rolls in a row this attack (same from → to) has made; above 1 it plays as a blitz. */
   battle: { ev: BattleEvent; rolling: boolean; streak: number } | null;
   attackArrow: { from: string; to: string } | null;
   flashes: Record<string, number>;
@@ -957,19 +908,16 @@ function useAnimations(
   view: GameView,
   colorOf: (pid: string | null | undefined) => string,
   setBanner: (b: { text: string; color: string } | null) => void,
-  /** Fast-forward: skip every animation (dice, cards, pop-ups, banners) and just show the board. */
   skip = false,
 ) {
   const [state, setState] = useState<AnimState>({ battle: null, attackArrow: null, flashes: {}, moves: [], floats: [], sweeps: [], cardFx: null });
   const cardQueue = useRef<CardFx[]>([]);
-  // Read by timers already in flight, so a battle that was mid-animation stops instead of lingering.
   const skipRef = useRef(skip);
   skipRef.current = skip;
   useEffect(() => {
     if (!skip) return;
     queue.current = [];
     cardQueue.current = [];
-    // Forget the last attack too, so the first battle after fast-forward doesn't count as a continued blitz.
     lastQueued.current = null;
     lastBattle.current = null;
     streak.current = 0;
@@ -977,7 +925,6 @@ function useAnimations(
   }, [skip]);
   const cardRunning = useRef(false);
 
-  // Card animations play one at a time; the backlog is capped so they never lag far behind the game.
   const pumpCards = useCallback(() => {
     if (cardRunning.current) return;
     const next = cardQueue.current.shift();
@@ -996,8 +943,6 @@ function useAnimations(
   const queue = useRef<BattleEvent[]>([]);
   const lastBattle = useRef<BattleEvent | null>(null);
   const streak = useRef(0);
-  // Battles that start a new streak: the attack changed, or a conquest or turn change came in between.
-  // Marked when queued, so a replay that lags behind the live board still counts streaks correctly.
   const streakBreaks = useRef(new WeakSet<BattleEvent>());
   const lastQueued = useRef<BattleEvent | null>(null);
   const running = useRef(false);
@@ -1011,7 +956,6 @@ function useAnimations(
       return;
     }
     running.current = true;
-    // Same attack as the last roll (or the next one): play it as a quick blitz instead of roll-by-roll.
     const sameAsLast = !streakBreaks.current.has(next) && lastBattle.current && lastBattle.current.from === next.from && lastBattle.current.to === next.to && lastBattle.current.attacker === next.attacker;
     streak.current = sameAsLast ? streak.current + 1 : 1;
     lastBattle.current = next;
@@ -1049,27 +993,23 @@ function useAnimations(
     const fresh = batches.filter((b) => b.id > seen.current);
     if (fresh.length === 0) return;
     seen.current = batches[batches.length - 1].id;
-    if (skip) return; // fast-forward: board only
+    if (skip) return;
     const flashes: Record<string, number> = {};
     const moves: MoveAnim[] = [];
     const floats: FloatAnim[] = [];
     const sweeps: SweepAnim[] = [];
     let newBattles = 0;
-    // Troop pop-ups linger longer for spectators, who are watching rather than acting.
     const floatMs = view.you ? FLOAT_PLAYER_MS : FLOAT_SPECTATOR_MS;
     const newCards: CardFx[] = [];
     const myId = view.you;
     for (const b of fresh) {
       const battles = (b.events as GameEvent[]).filter((e): e is BattleEvent => e.type === 'battle');
       if (battles.length) {
-        // Don't let the replay fall far behind the live board: a fresh batch trims the backlog,
-        // and the viewer's own battles jump the queue entirely.
         const mine = battles.some((e) => e.attacker === myId || e.defender === myId);
         queue.current = mine ? [] : queue.current.slice(-2);
       }
       let fogJustLifted = false;
       for (const e of b.events as GameEvent[]) {
-        // The stall relievers' own events (engine stall.ts), past GameEvent. A storm that hit nothing is only in the log.
         const se = e as AnyGameEvent;
         if (se.type === 'storm' && Object.keys(se.losses).length) {
           fogJustLifted = true;
@@ -1103,7 +1043,6 @@ function useAnimations(
             floats.push({ id: ++ids.current, territory: e.territory, text: `+${e.armies}`, color: colorOf(e.player), burst: true, durationMs: floatMs });
             break;
           case 'card_drawn': {
-            // The drawer's hand is visible to themselves and to spectators: show the new card face up.
             const hand = view.players.find((p) => p.id === e.player)?.cards;
             newCards.push({ id: ++ids.current, kind: 'draw', player: e.player, color: colorOf(e.player), card: hand && hand.length ? hand[hand.length - 1] : null });
             break;
@@ -1120,7 +1059,6 @@ function useAnimations(
             break;
           case 'turn_started':
             lastQueued.current = null;
-            // The fog-lifted banner comes just before this turn's start: keep it up for this turn.
             if (!fogJustLifted) setBanner({ text: `${view.players.find((p) => p.id === e.player)?.name ?? 'Someone'}'s turn`, color: colorOf(e.player) });
             break;
           case 'eliminated':

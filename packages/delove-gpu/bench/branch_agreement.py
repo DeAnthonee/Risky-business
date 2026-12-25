@@ -100,7 +100,7 @@ def main():
         f["moves"] += d.moves
         f["decisions"] += games.numel()
         f["branched"] += int(d.branched.sum())
-        f["changed"] += int(d.changed.sum())  # the full search's own moves away from the teacher's
+        f["changed"] += int(d.changed.sum())
         for name, (a1, a2) in decide.alts:
             stats[name]["same"] += int(((a1 == d.act1) & (a2 == d.act2)).sum())
         decide.alts = []
@@ -115,7 +115,6 @@ def main():
     for name, _ in variants:
         s = stats[name]
         s["sameShare"] = round(s["same"] / max(1, s["decisions"]), 4)
-        # of the decisions the full search branched on, the share where the variant's move differs
         s["differPerFullBranched"] = round((s["decisions"] - s["same"]) / max(1, stats["full"]["branched"]), 4)
         s["timeVsFull"] = round(s["seconds"] / max(1e-9, stats["full"]["seconds"]), 3)
     print(json.dumps({"table": a.table, "games": t.games, "finished": len(run.results), "seconds": round(time.time() - t0, 1),

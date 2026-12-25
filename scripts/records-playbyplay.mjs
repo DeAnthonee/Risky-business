@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// Print a game record's play-by-play (docs/game-records.md).
-//   npm run records:playbyplay -- <record.json>   a local record file
-//   npm run records:playbyplay -- <record id>     fetched from RISK_SERVER_URL with RISK_RECORDS_KEY (never printed)
-// Needs the built server (npm run build).
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';

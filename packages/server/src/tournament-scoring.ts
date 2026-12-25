@@ -1,18 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-/**
- * The tournament leaderboard (rankings-tournament.json): one result per entrant per finished tournament, apart from
- * the public and training boards. Scoring is the owner's (decisions 18 and 20), and lives here, never in the engine's
- * ranking.ts:
- * - placement: out in round r (before the final) = 3 × (r − 1); place p of F in the final = 3 × (L − 1) + 2 × (F − p),
- *   where L is the number of rounds; the champion gets +6 on top;
- * - +2 per table won, any round (+1 when the table was decided on standing rather than played out);
- * - +1 per player eliminated at your tables (surrenders credit nobody).
- *
- * It reads any bracket of rounds and tables, so knockouts score now and nested tournaments can feed the same shape.
- */
-
 export const ROUND_POINTS = 3;
 export const FINAL_PLACE_POINTS = 2;
 export const CHAMPION_BONUS = 6;
@@ -20,31 +8,20 @@ export const TABLE_WIN_POINTS = 2;
 export const DECIDED_WIN_POINTS = 1;
 export const KILL_POINTS = 1;
 
-/** What scoring needs from a bracket (a TournamentSnapshot fits). */
 export interface ScoredBracket {
   id: string;
   name: string;
-  /** 'knockout' today; nested tournaments later. */
   format?: string;
-  /** A nested tournament's style: each style has its own board (absent = classic). */
   nested?: { style?: string };
-  /** `kind` "zerg" marks a Zerg entrant; any other bot is a built-in fill bot. */
-  /** `isBot`: a server bot (a built-in fill bot, or `kind` "zerg" for a Zerg). Bots are scored but never ranked. */
-  /** `model`: the Delove model the entrant played ("delove@13", "delove@13+search"), when known. */
   entrants: { id: string; name: string; isBot: boolean; kind?: string; playerKey?: string; rosterId?: string; model?: string }[];
   rounds: {
     matches: {
       entrants: string[];
       winner: string | null;
-      /** 'decided' (nested): the round clock ran out and the table was decided on standing: the win is worth less. */
       status: 'playing' | 'finished' | 'bye' | 'abandoned' | 'decided';
-      /** Older flag for a table decided on standing (same as status 'decided'). */
       decided?: boolean;
-      /** The table's entrants best first, from the game's final placings (missing for tables settled before scoring). */
       order?: string[];
-      /** Players each entrant eliminated at this table. */
       kills?: Record<string, number>;
-      /** Fun numbers per entrant at this table (armies lost and destroyed, conquests, peak armies, turns survived). */
       stats?: Record<string, { lost: number; destroyed: number; conquests: number; peak: number; turns: number }>;
     }[];
   }[];
@@ -54,13 +31,9 @@ export interface ScoredBracket {
 export interface TournamentEntrantResult {
   key: string;
   name: string;
-  /** A server bot (fill bot or Zerg): its result is kept (for bot stats) but it is never ranked on the board. */
   bot: boolean;
-  /** For a bot: "zerg" or "bot". */
   kind?: 'zerg' | 'bot';
-  /** The last round the entrant played (the final when it equals `rounds`). */
   round: number;
-  /** Place in the final, of how many seats; null when out earlier. */
   final: { place: number; of: number } | null;
   champion: boolean;
   tablesWon: number;
@@ -68,25 +41,18 @@ export interface TournamentEntrantResult {
   placementPoints: number;
   tablePoints: number;
   points: number;
-  /** Fun numbers over the tournament (missing on results saved before they were collected). */
   fun?: FunStats;
-  /** The model the entrant played (a Delove), when known. */
   model?: string;
 }
 
-/** One entrant's fun numbers over a tournament: totals, plus the bests at a single table. */
 export interface FunStats {
   tables: number;
   lost: number;
   destroyed: number;
   conquests: number;
-  /** Most armies held at once, at any table. */
   peak: number;
-  /** Most armies lost at one table. */
   worstLoss: number;
-  /** Most turns survived at one table. */
   longest: number;
-  /** Rounds this entrant got through: every round won (a champion got through all of them). */
   rounds: number;
 }
 
@@ -94,7 +60,6 @@ export interface TournamentResult {
   tournamentId: string;
   name: string;
   format: string;
-  /** classic, 1v1 or survival (absent on results saved before styles: classic). */
   style?: string;
   rounds: number;
   finishedAt: number;
@@ -111,34 +76,24 @@ export interface TournamentRow {
   finals: number;
   tablesWon: number;
   kills: number;
-  /** Best finish as words: "champion", "2nd in the final", "out in round 2". */
   bestFinish: string;
-  /** The model of the entrant's latest result, when it was a Delove ("delove@13+search"). */
   model?: string;
 }
 
-/** Placement points for an entrant out in `round` of `rounds` (the final when equal), with their final place if any. */
 export function placementPoints(rounds: number, round: number, final: { place: number; of: number } | null, champion: boolean): number {
   if (!final || round < rounds) return ROUND_POINTS * (round - 1);
   return ROUND_POINTS * (rounds - 1) + FINAL_PLACE_POINTS * (final.of - final.place) + (champion ? CHAMPION_BONUS : 0);
 }
 
-/**
- * The leaderboard key, as on the other boards: `roster:<id>` for a house roster name, `key:<id>` for a registered player
- * (player key), `bot:<name>` for bots and Zergs, `player:<name>` otherwise.
- */
 export function entrantKey(e: { name: string; isBot: boolean; playerKey?: string; rosterId?: string }): string {
   if (e.rosterId && !e.isBot) return `roster:${e.rosterId}`;
   if (e.playerKey && !e.isBot) return `key:${e.playerKey}`;
   return `${e.isBot ? 'bot' : 'player'}:${e.name.trim().toLowerCase()}`;
 }
 
-/** Score a finished bracket: one result per entrant. Null when it has no rounds. */
 export function scoreTournament(t: ScoredBracket, finishedAt = Date.now()): TournamentResult | null {
   const L = t.rounds.length;
   if (!L) return null;
-  // Everyone is scored; only people are ranked (rankTournaments), owner's decision: server bots, fill bots and Zergs
-  // alike, keep their results for bot stats but never get a row.
   const entrants: TournamentEntrantResult[] = t.entrants.map((e) => {
     let round = 0;
     let final: TournamentEntrantResult['final'] = null;
@@ -206,28 +161,20 @@ function ordinal(n: number): string {
   return `${n}${s}`;
 }
 
-/** Higher is better: champion, then a final place (better places higher), then the later round. */
 function finishRank(r: TournamentEntrantResult): number {
   if (r.champion) return 1_000_000;
   if (r.final) return 10_000 - r.final.place;
   return r.round;
 }
 
-/** A server bot's result. Results saved before the flag existed are bots when their key is a bot key. */
 export function isBotResult(e: Pick<TournamentEntrantResult, 'key'> & { bot?: boolean }): boolean {
   return e.bot ?? e.key.startsWith('bot:');
 }
 
-/** A result's style: results saved before styles were all classic. */
 export function styleOfResult(t: Pick<TournamentResult, 'style'>): string {
   return t.style ?? 'classic';
 }
 
-/**
- * The board from results in completion order: people only (owner's decision). No server bot, neither a built-in fill
- * bot nor a Zerg, gets a row; their results stay in the file for bot stats. A person named "Bot 1" is still a person.
- * With `style`, only that style's tournaments count (each style has its own board).
- */
 export function rankTournaments(results: readonly TournamentResult[], style?: string): TournamentRow[] {
   const rows = new Map<string, TournamentRow & { best: number }>();
   for (const t of results) {
@@ -255,7 +202,6 @@ export function rankTournaments(results: readonly TournamentResult[], style?: st
     .map(({ best: _best, ...row }, i) => ({ ...row, rank: i + 1 }));
 }
 
-/** Server-owned, append-only tournament results (rankings-tournament.json); no seasons yet. */
 export class TournamentRankings {
   private results: TournamentResult[] = [];
   private ids = new Set<string>();
@@ -272,13 +218,11 @@ export class TournamentRankings {
         }
       }
     } catch (e) {
-      // A bad file must not keep the server from starting: set it aside and start empty.
       console.error(`tournament rankings: could not read ${file} (${(e as Error).message}); moved to ${file}.corrupt`);
-      try { renameSync(file, `${file}.corrupt`); } catch { /* keep going */ }
+      try { renameSync(file, `${file}.corrupt`); } catch {}
     }
   }
 
-  /** Record a finished tournament once. False when it was already recorded or has nothing to score. */
   record(bracket: ScoredBracket, finishedAt = Date.now()): boolean {
     if (this.ids.has(bracket.id)) return false;
     const result = scoreTournament(bracket, finishedAt);
@@ -291,9 +235,7 @@ export class TournamentRankings {
 
   has(tournamentId: string): boolean { return this.ids.has(tournamentId); }
   result(tournamentId: string): TournamentResult | null { return this.results.find((r) => r.tournamentId === tournamentId) ?? null; }
-  /** One style's board (classic, 1v1, survival), or every tournament together without one. */
   rows(style?: string): TournamentRow[] { return rankTournaments(this.results, style); }
-  /** The model of a leaderboard key's latest result that has one (any style), for the other boards' model column. */
   modelOf(key: string): string | undefined {
     for (let i = this.results.length - 1; i >= 0; i--) {
       const e = this.results[i].entrants.find((x) => x.key === key && x.model);
@@ -301,7 +243,6 @@ export class TournamentRankings {
     }
     return undefined;
   }
-  /** The house-bot panel: fill bots and Zergs, aggregate fun stats only (nothing ranked). */
   houseBots(): HouseBots { return houseBotStats(this.results); }
 
   profile(key: string, name: string): TournamentRow & { results: { tournamentId: string; name: string; finish: string; points: number }[] } {
@@ -322,30 +263,24 @@ export class TournamentRankings {
   }
 }
 
-/** A record holder: who, how much, and in which tournament. */
 export interface HouseRecord {
   name: string;
   value: number;
   tournament: string;
 }
 
-/** Aggregate fun stats for one kind of server bot over every recorded tournament. */
 export interface HouseGroup {
-  /** Different bots (by name) that played. */
   bots: number;
-  /** Bot entries over all tournaments. */
   entries: number;
   tables: number;
   tablesWon: number;
   kills: number;
-  /** Entries that ended knocked out (every entry but a champion's). */
   knockedOut: number;
   championships: number;
   finals: number;
   armiesLost: number;
   armiesDestroyed: number;
   conquests: number;
-  /** Rounds got through, over every entry. */
   roundsSurvived: number;
   best: { name: string; finish: string; tournament: string } | null;
   records: {
@@ -359,9 +294,7 @@ export interface HouseGroup {
 }
 
 export interface HouseBots {
-  /** Fill bots: scored, never ranked on the tournament board. */
   bots: HouseGroup;
-  /** Zergs: scored, never ranked on the tournament board either (only people are, #192). */
   zergs: HouseGroup;
 }
 
@@ -373,7 +306,6 @@ function emptyGroup(): HouseGroup {
   };
 }
 
-/** Aggregate fun stats for the server's bots: totals and records, split into fill bots and Zergs. Nothing is ranked. */
 export function houseBotStats(results: readonly TournamentResult[]): HouseBots {
   const out: HouseBots = { bots: emptyGroup(), zergs: emptyGroup() };
   const names = { bots: new Set<string>(), zergs: new Set<string>() };

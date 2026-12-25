@@ -1,6 +1,3 @@
-// After registering for a tournament: your player key and seat code with the setup prompt for your AI, shown ONCE
-// (the owner's decision on the daily tournament: "walk them thru the process of connecting the mcp, and remembering their
-// key at all cost, and ... never forget their seat number"). Copy it, or download the same as a .txt. No email yet.
 import { useState } from 'react';
 
 export function SeatSetup({ text, filename, onDone }: { text: string; filename: string; onDone: () => void }) {
@@ -11,7 +8,6 @@ export function SeatSetup({ text, filename, onDone }: { text: string; filename: 
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      /* no clipboard (an insecure page): select the text by hand */
     }
   };
   const download = () => {

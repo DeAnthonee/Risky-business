@@ -7,19 +7,10 @@ import { modelsDir, seatOrder } from './net-agent.js';
 import type { Noter } from './notes.js';
 import { DEFAULT_TEACHER_PARAMS, makeTeacher, teacher, type TeacherParams } from './teacher.js';
 
-/**
- * Plays one seat of a real game over the HTTP API with a Delove player version (the teacher or a trained network):
- * wait for the turn, rebuild the board from this seat's view, pick a move from the self-play candidates, send it.
- * No chat, no character: Delove only plays.
- */
-
-// stateFromView moved to @risk/selfplay (seat-view.ts), so self-play's fog games use the same view; re-exported here.
 export { stateFromView };
 
-/** Delove's move for this view, or null when it is not this seat's turn. */
 export function chooseFromView(agent: Agent, view: GameView, me: PlayerId, random: () => number): Action | null {
   const state = stateFromView(view, random);
-  // The view's own legal moves: under fog the rebuilt state's hidden territories have no owner (unclaimed, to legalMoves).
   const legal = view.legal ?? legalMoves(state, me);
   if (!legal.yourTurn) return null;
   const cands = candidates(state, me, legal);
@@ -52,24 +43,19 @@ export interface SeatOptions {
   api: RiskApi;
   gameId: string;
   playerId: PlayerId;
-  /** This seat's secret; never logged. */
   token: string;
   name: string;
   agent: Agent;
-  /** Pause after each action so spectators can follow. */
   paceMs: number;
   log: (line: string) => void;
   random?: () => number;
-  /** Called with the milliseconds each move took to choose (tournament runner: latency against a turn timer). */
   onDecision?: (ms: number) => void;
-  /** Decision notes: each move goes with a note on what Delove saw in it (notes.ts); none without. */
   notes?: Noter | null;
 }
 
 const WAIT_MS = 25_000;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** Plays until the game ends (or the seat is eliminated). Resolves with the last view. */
 export async function playSeat(o: SeatOptions): Promise<GameView | null> {
   const random = o.random ?? Math.random;
   let since: number | undefined;
@@ -115,7 +101,6 @@ export async function playSeat(o: SeatOptions): Promise<GameView | null> {
       if (unchanged && Date.now() - started < 1000) await sleep(1000);
       continue;
     }
-    // Our turn: keep acting on the fresh view each action returns until the turn passes.
     while (view.phase !== 'finished' && view.currentPlayer === o.playerId) {
       o.notes?.begin(o.agent);
       const t0 = performance.now();
@@ -134,7 +119,6 @@ export async function playSeat(o: SeatOptions): Promise<GameView | null> {
         await sleep(1000);
         break;
       }
-      // The table may ask for a faster pace than ours (a 100-seat mega table has none): the lower one wins.
       const tablePace = (view as GameView & { pace?: number }).pace;
       const pace = typeof tablePace === 'number' ? Math.min(o.paceMs, tablePace) : o.paceMs;
       if (pace > 0) await sleep(pace);

@@ -37,7 +37,6 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
 const risky2 = [{ agent: riskyBot }, { agent: riskyBot }];
 
-/** Every state a Risky bot decided in, for one game of a config (played once, shared by the tests). */
 const stateCache = new Map<string, GameState[]>();
 function statesOf({ name, players, options }: (typeof CONFIGS)[number]): GameState[] {
   let states = stateCache.get(name);
@@ -50,7 +49,6 @@ function statesOf({ name, players, options }: (typeof CONFIGS)[number]): GameSta
   return states;
 }
 
-/** Rules variety so every candidate kind (setup claims, capitals, trades, occupy, fortify) shows up. */
 const CONFIGS: { name: string; players: number; options: Partial<GameOptions> }[] = [
   { name: 'classic 2p', players: 2, options: {} },
   { name: 'classic 4p claim + chosen capitals', players: 4, options: { randomDeal: false, capitals: true, chooseCapitals: true } },
@@ -78,8 +76,6 @@ describe('playGame', () => {
   });
 
   it.each(CONFIGS)('every candidate is a legal action, fortify_to steps included ($name)', (cfg) => {
-    // Try candidates of every 7th decision (about 60 per game at most) of a recorded game against the engine (at most 40 per list, spread over it;
-    // the fortify_to lists of two sources per decision).
     const states = statesOf(cfg);
     const map = getMap(states[0].options.map);
     let tried = 0;
@@ -98,7 +94,7 @@ describe('playGame', () => {
           expect(() => applyAction(s, me, candidateToAction(map, c)), JSON.stringify(c)).not.toThrow();
           continue;
         }
-        if (expanded++ >= 2) continue; // two sources per decision are enough to check the second step
+        if (expanded++ >= 2) continue;
         const second = candidates(s, me, lm, map.territoryIds[c[1]]);
         expect(second.length).toBeGreaterThan(0);
         for (const c2 of sample(second)) expect(() => applyAction(s, me, candidateToAction(map, c2, c[1])), JSON.stringify(c2)).not.toThrow();
@@ -125,7 +121,6 @@ describe('playGame', () => {
     const r = playGame({ seed: 5, seats: [{ agent: riskyBot, traits: { aggression: 0.9 } }, { agent: riskyBot }], record: true });
     const recs = r.records!;
     expect(recs.length).toBe(r.steps);
-    // A fortify is two steps on the same board: fortify_from, then fortify_to carrying the chosen source.
     const fortifies = recs.filter((x) => x.state.fortifyFrom >= 0);
     expect(fortifies.length).toBeGreaterThan(0);
     expect(r.steps).toBe(r.decisions + fortifies.length);
@@ -147,7 +142,6 @@ describe('playGame', () => {
       expect(rec.choice).toBeLessThan(rec.cands.length);
       expect(rec.traits).toHaveLength(TRAIT_KEYS.length);
       const won = rec.seat === r.winner;
-      // Two players: the winner places first and eliminated the other (+1 placement +1 kill), the loser gets -1.
       expect(rec.outcome).toEqual({
         winner: r.winner,
         z: won ? 1 : 0,
@@ -160,7 +154,6 @@ describe('playGame', () => {
       expect(r.points[rec.seat]).toBe(won ? 1 + r.kills[rec.seat] : -1);
     });
     expect(recs.find((x) => x.seat === 0)!.traits[TRAIT_KEYS.indexOf('aggression')]).toBe(0.9);
-    // The neutral (2-player games) is coded -2 and owns territories from the start.
     expect(recs[0].state.owner).toContain(-2);
     expect(recs.some((x) => x.state.pending !== null && x.cands.every((c) => c[0] === 'occupy'))).toBe(true);
   });
@@ -233,13 +226,11 @@ describe('ladder', () => {
   });
 
   it('computes the interval over mirrored pairs, which are correlated', () => {
-    // Pairs that agree (both games won or both lost): the pair is one piece of evidence, not two.
     const agreeing = Array.from({ length: 100 }, (_, i) => (Math.floor(i / 2) % 5 < 3 ? 1 : 0));
     const single = summarizeMatch('c', 'b', agreeing, [], 0, 1);
     const paired = summarizeMatch('c', 'b', agreeing, [], 0, 2);
     expect(paired.score).toBe(single.score);
     expect(paired.scoreHigh - paired.scoreLow).toBeGreaterThan(single.scoreHigh - single.scoreLow);
-    // Pairs that split (each side wins once): nothing to tell apart, and the interval stays honest.
     const split = summarizeMatch('c', 'b', Array.from({ length: 40 }, (_, i) => i % 2), [], 0, 2);
     expect(split.score).toBe(0.5);
     expect(split.scoreLow).toBeLessThan(0.5);
@@ -247,10 +238,10 @@ describe('ladder', () => {
 
   it('promotes only past the minimum games, the threshold and a clear interval', () => {
     const at = (score: number, games: number) => summarizeMatch('c', 'b', Array.from({ length: games }, (_, i) => (i < score * games ? 1 : 0)), [], 0);
-    expect(promotionDecision(at(0.9, 100)).promote).toBe(false); // too few games
-    expect(promotionDecision(at(0.52, 200)).promote).toBe(false); // below threshold
+    expect(promotionDecision(at(0.9, 100)).promote).toBe(false);
+    expect(promotionDecision(at(0.52, 200)).promote).toBe(false);
     expect(promotionDecision(at(0.6, 200)).promote).toBe(true);
-    expect(promotionDecision(at(0.56, 40), { minGames: 40, threshold: 0.55 }).promote).toBe(false); // interval reaches 0.5
+    expect(promotionDecision(at(0.56, 40), { minGames: 40, threshold: 0.55 }).promote).toBe(false);
   });
 
   it('a clearly stronger version wins the match; a version against itself scores exactly 0.5', async () => {
@@ -266,7 +257,6 @@ describe('ladder', () => {
     const m = await runMatch({ candidate: riskyBot, best: randomAgent, games: 8, players: 4, seed: 3 });
     expect(m.pairPointsDiff).toHaveLength(4);
     const mean = m.pairPointsDiff!.reduce((a, b) => a + b, 0) / 4;
-    // every seat plays every game, so the mean of the pair differences is the match's points difference
     expect(mean).toBeCloseTo(m.pointsDiff!, 2);
     const mirror = await runMatch({ candidate: riskyBot, best: riskyBot, games: 4, players: 2, seed: 1 });
     expect(mirror.pairPointsDiff).toEqual([0, 0]);
@@ -296,7 +286,6 @@ describe('agents', () => {
 
   it('a step agent is asked twice for a fortify: source, then destination', () => {
     const asked: (number | null)[] = [];
-    // Always fortify when possible (last fortify_to), else play like Risky.
     const fortifier = stepAgent('fortifier@1', (ctx) => {
       asked.push(ctx.fortifyFrom);
       const i = ctx.candidates.findIndex((c) => c[0] === 'fortify_from');

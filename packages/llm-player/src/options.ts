@@ -1,27 +1,18 @@
 import { CAPITAL_DEFENSE_DICE, blitzOdds, getMap, type Action, type GameView, type TerritoryId } from '@risk/engine';
 
-/** One numbered choice shown to the model: a readable label and the exact action it sends. */
 export interface MoveOption {
   label: string;
-  /** null = a choice that sends nothing (decline to trade now). */
   action: Action | null;
 }
 
 export interface Decision {
-  /** What is being decided, in one line. */
   prompt: string;
-  /** Best first by a simple heuristic, so option 1 is always a sound default when the model fails. */
   options: MoveOption[];
 }
 
 const MAX_OPTIONS = 12;
 const pct = (p: number) => (p >= 0.995 ? '99%+' : p < 0.01 ? '<1%' : `${Math.round(p * 100)}%`);
 
-/**
- * The decision the player faces in this view, as a short list of concrete legal actions. Only the engine's own
- * legal moves are offered, so whatever the model picks is valid. Returns null when it is not our turn.
- * skipTrade: the player already declined an optional trade this turn.
- */
 export function buildDecision(view: GameView, opts: { skipTrade?: boolean } = {}): Decision | null {
   const lm = view.legal;
   const me = view.you;
@@ -30,7 +21,6 @@ export function buildDecision(view: GameView, opts: { skipTrade?: boolean } = {}
   const t = (id: TerritoryId) => view.territories[id];
   const name = (pid: string | null) => view.players.find((p) => p.id === pid)?.name ?? 'nobody';
   const enemyNeighbours = (id: TerritoryId) => map.adjacency[id].filter((n) => !t(n).hidden && t(n).owner !== null && t(n).owner !== me);
-  /** Enemy armies next to a territory: how much it needs defending. */
   const threat = (id: TerritoryId) => enemyNeighbours(id).reduce((s, n) => s + t(n).armies, 0);
   const isCapital = (id: TerritoryId) => Object.values(view.capitals ?? {}).includes(id);
   const top = (list: MoveOption[]) => list.slice(0, MAX_OPTIONS);
@@ -69,7 +59,6 @@ export function buildDecision(view: GameView, opts: { skipTrade?: boolean } = {}
   if (lm.canPlaceOn.length && lm.placeLimit > 0) {
     const unclaimed = lm.canPlaceOn.filter((id) => t(id).owner === null);
     if (unclaimed.length) {
-      // Claiming: grow next to what we hold, and toward continents we already started.
       const mine = (id: TerritoryId) => map.adjacency[id].filter((n) => t(n).owner === me).length;
       const ranked = [...unclaimed].sort((a, b) => mine(b) - mine(a));
       return {
@@ -102,12 +91,10 @@ export function buildDecision(view: GameView, opts: { skipTrade?: boolean } = {}
       .slice(0, MAX_OPTIONS - 1)
       .map((a) => ({
         label: `Attack ${a.to} (${t(a.to).armies} ${name(t(a.to).owner)}${isCapital(a.to) ? ', a CAPITAL' : ''}) from ${a.from} (${t(a.from).armies}): ${pct(a.p)} to take it in one blitz`,
-        // Under fog a conquest reveals new ground, so the move-in is decided after seeing it.
         action: (fog ? { type: 'attack', from: a.from, to: a.to, blitz: true } : { type: 'attack', from: a.from, to: a.to, blitz: true, occupy: 'max' }) as Action,
         p: a.p,
       }));
     const stop: MoveOption = { label: 'Stop attacking (go to fortify)', action: { type: 'end_attack' } };
-    // Long shots go below stopping, so the default (option 1) never throws armies away.
     const good = attacks.filter((a) => a.p >= 0.5);
     const rest = attacks.filter((a) => a.p < 0.5);
     return {
@@ -117,7 +104,6 @@ export function buildDecision(view: GameView, opts: { skipTrade?: boolean } = {}
   }
 
   if (lm.fortifies.length || lm.canEndTurn) {
-    // Move idle armies from safe territories toward the most threatened border.
     const moves = lm.fortifies
       .filter((f) => f.maxArmies > 0 && threat(f.to) > 0 && threat(f.from) === 0)
       .sort((a, b) => threat(b.to) - threat(a.to) || b.maxArmies - a.maxArmies)

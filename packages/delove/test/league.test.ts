@@ -25,7 +25,7 @@ describe('league (league.ts)', () => {
     const w = Object.fromEntries(kindWeights(league, 'snapshot').map((x) => [x.id, x.w]));
     expect(w['delove@13']).toBeGreaterThan(w['delove@12']);
     expect(w['delove@12']).toBeGreaterThan(w['delove@8']);
-    expect(w['delove@8']).toBeGreaterThan(0); // the floor keeps every member in play
+    expect(w['delove@8']).toBeGreaterThan(0);
     expect(Object.values(w).reduce((a, b) => a + b, 0)).toBeCloseTo(1);
     expect(kindWeights(league, 'exploiter').map((x) => x.id)).toEqual(['delove-exploit@1']);
     expect(winChance(0, 0)).toBe(0.5);

@@ -6,7 +6,6 @@ import { HostEntrants } from './HostEntrants';
 import { StartButton } from './StartButton';
 import './create-tournament.css';
 
-/** Boards that can hold a final: 6+ seats with a region per seat (the server checks too). */
 const FINAL_MAPS = MAP_IDS.filter((id) => Math.min(getMap(id).maxPlayers, getMap(id).continents.length) >= 6);
 
 interface Form {
@@ -16,12 +15,10 @@ interface Form {
   open: number;
   roundMinutes: number;
   finalMap: string;
-  /** Per-move turn timer in seconds; 0 = off. */
   timer: number;
   capitals: boolean;
   fog: boolean;
   code: string;
-  /** classic groups, 1v1, Zerg survival or mega (one table of everyone on Mega Earth). */
   style: TournamentStyle;
 }
 
@@ -34,7 +31,6 @@ const STYLE_CHOICES: { id: TournamentStyle; label: string }[] = [
   { id: 'mega', label: 'Mega tourney (one table, up to 100)' },
 ];
 
-/** The request both the preview and create send (nested format; unset settings keep the server's tournament defaults). */
 function specOf(f: Form) {
   return {
     format: 'nested' as const,
@@ -53,10 +49,6 @@ function specOf(f: Form) {
   };
 }
 
-/**
- * "Create tournament": seat counts (Zergs, Delove seats, open spots) and settings, with the breakdown from
- * POST /api/tournaments/preview updated as you type, then create (and start) it. The access code goes with the create.
- */
 export function CreateTournament({ onOpen, onBack }: { onOpen: (id: string) => void; onBack: () => void }) {
   const [form, setForm] = useState<Form>(START);
   const [preview, setPreview] = useState<TournamentPreview | null>(null);
@@ -64,11 +56,9 @@ export function CreateTournament({ onOpen, onBack }: { onOpen: (id: string) => v
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [created, setCreated] = useState<{ id: string; hostToken: string; started: boolean; maxEntrants: number; delove: number } | null>(null);
-  // Who joined so far (HostEntrants shares its live view), for the seat count and the confirm beside Start now.
   const [hostView, setHostView] = useState<HostEntrantsView | null>(null);
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => ({ ...f, [key]: value }));
 
-  // The breakdown follows the form, a moment after the last change (the preview is rate-limited per client).
   useEffect(() => {
     let alive = true;
     const t = setTimeout(() => {
@@ -89,7 +79,6 @@ export function CreateTournament({ onOpen, onBack }: { onOpen: (id: string) => v
       alive = false;
       clearTimeout(t);
     };
-    // The code does not change the plan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form.name, form.zergs, form.delove, form.open, form.roundMinutes, form.finalMap, form.timer, form.capitals, form.fog, form.style]);
 
@@ -202,7 +191,6 @@ export function CreateTournament({ onOpen, onBack }: { onOpen: (id: string) => v
                 Style
                 <select value={form.style} onChange={(e) => {
                   const style = e.target.value as TournamentStyle;
-                  // A mega game runs for hours: its deadline defaults to the longest a round may run.
                   setForm((f) => ({ ...f, style, roundMinutes: style === 'mega' ? 240 : f.style === 'mega' ? 15 : f.roundMinutes }));
                 }}>
                   {STYLE_CHOICES.map((c) => (
@@ -310,7 +298,6 @@ export function CreateTournament({ onOpen, onBack }: { onOpen: (id: string) => v
   );
 }
 
-/** The tournament page's header (#251): back to games, the title, a tag line. */
 function TopBar({ onBack }: { onBack: () => void }) {
   return (
     <header className="tourney-top">

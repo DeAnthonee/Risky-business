@@ -77,7 +77,6 @@ describe('private game-local tactical memory',()=>{
     expect(summary).toContain('not proof of global dominance');
     expect(summary).toContain('current round 10');
 
-    // Under full fog of war where all rivals have hidden territory/army counts, public reinforcement income identifies who is ahead.
     const fogged: GameView = {
       ...view,
       players: view.players.map((p) =>

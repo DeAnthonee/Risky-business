@@ -1,34 +1,4 @@
 #!/usr/bin/env node
-/**
- * Generates packages/engine/src/generated/<map>.json from real-world geography, or, for definitions
- * with `kind: 'authored'` (fictional worlds), from hand-drawn landmasses (see authored-map.mjs), or,
- * with `kind: 'hexglobe'`, from a hex-tiled sphere (see hex-globe.mjs; it also writes the globe
- * geometry the client draws in 3D to packages/client/src/generated/<map>.globe.json).
- *
- * Territories are unions of features from a geodata source, optionally clipped to lon/lat boxes,
- * projected (Natural Earth I by default) and emitted as SVG path data plus a label anchor. The
- * script also derives which adjacencies are sea links (shapes that do not touch) and warns about
- * shapes that touch without being adjacent, which catches mistakes in the edge lists. It also warns
- * about army badges that would overlap and explicit anchors that fall outside their territory.
- *
- * Map definition fields (scripts/maps/<id>.mjs):
- *   source      'countries-110m' (default) | 'countries-50m' (Natural Earth, world-atlas) |
- *               'us-states' (US states, us-atlas). Parts name a feature by id or by name.
- *   projection  { type: 'naturalEarth1' | 'conicEqualArea' | 'equirectangular', rotate, parallels } (default
- *               Natural Earth I rotated [-10, 0])
- *   minArea     drop islets smaller than this many deg² (default 0.6)
- *   simplify    simplify the source topology first: drop points whose triangle is under this many
- *               deg² (keeps the generated JSON small for detailed sources)
- *   densify     add box-cut vertices every this many degrees so long cuts follow parallels and
- *               neighbouring cuts line up (recommended on zoomed-in maps: 1)
- * Part fields: c (feature id or name), box / boxes (clip to lon/lat boxes), pick (keep only the
- * polygons whose centre lies in a lon/lat box, without cutting any), mainland, islands.
- * Territory fields: inset { from: [lon, lat], to: [lon, lat], scale: k | [kx, ky] } moves a far-away
- * territory (Alaska, Hawaii) next to the rest of the map; its anchor is moved with it.
- *
- *   node scripts/build-map.mjs            # all maps
- *   node scripts/build-map.mjs world      # one map
- */
 import { createRequire } from 'node:module';
 import { writeFileSync, mkdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -44,17 +14,12 @@ import { buildHexGlobe, toLonLat } from './hex-globe.mjs';
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Geodata sources: devDependencies only, read at build time; the output JSON is committed. */
 const SOURCES = {
   'countries-110m': { file: 'world-atlas/countries-110m.json', object: 'countries' },
   'countries-50m': { file: 'world-atlas/countries-50m.json', object: 'countries' },
   'us-states': { file: 'us-atlas/states-10m.json', object: 'states' },
 };
 const sourceCache = new Map();
-/**
- * `minWeight` (deg², optional) simplifies the topology before use (Visvalingam, planar triangle
- * area). It runs on shared arcs, so neighbouring shapes keep identical borders.
- */
 function loadSource(name, minWeight = 0) {
   const cacheKey = `${name}@${minWeight}`;
   if (sourceCache.has(cacheKey)) return sourceCache.get(cacheKey);
@@ -64,8 +29,6 @@ function loadSource(name, minWeight = 0) {
   if (minWeight > 0) topo = simplify(presimplify(topo), minWeight);
   const byKey = new Map();
   for (const f of feature(topo, topo.objects[src.object]).features) {
-    // Features are addressed by id (ISO numeric / FIPS) or, when they have none, by name; names
-    // always work as aliases so definitions stay readable.
     byKey.set(f.id ?? f.properties.name, f);
     if (f.properties?.name && !byKey.has(f.properties.name)) byKey.set(f.properties.name, f);
   }
@@ -76,7 +39,7 @@ let byKey = loadSource('countries-110m');
 let sourceName = 'countries-110m';
 
 const WIDTH = 1000;
-let MIN_AREA_DEG2 = 0.6; // drop islets smaller than this unless they are all a territory has
+let MIN_AREA_DEG2 = 0.6;
 
 function polygonsOf(geom) {
   if (geom.type === 'Polygon') return [geom.coordinates];
@@ -89,12 +52,6 @@ function boxPoly([lonMin, lonMax, latMin, latMax]) {
 }
 
 let DENSIFY = 0;
-/**
- * Projections draw edges as great-circle arcs, so a long box cut along a parallel bulges and
- * neighbours cut by boxes with different corners leave slivers. Re-insert vertices on a
- * whole-degree grid along axis-aligned segments (polygon-clipping drops collinear points) so cuts
- * follow parallels and neighbouring cuts line up.
- */
 function densify(multi) {
   if (!DENSIFY) return multi;
   const grid = (a, b) => {
@@ -118,7 +75,6 @@ function densify(multi) {
   );
 }
 
-/** Rings that cross the antimeridian (Natural Earth 1:50m Russia) jump from +180 to -180; move the far side past +180 so planar clipping sees one piece. */
 function unwrap(multi) {
   return multi.map((poly) =>
     poly.map((ring) => {
@@ -134,9 +90,7 @@ function partGeometry(part) {
   const f = byKey.get(spec.c);
   if (!f) throw new Error(`Unknown feature ${spec.c} in ${sourceName}`);
   let multi = unwrap(polygonsOf(f.geometry));
-  // Natural Earth splits Russia/Alaska at the antimeridian; drop the far side so nothing wraps.
   if (spec.c === '643' && sourceName.startsWith('countries')) multi = multi.filter((poly) => poly[0][0][0] > 0);
-  // `pick` keeps whole polygons (islands) whose centre lies in a box, without cutting any.
   if (spec.pick) {
     const [lonMin, lonMax, latMin, latMax] = spec.pick;
     multi = multi.filter((poly) => {
@@ -146,7 +100,6 @@ function partGeometry(part) {
       return cx >= lonMin && cx <= lonMax && cy >= latMin && cy <= latMax;
     });
   }
-  // `mainland` keeps only the country's largest polygon; `islands` keeps everything else.
   if (spec.mainland || spec.islands) {
     const ranked = multi.map((poly) => ({ poly, area: ringArea(poly[0]) })).sort((a, b) => b.area - a.area);
     multi = spec.mainland ? [ranked[0].poly] : ranked.slice(1).map((r) => r.poly);
@@ -156,17 +109,11 @@ function partGeometry(part) {
   return multi;
 }
 
-/**
- * polygon-clipping emits GeoJSON winding (exterior counter-clockwise); d3-geo treats polygons as
- * spherical and needs the opposite (exterior clockwise), otherwise each shape becomes "the whole
- * globe minus the shape". Reverse every ring of a polygon-clipping result.
- */
 function rewind(multi) {
   return multi.map((poly) => poly.map((ring) => ring.slice().reverse()));
 }
 
 function ringArea(ring) {
-  // Planar shoelace in degrees², scaled by cos(mean lat) so islands near the poles aren't inflated.
   let a = 0;
   let latSum = 0;
   for (let i = 0; i < ring.length - 1; i++) {
@@ -187,7 +134,6 @@ function territoryGeometry(t) {
   return { type: 'MultiPolygon', coordinates: rewind(multi) };
 }
 
-/** Moves a point of an inset territory: scale around `from`, then place `from` at `to`. */
 function insetPoint({ from, to, scale }, [lon, lat]) {
   const [kx, ky] = Array.isArray(scale) ? scale : [scale ?? 1, scale ?? 1];
   return [to[0] + (lon - from[0]) * kx, to[1] + (lat - from[1]) * ky];
@@ -225,7 +171,6 @@ function bboxOf(geom) {
   return [x0, y0, x1, y1];
 }
 
-/** Length of the collinear overlap between segments s and t (0 if not collinear). */
 function collinearOverlap([a, b], [c, d]) {
   const ux = b[0] - a[0], uy = b[1] - a[1];
   const len = Math.hypot(ux, uy);
@@ -299,17 +244,13 @@ function build(def) {
   projection.translate([tx + PAD, ty - y0 + PAD]);
   const path = geoPath(projection).digits(1);
 
-  // Which territories share a border? Natural Earth topology shares exact vertices along real
-  // borders, but straight borders and our box cuts only share collinear segments, so test both.
   const touches = memoTouch(geoms);
 
   const anchorWarnings = [];
   const territories = def.territories.map((t) => {
     const g = geoms.get(t.id);
-    // Label anchor: pole of inaccessibility of the largest polygon, in projected space.
     const largest = g.coordinates.map((poly) => ({ poly, area: geoArea({ type: 'Polygon', coordinates: poly }) })).sort((p, q) => q.area - p.area)[0].poly;
     const projected = largest.map((ring) => ring.map((pt) => projection(pt)).filter(Boolean));
-    // Explicit anchor (lon/lat) wins; otherwise the pole of inaccessibility.
     const lonlat = t.anchor && t.inset ? insetPoint(t.inset, t.anchor) : t.anchor;
     if (lonlat && !geoContains(g, lonlat)) anchorWarnings.push(`${t.id}: anchor [${t.anchor}] is outside its shape`);
     const [x, y] = lonlat ? projection(lonlat) : polylabel(projected, 0.5);
@@ -326,11 +267,9 @@ function build(def) {
     };
   });
 
-  // Continent outlines (union of member territories) for the board look.
   const continents = def.continents.map((c) => {
     const members = def.territories.filter((t) => t.continent === c.id).map((t) => t.id);
     if (!members.length) throw new Error(`${def.id}: continent ${c.id} has no territories`);
-    // Members are already d3-wound; polygon-clipping is orientation-agnostic on input, so rewind its output again.
     const union = rewind(pc.union(...members.map((id) => geoms.get(id).coordinates)));
     const { label, ...rest } = c;
     const [lx, ly] = label ? projection(label) : [NaN, NaN];
@@ -345,7 +284,6 @@ function build(def) {
   return finish(def, { viewBox: [WIDTH, height], territories, continents, touches, anchorWarnings });
 }
 
-/** Hand-authored map: planar geometry, land adjacency from shared borders plus explicit sea lanes. */
 function buildAuthoredMap(def) {
   const g = buildAuthored(def);
   const landKeys = new Set(g.landEdges.map((e) => e.join('|')));
@@ -359,17 +297,6 @@ function buildAuthoredMap(def) {
   return out;
 }
 
-/**
- * Hex-globe map: the sphere's land hexes grouped into territories (hex-globe.mjs). Land adjacency
- * is any two touching cells of different territories; `seaLanes` add the overseas connectors. The
- * flat view projects each territory's hexes (Natural Earth I, like the World map); the globe
- * geometry goes to a separate file that only the client loads.
- */
-/**
- * `cellTerritories: true` (Mega Earth): every land cell becomes its own territory. The definition's territories only
- * name the cells: a cell of "Beringia" becomes "Beringia 3" (numbered outward from the site), in Beringia's region.
- * Each sea lane joins the closest pair of cells of its two territories.
- */
 function splitIntoCells(def, cells) {
   const ll = (i) => toLonLat(cells[i].center);
   const far = (a, b) => {
@@ -391,7 +318,6 @@ function splitIntoCells(def, cells) {
     });
     cellsOf.set(t.id, ids);
   }
-  // A lane whose closest hexes already touch is a land border now: dropped.
   const seaLanes = (def.seaLanes ?? []).flatMap(([a, b]) => {
     let best = null;
     for (const [i, ia] of cellsOf.get(a)) for (const [j, ib] of cellsOf.get(b)) {
@@ -411,7 +337,6 @@ function buildHexGlobeMap(def) {
   const ids = def.territories.map((t) => t.id);
   const tIndex = new Map(ids.map((id, i) => [id, i]));
 
-  // Land edges between territories, from touching cells.
   const landKeys = new Set();
   for (const c of cells) {
     if (!c.territory) continue;
@@ -424,11 +349,8 @@ function buildHexGlobeMap(def) {
   const edges = [...[...landKeys].map((k) => k.split('|')), ...(def.seaLanes ?? []).filter(([a, b]) => !landKeys.has([a, b].sort().join('|')))];
   const touches = (a, b) => landKeys.has([a, b].sort().join('|'));
   touches.pairs = () => [];
-  // `autoBonus`: every region's bonus is the classic suggestion (size and entry points), as suggestBonuses prints it.
   if (def.autoBonus) def = { ...def, continents: def.continents.map((c) => ({ ...c, bonus: suggestedBonus(def, edges, c.id) })) };
 
-  // Flat view: each territory is the union of its cells, unwrapped around the projection's centre
-  // so a territory on the seam stays one piece until d3 clips it there.
   const centre = -(def.projection?.rotate ?? [-10, 0])[0];
   const ring = (c) => {
     const base = ((toLonLat(c.center)[0] - centre + 540) % 360) - 180 + centre;
@@ -455,11 +377,6 @@ function buildHexGlobeMap(def) {
   projection.translate([tx + PAD, ty - y0 + PAD]);
   const path = geoPath(projection).digits(1);
   const r = (v) => Math.round(v * 10) / 10;
-  // Badge cell: the territory's cell nearest its `anchor` (or its site). Both views put the army
-  // badge on that cell's centre. Where two badges on the flat view are closer than the client's
-  // ring needs (24 units above 50 territories, else 32), the one with a free choice moves to the
-  // cell of its territory farthest from the other badges (territories with an explicit `anchor`
-  // stay put).
   const cellsOf = new Map(ids.map((id) => [id, cells.map((c, i) => i).filter((i) => cells[i].territory === id)]));
   const xy = (i) => projection(toLonLat(cells[i].center));
   const badge = new Map(def.territories.map((t) => {
@@ -475,9 +392,6 @@ function buildHexGlobeMap(def) {
       const best = cellsOf.get(t.id).slice().sort((a, b) => gapTo(t.id, b) - gapTo(t.id, a))[0];
       if (gapTo(t.id, best) > gapTo(t.id, badge.get(t.id))) badge.set(t.id, best);
     }
-  // Single-hex neighbours can still be too close: push their flat-view badges apart along the
-  // line between them, as far as each stays inside its own territory (a few passes, so a badge
-  // squeezed between two others settles).
   const at = new Map(ids.map((id) => [id, xy(badge.get(id))]));
   for (let pass = 0; pass < 6; pass++) {
     for (let a = 0; a < ids.length; a++)
@@ -486,7 +400,6 @@ function buildHexGlobeMap(def) {
         const d = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]);
         if (d >= minGap) continue;
         const [ux, uy] = [(pb[0] - pa[0]) / d, (pb[1] - pa[1]) / d];
-        // Each moves half the shortfall; whatever one cannot move, the other tries to.
         const push = (id, p, s, want) => {
           for (let k = want; k > 0; k -= 0.5) {
             const q = [p[0] + s * ux * k, p[1] + s * uy * k];
@@ -514,8 +427,6 @@ function buildHexGlobeMap(def) {
   });
   const zones = def.zones ? buildZones(def, edges, continents, (members) => path({ type: 'MultiPolygon', coordinates: rewind(pc.union(...members.map((id) => rewind(geoms.get(id).coordinates)))) })) : undefined;
 
-  // `poleRings: true` (closing ice, the engine's ice.ts): every cell's ring count from the North and the South pole cell
-  // over the whole globe, sea and ice cells counted; a territory's is its cells' smallest.
   const ringsFrom = (start) => {
     const d = cells.map(() => -1);
     d[start] = 0;
@@ -538,9 +449,6 @@ function buildHexGlobeMap(def) {
   for (const w of warnings) console.log(`  WARNING ${w}`);
   suggestBonuses(def, edges);
 
-  // Globe geometry for the client: shared corners as a flat [lon, lat, ...] list; per cell its
-  // corner indices and what it is (a territory index, -1 sea, -2 ice); per territory (in the
-  // engine map's order) its badge cell.
   const cornerIndex = new Map();
   const corners = [];
   const ll = (v) => toLonLat(v).map((x) => Math.round(x * 100) / 100);
@@ -567,13 +475,6 @@ function buildHexGlobeMap(def) {
   return out;
 }
 
-/**
- * `zones` (Mega Earth): layered bonuses over the regions, each paid on top of the layers inside it (the engine's
- * zonesOf). Sections are Hex Earth sites grouped by hand inside a region. Micro zones are built from the sites of each
- * section (or of a region with no sections): a site under `min` hexes joins its smallest neighbouring piece until it has
- * `min`, then a piece over `max` is cut into connected parts of `min`-`max` hexes (a piece of exactly max + 1 stays
- * whole). Continents pay `share` of their regions' bonuses again. `outlineOf(territories)` draws a zone's outline.
- */
 function buildZones(def, edges, continents, outlineOf) {
   const { micro, sections = {}, continents: supers = [] } = def.zones;
   const adj = new Map(def.territories.map((t) => [t.id, new Set()]));
@@ -584,7 +485,6 @@ function buildZones(def, edges, continents, outlineOf) {
     return members.filter((t) => [...adj.get(t)].some((n) => !set.has(n))).length;
   };
   const zones = [];
-  // Sections, and the groups of sites micro zones are cut from.
   const groups = [];
   for (const c of continents) {
     const regionSites = [...new Set(def.territories.filter((t) => t.continent === c.id).map((t) => t.siteId))];
@@ -609,7 +509,6 @@ function buildZones(def, edges, continents, outlineOf) {
   }
   for (const c of Object.keys(sections)) if (!continents.some((x) => x.id === c)) throw new Error(`${def.id}: sections for unknown region ${c}`);
 
-  // Micro zones.
   const near = (p, q) => Math.min(...p.cells.flatMap((a) => q.cells.map((b) => Math.hypot(...byId.get(a).site.map((v, k) => v - byId.get(b).site[k])))));
   const touching = (p, q) => p.cells.some((a) => q.cells.some((b) => adj.get(a).has(b)));
   const micros = [];
@@ -652,7 +551,6 @@ function buildZones(def, edges, continents, outlineOf) {
   const names = new Map();
   for (const z of microZones) names.set(z.name, (names.get(z.name) ?? 0) + 1);
   for (const [n, c] of names) if (c > 1) microZones.filter((z) => z.name === n).forEach((z, i) => (z.name = `${n} ${i + 1}`));
-  // A micro zone bordering `busyNeighbours` or more others is harder to hold: it pays `busyBonus`.
   const zoneOf = new Map(microZones.flatMap((z) => z.territories.map((t) => [t, z.id])));
   for (const z of microZones) {
     const nbrs = new Set(z.territories.flatMap((t) => [...adj.get(t)].map((n) => zoneOf.get(n)).filter((o) => o !== z.id)));
@@ -673,10 +571,6 @@ function buildZones(def, edges, continents, outlineOf) {
   return all;
 }
 
-/**
- * Cuts a connected piece into `k` connected parts of near-equal size: each part is the breadth-first prefix from an edge
- * cell whose removal leaves the rest connected (if no cell does, the rest is taken as it is).
- */
 function cutPiece(cells, k, adj) {
   if (k <= 1) return [cells];
   const set = new Set(cells);
@@ -687,7 +581,6 @@ function cutPiece(cells, k, adj) {
     return order;
   };
   const size = Math.round(cells.length / k);
-  // Edge cells first: the farthest from the piece's first cell, then the farthest from that one.
   const far = bfs(bfs(cells[0], set).at(-1), set);
   const starts = far.slice().reverse();
   for (const start of starts) {
@@ -699,7 +592,6 @@ function cutPiece(cells, k, adj) {
   return [part, ...cutPiece(cells.filter((t) => !part.includes(t)), k - 1, adj)];
 }
 
-/** A region's suggested bonus: classic logic, growing with its size and its entry points. */
 function suggestedBonus(def, edges, id) {
   const cont = new Map(def.territories.map((t) => [t.id, t.continent]));
   const members = def.territories.filter((t) => t.continent === id);
@@ -708,7 +600,6 @@ function suggestedBonus(def, edges, id) {
   return Math.max(1, Math.round(members.length / 3 + entry.size * 0.6));
 }
 
-/** Prints each region's size, entry points and the suggested bonus (classic logic: grows with size and entry points). */
 function suggestBonuses(def, edges) {
   const adj = new Map(def.territories.map((t) => [t.id, new Set()]));
   for (const [a, b] of edges) adj.get(a).add(b), adj.get(b).add(a);
@@ -722,7 +613,6 @@ function suggestBonuses(def, edges) {
   }
 }
 
-/** Shared tail: validate edges, derive sea links, warn about suspicious borders and badges, write the JSON. */
 function finish(def, { viewBox, territories, continents, zones, touches, anchorWarnings = [], poleRings }) {
   const [WIDTH, height] = viewBox;
   const edgeKeys = new Set(def.edges.map((e) => [...e].sort().join('|')));
@@ -734,7 +624,6 @@ function finish(def, { viewBox, territories, continents, zones, touches, anchorW
   const seaLinks = def.edges.filter(([a, b]) => !touches(a, b)).map(([a, b]) => ({ a, b, wrap: wrap.has([a, b].sort().join('|')) }));
   const suspicious = touches.pairs().filter((k) => !edgeKeys.has(k));
 
-  // Every territory must be reachable from every other.
   const adj = new Map([...ids].map((id) => [id, []]));
   for (const [a, b] of def.edges) adj.get(a).push(b), adj.get(b).push(a);
   const seen = new Set([def.territories[0].id]);
@@ -760,9 +649,6 @@ function finish(def, { viewBox, territories, continents, zones, touches, anchorW
   console.log(`${def.id}: ${territories.length} territories, ${def.edges.length} edges, ${seaLinks.length} sea links, ${WIDTH}x${height}, ${(JSON.stringify(out).length / 1024).toFixed(0)} KB -> ${file}`);
   console.log(`  sea links: ${seaLinks.map((s) => `${s.a}~${s.b}${s.wrap ? '(wrap)' : ''}`).join(', ')}`);
   if (suspicious.length) console.log(`  WARNING touching but not adjacent:\n    ${suspicious.join('\n    ')}`);
-  // Army badges: the client draws a ring of radius 15 (maps with more than 50 territories) or 19
-  // around each anchor (smaller on a board that sets `badgeGap`, e.g. Mega Earth's one-hex territories); anchors much
-  // closer than a ring diameter make badges overlap.
   const minGap = def.badgeGap ?? (territories.length > 50 ? 24 : 32);
   for (let i = 0; i < territories.length; i++)
     for (let j = i + 1; j < territories.length; j++) {
@@ -770,8 +656,6 @@ function finish(def, { viewBox, territories, continents, zones, touches, anchorW
       const d = Math.hypot(a.x - b.x, a.y - b.y);
       if (d < minGap) anchorWarnings.push(`badges ${a.id} and ${b.id} are ${d.toFixed(1)} apart (want >= ${minGap})`);
     }
-  // On maps with 50 or fewer territories the name is always drawn under the badge (9.5px, about
-  // 5.3 units per character, baseline 26 below the anchor); warn when it runs into another badge.
   if (territories.length <= 50) {
     const labelBox = (t) => {
       const w = t.name.length * 5.3;

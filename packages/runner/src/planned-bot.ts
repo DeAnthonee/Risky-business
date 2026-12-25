@@ -8,57 +8,30 @@ import { naturalEnemies, pockets, sweepOpportunities, type SeatIntel } from './s
 export type WinPath = 'diplomacy' | 'bonuses' | 'cards' | 'capitals' | 'kills' | 'hopeless';
 export const WIN_PATHS: readonly WinPath[] = ['diplomacy', 'bonuses', 'cards', 'capitals', 'kills', 'hopeless'];
 
-/**
- * What the commander (or a test) tells the move chooser. Every field is optional advice: ids that do not
- * exist, numbers out of range and a missing plan are all tolerated (see `cleanPlan`). Only legality is code;
- * every strategy rule below is a knob with a loose default.
- */
 export interface Plan {
-  /** A territory id or a continent id that placements and attacks favour. */
   focus?: string | null;
-  /** Player id to pressure (bonus score for hitting their territories). */
   target?: PlayerId | null;
-  /** Player ids not to attack, unless it wins the game. */
   avoid?: PlayerId[];
-  /** Territory ids never to attack (border deals), unless it wins the game. */
   noAttack?: TerritoryId[];
-  /** 0..1: lower = only near-certain attacks (win chance 0.85), higher = bolder (0.55). */
   aggression?: number;
-  /** 0..1: how much loss the seat accepts; sets the capital-attack margin and, with aggression, the attack threshold. Default = aggression. */
   riskTolerance?: number;
-  /** Armies to keep on every capital held (a hard floor, no attack dips below it). Unset = a soft few that a measured attack may override. */
   capitalGarrison?: number;
-  /** True: a capital's stack may be fortified out and may go with an occupation. Default false. */
   moveCapitalStack?: boolean;
-  /** Capital to pick at the capitals phase (must be one of the legal choices). */
   capital?: string | null;
-  /** Purpose score an attack needs besides the card attack. Default 0.5 (1.5 on the cards and diplomacy paths). */
   purposeMin?: number;
-  /** Multiplier on the garrisons kept on bonus borders, left behind after an occupation and moved in by fortifying. 0 = none, default 1, max 2. */
   borderGuard?: number;
-  /** False stops voluntary fortifying altogether. Default true. */
   fortify?: boolean;
-  /** False turns off stall pressure (the attack thresholds do not loosen when nobody has conquered for a while). Default true. */
   stallPressure?: boolean;
-  /** Progressive cards: win chance a card attack needs. Default 0.6. */
   cardChance?: number;
-  /** True, with a reason: do not make the card attack this turn. Ignored without a reason. */
   skipCard?: boolean;
   skipCardReason?: string;
-  /** How this seat actually wins from here. */
   winPath?: WinPath | null;
   winPlan?: string;
-  /** Remaining armies promised to commit into attacks against `target` under an active joint_attack deal. */
   commitArmies?: number;
-  /** Territories where the commander explicitly wants reinforcements placed this turn. */
   placeOn?: TerritoryId[] | TerritoryId;
-  /** Ordered sequence of territories the commander wants to attack/advance through this turn. */
   route?: TerritoryId[];
-  /** Territory the commander wants to fortify back to at the end of the turn (e.g. a capital or choke). */
   fortifyTo?: TerritoryId | null;
-  /** Stop attacking immediately once a focus/target continent bonus is secured/held and a card is earned; prevents bleeding troops into greedy attacks. Default true when winPath is 'bonuses'. Ignored in 1v1 where maximum territory denial dominates. */
   stopAfterBonus?: boolean;
-  /** When true (default), stop attacking once all territories in an explicit `route` are conquered, rather than falling through to generic attacks. Ignored in 1v1. */
   stopAfterRoute?: boolean;
 }
 
@@ -90,23 +63,15 @@ interface CleanPlan {
 
 const DEFAULT_AGGRESSION = 0.5;
 const DEFAULT_CAPITAL_GARRISON = 4;
-/** Soft capital floor when the plan names none: a few armies, or what the neighbours suggest if more. */
 const SOFT_CAPITAL_FEW = 3;
-/** Purpose an attack needs beyond the card attack (any bonus, capital, focus, kill or leader angle counts). Higher values turtled too much in self-play: see README. */
 const DEFAULT_PURPOSE_MIN = 0.5;
-/** Win chance a card attack needs at stall 0 (fixed cards, where the card is not worth much). */
 const CARD_CHANCE = 0.8;
-/** Win chance the guaranteed card attack needs under progressive cards. */
 const PROGRESSIVE_CARD_CHANCE = 0.6;
 const MIN_THRESHOLD = 0.5;
-/** Balanced blitz: armies committed at least, so the opening rolls use 3 dice (see diceStop). */
 const MIN_COMMIT = 4;
-/** A purposeful attack may send a soft-floored capital below its floor by this share of the floor (more as the stall grows). */
 const DIP_BASE = 0.5;
-/** Purpose that earns the dip besides the card attack: completing or breaking a bonus, a capital, the focus or target. */
 const DIP_PURPOSE = 3;
 
-/** Sanitise a plan against the real board: unknown ids become null, numbers are clamped. */
 export function cleanPlan(plan: Plan | null | undefined, view: GameView, me: PlayerId): CleanPlan {
   const map = getMap(view.options.map);
   const players = new Set(view.players.filter((p) => p.alive && p.id !== me).map((p) => p.id));
@@ -121,18 +86,15 @@ export function cleanPlan(plan: Plan | null | undefined, view: GameView, me: Pla
   const cleanTarget = target && players.has(target) ? target : null;
   const avoidList = (Array.isArray(raw.avoid) ? raw.avoid : []).filter((x): x is string => typeof x === 'string' && players.has(x));
 
-  // Swarm coordination: Only when MULTIPLE Zergs are present (horde) do fellow LLMs avoid each other
   const livingZergs = view.players.filter((p) => p.alive && !p.isNeutral && isZergName(p.name));
   const hasZergSwarm = livingZergs.length >= 2;
   if (hasZergSwarm) {
-    // When multiple Zergs swarm, fellow LLMs must not attack each other!
     const fellowLLMs = view.players.filter((p) => p.alive && !p.isNeutral && p.id !== me && !isModelName(p.name));
     for (const llm of fellowLLMs) {
       if (!avoidList.includes(llm.id)) avoidList.push(llm.id);
     }
   }
 
-  // Never avoid models (Deloves / Zergs) who never negotiate or answer pings
   const avoidFiltered = avoidList.filter((id) => {
     const p = view.players.find((x) => x.id === id);
     return p && !isModelName(p.name);
@@ -141,7 +103,6 @@ export function cleanPlan(plan: Plan | null | undefined, view: GameView, me: Pla
   const avoidSet = new Set(avoidFiltered);
   if (cleanTarget) avoidSet.delete(cleanTarget);
 
-  // "Hopeless" without a valid target to hit is not a plan the chooser can follow.
   const winPath = path === 'hopeless' && !cleanTarget ? null : path;
   const quiet = winPath === 'cards' || winPath === 'diplomacy';
   const aggression = num(raw.aggression, 0, 1) ?? (quiet ? 0.3 : winPath === 'hopeless' ? 1 : DEFAULT_AGGRESSION);
@@ -174,10 +135,6 @@ export function cleanPlan(plan: Plan | null | undefined, view: GameView, me: Pla
   };
 }
 
-/**
- * Counts this seat's own turns since it last conquered something (so since it last earned a card). Feed it
- * every view the seat sees; a frozen board shows up as a rising `stall`, which makes the chooser bolder.
- */
 export class StallTracker {
   stall = 0;
   private turn = -1;
@@ -193,7 +150,6 @@ export class StallTracker {
   }
 }
 
-/** Is `action` one the view's legal-move list allows? (The server would refuse anything else.) */
 export function isLegalAction(view: GameView, action: Action): boolean {
   const lm = view.legal;
   if (!lm || !lm.yourTurn) return false;
@@ -231,20 +187,14 @@ export function isLegalAction(view: GameView, action: Action): boolean {
   }
 }
 
-/**
- * The plan-aware move chooser. Always returns an action the view's legal list allows (or null when it is not
- * our move); if anything inside fails it falls back to the engine bot's choice.
- */
 export function choosePlannedAction(view: GameView, me: PlayerId, plan: Plan | null, random: () => number = Math.random, stall = 0, ctx: ChooserContext = {}): Action | null {
   return choosePlannedActionWithReason(view, me, plan, random, stall, ctx).action;
 }
 
-/** What the seat's memory adds for the move chooser (who just attacked us). */
 export interface ChooserContext {
   intel?: SeatIntel;
 }
 
-/** The chosen action and a short reason (saved as the move's decision note, and logged for attacks). */
 export function choosePlannedActionWithReason(view: GameView, me: PlayerId, plan: Plan | null, random: () => number = Math.random, stall = 0, ctx: ChooserContext = {}): { action: Action | null; reason: string } {
   if (!view.legal?.yourTurn) return { action: null, reason: '' };
   try {
@@ -252,14 +202,12 @@ export function choosePlannedActionWithReason(view: GameView, me: PlayerId, plan
     const action = chooser.choose();
     if (action && isLegalAction(view, action)) return { action, reason: chooser.reason };
   } catch {
-    /* fall through to the engine bot */
   }
   return { action: chooseMove(view, me, random), reason: 'engine bot fallback' };
 }
 
 const oddsCache = new Map<string, number>();
 
-/** Chance that `commit` attackers (stack minus the one left behind) take `defenders` defending with `limit` dice. */
 export function winChance(commit: number, defenders: number, limit: number, balancedOn: boolean): number {
   if (defenders <= 0) return 1;
   if (commit < 1) return 0;
@@ -286,7 +234,6 @@ interface Scored {
   from: TerritoryId;
   to: TerritoryId;
   score: number;
-  /** Why this attack (for the decision note). */
   why?: string;
   purpose: number;
   p: number;
@@ -302,15 +249,10 @@ class Chooser {
   private conquered: boolean;
   private balanced: boolean;
   private leader: PlayerId | null = null;
-  /** Why the last chosen action was chosen. */
   reason = '';
-  /** Rivals whose every way out leads into us (strategy.ts). */
   private natural = new Set<PlayerId>();
-  /** Regions one rival holds alone on mostly 1-2 armies that we can sweep: continent -> owner (strategy.ts). */
   private sweepOf = new Map<string, PlayerId>();
-  /** Enemy territories in small pockets enclosed by our land (strategy.ts). */
   private pocketOf = new Set<TerritoryId>();
-  /** Rivals that broke a bonus we held this round or last -> the continent they broke. */
   private attackers = new Map<PlayerId, string>();
 
   constructor(
@@ -318,7 +260,6 @@ class Chooser {
     private me: PlayerId,
     private plan: CleanPlan,
     private random: () => number,
-    /** Own turns since this seat last conquered something (see StallTracker). */
     private stall = 0,
     ctx: ChooserContext = {},
   ) {
@@ -326,7 +267,6 @@ class Chooser {
     for (const e of naturalEnemies(view, me)) this.natural.add(e.id);
     for (const pk of pockets(view, me)) for (const t of pk.territories) this.pocketOf.add(t);
     for (const sw of sweepOpportunities(view, me)) if (!this.sweepOf.has(sw.continent)) this.sweepOf.set(sw.continent, sw.owner);
-    // Only an attack that broke a bonus we held calls for retake-and-deny; a stray territory taken elsewhere does not.
     for (const a of ctx.intel?.recentAttackers ?? []) if (a.brokeBonus && !this.attackers.has(a.id)) this.attackers.set(a.id, a.brokeBonus);
     this.lm = view.legal!;
     this.blizzards = new Set(view.blizzards ?? []);
@@ -363,8 +303,6 @@ class Chooser {
     }
   }
 
-  // ---------- board helpers ----------
-
   private owner(t: TerritoryId): PlayerId | null {
     return this.view.territories[t]?.owner ?? null;
   }
@@ -393,27 +331,21 @@ class Chooser {
   private hopeless(): boolean {
     return this.plan.winPath === 'hopeless';
   }
-  /** Stall pressure (a default the plan can turn off): 0 until two turns pass without a conquest, then one more step per turn. */
   private step(): number {
     return this.plan.stallPressure ? Math.max(0, this.stall - 1) : 0;
   }
-  /** Win chance an attack needs: 0.85 at no appetite for risk, down to 0.55 at full aggression and risk tolerance. */
   private threshold(): number {
     return Math.max(MIN_THRESHOLD, 0.85 - 0.15 * this.plan.aggression - 0.15 * this.plan.riskTolerance - 0.05 * this.step());
   }
-  /** Attackers needed per defender when attacking a capital (3 defence dice): 3.4 at no risk tolerance, 2.2 at full. */
   private capitalMargin(): number {
     return 3.4 - 1.2 * this.plan.riskTolerance;
   }
-  /** Win chance a card attack needs (falls with the stall). */
   private cardMin(): number {
     return Math.max(0.55, CARD_CHANCE - 0.04 * this.step());
   }
-  /** Share of a soft capital floor a purposeful attack may dip below (grows with the stall). A garrison the plan names is never dipped. */
   private dipFraction(): number {
     return this.plan.capitalGarrison !== null ? 0 : Math.min(0.9, DIP_BASE + 0.1 * this.step());
   }
-  /** Threat for garrison floors: the biggest hostile neighbour counts most, the rest a little (they also border each other). */
   private floorThreat(list: TerritoryId[]): number {
     let max = 0;
     let sum = 0;
@@ -424,32 +356,22 @@ class Chooser {
     }
     return max * 0.6 + (sum - max) * 0.2;
   }
-  /** What a capital keeps home: exactly the plan's garrison if it set one, otherwise a soft few or what the neighbours suggest. Nothing when hopeless. */
   private capFloor(t: TerritoryId): number {
     const have = this.armies(t);
     if (this.hopeless()) return 1;
     if (this.plan.capitalGarrison !== null) return Math.max(1, Math.min(have, this.plan.capitalGarrison));
     return Math.max(1, Math.min(have, Math.max(SOFT_CAPITAL_FEW, Math.ceil(this.floorThreat(this.hostileNeighbours(t)) * 0.75) + 1)));
   }
-  /** Garrison for a bonus border or a guard left behind, scaled by the plan's borderGuard (0 = none). */
   private guardFor(t: TerritoryId, share = 0.7): number {
     return this.plan.borderGuard <= 0 ? 0 : Math.ceil(this.threat(t) * share * this.plan.borderGuard) + 1;
   }
-  /**
-   * Evaluates the strategic defensibility and leverage of a capital position.
-   * Where you started doesn't matter: captured capitals in superior strategic positions
-   * (chokepoints with few avenues of attack, bonus borders guarding continents) are valued
-   * even higher than starting capitals.
-   */
   private capitalPositionScore(t: TerritoryId): number {
     let score = 0;
     const hostiles = this.hostileNeighbours(t);
-    // Choke points with fewer avenues of attack are vastly easier and more valuable to defend
     if (hostiles.length === 1) score += 8;
     else if (hostiles.length === 2) score += 4;
     else if (hostiles.length >= 4) score -= 4;
 
-    // Bonus border defending a held continent
     if (this.isBonusBorder(t)) score += 10;
     else {
       const cont = this.map.territoryById[t]?.continent;
@@ -460,7 +382,6 @@ class Chooser {
     return score;
   }
 
-  /** Armies a capital should hold when reinforcing. Better-positioned capitals receive higher garrison targets. */
   private capWanted(t: TerritoryId): number {
     const pos = this.capitalPositionScore(t);
     const base = Math.max(this.plan.capitalGarrison ?? DEFAULT_CAPITAL_GARRISON, Math.ceil(this.floorThreat(this.hostileNeighbours(t)) * 1.1) + 1);
@@ -472,32 +393,27 @@ class Chooser {
     if (c && this.map.territoryById[t]?.continent === c) return 1;
     return 0;
   }
-  /** Is some part of the focus (territory or continent) adjacent to t? */
   private nearFocus(t: TerritoryId): boolean {
     const adj = this.map.adjacency[t];
     if (this.plan.focusTerritory) return adj.includes(this.plan.focusTerritory);
     const c = this.plan.focusContinent;
     return !!c && adj.some((n) => this.map.territoryById[n].continent === c);
   }
-  /** Territories of the continent I would need for its bonus, and how many of them I hold. */
   private continentShare(contId: string): { total: number; mine: number; missing: TerritoryId[] } {
     const cont = this.map.continentById[contId];
     const ts = cont.territories.filter((t) => !this.blizzards.has(t));
     const missing = ts.filter((t) => this.owner(t) !== this.me);
     return { total: ts.length, mine: ts.length - missing.length, missing };
   }
-  /** Continents in which I already hold every territory except the border ones with enemies: bonus borders. */
   private isBonusBorder(t: TerritoryId): boolean {
     const cont = this.map.territoryById[t].continent;
     return this.view.continentOwners[cont] === this.me && this.hostileNeighbours(t).length > 0;
   }
 
-  /** Only 2 non-neutral players remain alive. */
   private is1v1(): boolean {
     return this.view.players.filter((p) => p.alive && !p.isNeutral).length <= 2;
   }
 
-  /** Do our held bonus borders possess a substantial army surplus above the required defensive garrisons, or do we hold global army dominance? */
   private hasSubstantialSurplus(): boolean {
     const borders = this.mine().filter((t) => this.isBonusBorder(t));
     if (borders.some((t) => this.armies(t) >= this.guardFor(t) + 6)) return true;
@@ -508,7 +424,6 @@ class Chooser {
     return false;
   }
 
-  /** Is an attack available that breaks an opponent's continent bonus with favorable odds? */
   private hasHighValueBonusBreak(): boolean {
     const minBonus = this.plan.aggression >= 0.6 ? 2 : 3;
     return this.lm.attacks.some((a) => {
@@ -520,23 +435,19 @@ class Chooser {
     });
   }
 
-  /** Which of the play-feedback rules an attack into `to` serves (docs: packages/runner/README.md, "Strategy reads"). */
   private tags(to: TerritoryId): { retake: boolean; deny: boolean; sweep: boolean; natural: boolean; pocket: boolean } {
     const owner = this.owner(to);
     if (!owner || owner === this.me) return { retake: false, deny: false, sweep: false, natural: false, pocket: false };
     const cont = this.map.territoryById[to].continent;
     const broken = this.attackers.get(owner);
     const attacker = broken !== undefined;
-    // Retake: the rival that broke our bonus sits in that bonus.
     const retake = attacker && cont === broken;
-    // Deny: push into the attacker's own bonus (held, or 70% theirs), so they lose it on their next turn.
     const terrs = this.map.continentById[cont].territories.filter((t) => !this.blizzards.has(t));
     const theirShare = terrs.filter((t) => this.owner(t) === owner).length / Math.max(1, terrs.length);
     const deny = attacker && !retake && (this.view.continentOwners[cont] === owner || theirShare >= 0.7);
     return { retake, deny, sweep: this.sweepOf.get(cont) === owner, natural: this.natural.has(owner), pocket: this.pocketOf.has(to) };
   }
 
-  /** A short reason for an attack, for the decision note and the log. */
   private describe(from: TerritoryId, to: TerritoryId, wins: boolean, p: number): string {
     const owner = this.owner(to)!;
     const who = this.view.players.find((x) => x.id === owner)?.name ?? owner;
@@ -561,12 +472,6 @@ class Chooser {
     return `${bits.join('; ')} [${from} -> ${to}, ${Math.round(p * 100)}%]`;
   }
 
-  /**
-   * The engine rolls at most `armies - stopAt` dice, so a commit of 1-2 armies attacks with 1-2 dice: the worst odds
-   * per roll. Under balanced blitz (the median of 5 runs) a bigger commit costs little, because the blitz stops once
-   * the territory falls, so commit at least MIN_COMMIT when the stack can spare it (never below a hard capital
-   * garrison). Undefined: no stopAt (the whole stack may go).
-   */
   private diceStop(from: TerritoryId, keep: number): number | undefined {
     const have = this.armies(from);
     let stop = keep;
@@ -577,7 +482,6 @@ class Chooser {
     return stop > 1 && stop < have ? stop : undefined;
   }
 
-  /** A retake, deny or sweep attack is available (they are worth more than stopping once a bonus is held). */
   private hasFeedbackAttack(): boolean {
     return this.lm.attacks.some((a) => {
       if (this.owner(a.from) !== this.me || !this.hostile(a.to)) return false;
@@ -585,8 +489,6 @@ class Chooser {
       return (t.retake || t.deny || t.sweep || t.pocket) && this.chance(this.armies(a.from) - 1, a.to) >= 0.7;
     });
   }
-
-  // ---------- decision ----------
 
   choose(): Action | null {
     const lm = this.lm;
@@ -599,7 +501,6 @@ class Chooser {
     if (lm.canPlaceOn.length > 0 && lm.placeLimit > 0) { this.reason = 'placements'; return { type: 'place', placements: this.placements(lm.canPlaceOn, lm.placeLimit) }; }
 
     if (this.view.phase === 'attack') {
-      // Immediate full capital run outranks everything: conquering all capitals wins the game on the spot!
       const capRun = this.capRun();
       if (capRun) {
         const route = capRun.attacks.find((a) => this.lm.attacks.some((l) => l.from === a.from && l.to === a.to));
@@ -609,16 +510,12 @@ class Chooser {
         }
       }
 
-      // A complete, affordable elimination outranks routine bonus pokes or the once-per-turn card.
       const kill = this.elimination();
       const is1v1 = this.is1v1();
       const hasRouteTargets = this.plan.route.length > 0;
       const hasRemainingRouteAttacks = this.plan.route.some((r) => this.lm.attacks.some((l) => l.to === r));
 
-      // In 1v1, there are no 3rd parties to punish over-expansion: break everything possible!
-      // In multi-player FFA, honor stopAfterRoute once the explicit route has finished:
       if (!is1v1 && hasRouteTargets && !hasRemainingRouteAttacks && this.plan.stopAfterRoute && !kill && !this.lm.attacks.some((a) => this.winsGame(a.to))) {
-        // Route complete in FFA; stop attacking to preserve garrisons on frontline/choke
       } else {
         const objective = kill ?? (hasRemainingRouteAttacks ? null : this.bonusCampaign());
         const route = objective?.attacks.find((a) => this.lm.attacks.some((l) => l.from === a.from && l.to === a.to));
@@ -629,9 +526,6 @@ class Chooser {
           return { type: 'attack', from: route.from, to: route.to, blitz: true, stopAt: route.keep };
         }
 
-        // In FFA, if stopAfterBonus is active and we hold our focus bonus (or any continent bonus) and have conquered a territory this turn:
-        // Do NOT make greedy secondary attacks that bleed our new bonus chokepoint!
-        // Situational exceptions: continue attacking if lethal game-win, player elimination, substantial surplus, or high-value enemy bonus break is present.
         const holdsBonus = Object.entries(this.view.continentOwners).some(([c, owner]) => owner === this.me && (!this.plan.focusContinent || c === this.plan.focusContinent));
         const hasLethal = this.lm.attacks.some((a) => this.winsGame(a.to));
         const isKillHunt = this.plan.winPath === 'kills' || kill !== null;
@@ -683,28 +577,23 @@ class Chooser {
     };
   }
 
-  /** Calculate a complete multi-hop capital run across the board to capture all capitals and win immediately. */
   private capRun(reinforcements = 0, transfer?: CampaignOptions['transfer']): Campaign | null {
     if (!this.view.options.capitals) return null;
     const opts = this.campaignOptions(reinforcements, transfer);
-    // Winning the game by conquering all capitals supersedes avoid/treaties
     return findCapRun(this.view, this.me, { ...opts, avoid: new Set() });
   }
 
   private elimination(reinforcements = 0, transfer?: CampaignOptions['transfer']): KillPlan | null {
     const opts = this.campaignOptions(reinforcements, transfer);
     const hasZergs = this.view.players.some((p) => p.alive && !p.isNeutral && isZergName(p.name));
-    // Kills take supreme EV priority; avoid lists protect against routine border skirmishes, not game-changing eliminations.
-    // If the victim has 3+ cards or <= 2 territories, allow elimination even if informally listed in avoid (UNLESS Zergs live and victim is non-Zerg):
     const avoid = new Set([...opts.avoid].filter((id) => {
       const p = this.view.players.find((x) => x.id === id);
-      if (hasZergs && p && !isZergName(p.name)) return true; // Keep fellow non-Zergs in avoid!
+      if (hasZergs && p && !isZergName(p.name)) return true;
       return p && p.cardCount < 3 && (p.territoryCount ?? 99) > 2;
     }));
     return planElimination(this.view, this.me, { ...opts, avoid, targetOnly: this.hopeless() ? this.plan.target : null });
   }
 
-  /** Complete a visible bonus from one or several fronts; route costs include all missing territories. */
   private bonusCampaign(reinforcements = 0, transfer?: CampaignOptions['transfer']): (Campaign & { score: number }) | null {
     if (this.hopeless()) return null;
     let best: (Campaign & { score: number }) | null = null;
@@ -720,13 +609,10 @@ class Chooser {
     return best;
   }
 
-  // ---------- conquest ----------
-
   private occupyCount(pc: { from: TerritoryId; to: TerritoryId; minArmies: number; maxArmies: number }): number {
     const { from, to, minArmies: min, maxArmies: max } = pc;
     const clamp = (n: number) => Math.max(min, Math.min(max, n));
     const have = this.armies(from);
-    // A capital we hold keeps its floor (a soft few, or the plan's garrison).
     const cap = this.myCapitals.has(from) ? (this.plan.moveCapitalStack || this.plan.route.includes(from) ? (this.plan.capitalGarrison ?? 1) : this.capFloor(from)) : 1;
     const ceiling = clamp(have - cap);
     const fromHostile = this.hostileNeighbours(from).filter((n) => n !== to);
@@ -739,15 +625,13 @@ class Chooser {
     if (kill?.occupy !== undefined) return kill.occupy;
     const bonus = this.bonusCampaign(0, { from, to, min, max: Math.min(max, have - cap) });
     if (bonus?.occupy !== undefined) return bonus.occupy;
-    if (fromHostile.length === 0) return ceiling; // the source became interior: the whole stack goes
-    // If an elimination target or near-dead victim with cards is adjacent to `to`, carry the spearhead forward!
+    if (fromHostile.length === 0) return ceiling;
     const touchesWeakVictim = toHostile.some((n) => {
       const o = this.owner(n);
       const vp = o ? this.view.players.find((p) => p.id === o) : null;
       return vp && (vp.territoryCount ?? 99) <= 3 && vp.cardCount >= 3;
     });
     if (touchesWeakVictim) return ceiling;
-    // Does the attack go on from the new territory? Then the stack goes with it.
     const carry = Math.max(0, ceiling);
     const isScalingCards = this.view.options.cardValues === 'progressive' || this.view.options.cardValues === 'exponential';
     const myCards = this.view.players.find((p) => p.id === this.me)?.cardCount ?? 0;
@@ -757,7 +641,7 @@ class Chooser {
       return p.cardCount >= 3 || (sets && isScalingCards);
     });
     const isTargetBlockedByAvoid = (t: TerritoryId) => {
-      if (hasHighEVBounty) return false; // Fearless breakthrough: never let avoid disable stack siphoning when hunting high EV
+      if (hasHighEVBounty) return false;
       const o = this.owner(t);
       return o ? this.plan.avoid.has(o) : false;
     };
@@ -765,11 +649,7 @@ class Chooser {
     const continues = toHostile.some((e) => this.chance(Math.max(1, carry), e) >= this.threshold() && !isTargetBlockedByAvoid(e) && !this.plan.noAttack.has(e));
     if (this.plan.route.includes(to) && this.plan.route.slice(this.plan.route.indexOf(to) + 1).some((r) => this.hostile(r))) return ceiling;
     if (continues) {
-      // In-attack stack siphoning at offensive junctions:
-      // If `fromHostile` ALSO has viable attack targets, do not dump 100% of armies into `to` and leave 1 on `from`!
       const fromContinues = fromHostile.some((e) => this.chance(Math.max(1, Math.floor(have * 0.5)), e) >= this.threshold() && !isTargetBlockedByAvoid(e) && !this.plan.noAttack.has(e));
-      // Heads-up there is no third player to guard against: the spearhead keeps its whole stack (splitting it at every
-      // junction left the last territories to thin stacks that could not finish the game).
       if (fromContinues && have >= 10 && !this.is1v1()) {
         const maxToDef = Math.max(...toHostile.map((e) => this.armies(e)), 1);
         const maxFromDef = Math.max(...fromHostile.map((e) => this.armies(e)), 1);
@@ -783,9 +663,7 @@ class Chooser {
       }
       return ceiling;
     }
-    // Never strand the stack in a dead-end interior pocket while enemies still border `from`.
     if (toHostile.length === 0 && !this.capitalOf.has(to) && this.plan.fortifyTo !== to) return min;
-    // Otherwise leave a guard on the old border, and a garrison on a freshly captured capital.
     const guard = Math.max(cap, this.plan.borderGuard <= 0 ? 1 : Math.ceil(this.floorThreat(fromHostile) * 0.75 * this.plan.borderGuard) + 1);
     let n = clamp(have - guard);
     if (this.capitalOf.has(to)) n = clamp(Math.max(n, Math.min(ceiling, this.plan.capitalGarrison ?? DEFAULT_CAPITAL_GARRISON + 2)));
@@ -805,8 +683,6 @@ class Chooser {
       const wins = this.winsGame(a.to);
       const fromCapital = this.myCapitals.has(a.from);
       const isBorder = this.isBonusBorder(a.from);
-      // On bonus borders in multi-player FFA, preserve the required defensive border garrison floor,
-      // unless attacking wins the game, we are in a hopeless all-in, or following an explicit Commander route:
       const borderFloor = isBorder && !this.is1v1() && !wins && !hopeless && !this.plan.route.includes(a.to)
         ? Math.max(1, this.guardFor(a.from))
         : 1;
@@ -824,13 +700,8 @@ class Chooser {
       const victimIsZerg = victim && isZergName(victim.name);
       const isHighValueKill = (isElimination || isNearElimination) && (victimCardCount >= 3 || (setsMe && isScalingCards));
       if ((this.plan.avoid.has(toOwner) || this.plan.noAttack.has(a.to)) && !wins && !(victimIsZerg && (isElimination || isHighValueKill))) continue;
-      // All-in against the one player chosen: nobody else is touched unless it wins the game.
       if (hopeless && toOwner !== this.plan.target && !wins) continue;
 
-      // Non-strategic secondary attack filter: once a card is earned this turn,
-      // DO NOT make frivolous attacks in detached outposts that bleed defensive garrisons!
-      // Outpost stacks must remain thick as a defensive deterrent (forcing enemies to bleed against them).
-      // Attacks must have genuine strategic purpose: focus region, route, bonus completion, bonus break, capital, or elimination.
       if (this.conquered && !this.is1v1() && !wins && !hopeless) {
         const isFromBonusBorder = this.isBonusBorder(a.from);
         const hasSurplusFromBorder = isFromBonusBorder && have >= this.guardFor(a.from) + 6;
@@ -848,13 +719,6 @@ class Chooser {
         const isStrategic = hasSurplusFromBorder || isFocus || isBonusConquest || breaksOpponentBonus || capturesCapital || eliminatesPlayer || isFeedback;
         if (!isStrategic) continue;
 
-        // Anti-Chain Bleed / Anti-Reckless Blitzkrieg Filter:
-        // Once a card is secured this turn, DO NOT make chain attacks that bleed our stack
-        // into fragile 1s and 2s across the map!
-        // If advancing into `to` would leave fewer than 4 armies on `to`, and this attack
-        // does NOT win the game, does NOT eliminate a player, does NOT capture a capital,
-        // and does NOT complete a bonus this turn:
-        // STOP! Switch to turtling and consolidation so we gather armies on the chokepoint.
         const completesBonus = share.missing.length === 1 && share.missing[0] === a.to;
         const expectedRemaining = have - d - 1;
         if (expectedRemaining < 4 && !completesBonus && !breaksOpponentBonus && !capturesCapital && !eliminatesPlayer && !isFeedback && !this.plan.route.includes(a.to)) {
@@ -862,11 +726,6 @@ class Chooser {
         }
       }
 
-      // Dormant Big Stack Activation Prevention (Do Not Open a Big Stack):
-      // Do NOT punch through a buffer territory if doing so directly opens/activates a dormant
-      // enemy stack (>= 5 armies) that currently has NO border with our empire!
-      // Leaving the buffer intact delays their stack by at least one full turn, forcing them to
-      // waste a fortify, attack someone else, or stay harmlessly trapped behind the buffer.
       if (!wins && !hopeless && !isElimination && !this.is1v1()) {
         const opensBigDormantStack = this.map.adjacency[a.to].some((adj) => {
           if (adj === a.from) return false;
@@ -874,10 +733,8 @@ class Chooser {
           if (!adjOwner || adjOwner === this.me) return false;
           const adjArmies = this.armies(adj);
           if (adjArmies < 5) return false;
-          // Check if this enemy stack is currently dormant relative to us (borders NONE of our territories)
           const currentlyBordersUs = this.map.adjacency[adj].some((t) => this.owner(t) === this.me);
           if (currentlyBordersUs) return false;
-          // Expected remaining armies on a.to after taking it
           const expectedRemaining = Math.max(1, have - d - 1);
           return adjArmies >= expectedRemaining + 3;
         });
@@ -892,27 +749,20 @@ class Chooser {
       }
       const isCap = this.capitalOf.has(a.to);
       const purpose = this.purpose(a.from, a.to, wins);
-      // On the diplomacy path, players other than the target get a higher bar.
       const bar = this.plan.winPath === 'diplomacy' && this.plan.target && toOwner !== this.plan.target ? thr + 0.1 : thr;
       const accept = (commit: number, p: number): boolean => {
         if (commit < 1) return false;
         if (isCap && !wins && !hopeless && commit < this.capitalMargin() * d && p < 0.93) return false;
-        // High-value eliminations (3+ cards): positive EV gambles (like 2v1 at ~42%) are accepted!
         if (p < bar && !wins && !(isHighValueKill && p >= 0.35)) return false;
         const cardAttack = !this.conquered && !this.plan.skipCard && p >= Math.max(bar, this.cardMin());
         const lateAttack = late && p >= bar + 0.1;
         return wins || hopeless || isHighValueKill || purpose >= this.plan.purposeMin || cardAttack || lateAttack;
       };
 
-      // Full commit: everything above the floor.
       let commit = have - floor;
       let p = commit >= 1 ? this.chance(commit, a.to) : 0;
       let ok = accept(commit, p);
 
-      // Measured commit from a capital: the smallest force that reaches the target odds, allowed to dip below a soft
-      // floor by a bounded share when it is a card attack or has a real purpose. The rest stays home.
-      // An overwhelming stack (4x the defenders and 20+ armies to spare) does not hold back: minimal commits from
-      // huge capital stacks took a territory or two a turn and let headless games run forever.
       const overwhelming = have - floor >= Math.max(20, d * 4);
       if (fromCapital && !wins && !hopeless && !overwhelming && !this.plan.moveCapitalStack && !this.plan.route.includes(a.to)) {
         const dips = !hardGarrison && ((!this.conquered && !this.plan.skipCard) || purpose >= DIP_PURPOSE);
@@ -945,7 +795,6 @@ class Chooser {
         }
       }
       if (!ok) continue;
-      // A near-certain win over a big stack is decisive (and breaks two giants trading small territories forever).
       const commitBonus = this.plan.commitArmies > 0 && toOwner === this.plan.target ? 8 : 0;
       const nextRouteTarget = this.plan.route.find((r) => this.hostile(r));
       const routeBonus = a.to === nextRouteTarget ? 12 : this.plan.route.includes(a.to) ? 6 : 0;
@@ -957,12 +806,6 @@ class Chooser {
     return best;
   }
 
-  /**
-   * Progressive cards: a conquest every turn is worth a card, and the set grows with every trade. When nothing else
-   * was worth attacking, take the conquest with the best win chance per army committed (weakest neighbours first,
-   * capitals only when easy), from any stack, with a measured commit. A soft few stay home on a capital; the plan's
-   * garrison is kept when it names one. The plan can opt out with skipCard and a reason.
-   */
   private cardAttack(): Scored | null {
     if (this.view.options.cardValues === 'fixed' || this.conquered || this.plan.skipCard) return null;
     const garrison = this.plan.capitalGarrison;
@@ -987,7 +830,6 @@ class Chooser {
       if (most < 1) continue;
       const cheap = commitForOdds(have, d, limit, this.plan.cardChance, this.balanced);
       if (cheap === null || cheap > most) continue;
-      // A little more force when it is cheap relative to the stack.
       let c = cheap;
       const safe = commitForOdds(have, d, limit, 0.85, this.balanced);
       if (safe !== null && safe <= most && safe <= Math.max(cheap + 2, Math.ceil(most * 0.4))) c = safe;
@@ -999,7 +841,6 @@ class Chooser {
     return best;
   }
 
-  /** Does taking `to` end the game for us? (Last capital, or the last opponent's last territory.) */
   private winsGame(to: TerritoryId): boolean {
     const v = this.view;
     const others = v.players.filter((p) => p.alive && !p.isNeutral && p.id !== this.me);
@@ -1021,15 +862,10 @@ class Chooser {
     return false;
   }
 
-  /**
-   * Evaluates whether attacking `to` serves as a thin stepping stone (<= 2 armies)
-   * that directly unlocks an attack path into an opponent's held continent bonus.
-   */
   private steppingStoneBonus(to: TerritoryId): { bonus: number; holder: PlayerId; isLeader: boolean } | null {
     if (this.armies(to) > 2) return null;
     const toCont = this.map.territoryById[to].continent;
     if (this.view.continentOwners[toCont] && this.view.continentOwners[toCont] !== this.me) {
-      // `to` is already directly inside an opponent held bonus
       return null;
     }
     let bestBreak: { bonus: number; holder: PlayerId; isLeader: boolean } | null = null;
@@ -1073,23 +909,22 @@ class Chooser {
     }
     s += path === 'bonuses' ? cs * 1.5 : cs;
 
-    // In 1v1 or army dominance (e.g. 600 vs 300), relentlessly break continents and strip territories to starve and finish the rival!
     const myArmies = this.mine().reduce((n, t) => n + this.armies(t), 0);
     const rival = this.view.players.find((x) => x.id === toOwner);
     const rivalArmies = rival?.armyCount ?? (rival ? this.map.territoryIds.filter((t) => !this.view.territories[t]?.hidden && this.owner(t) === rival.id).reduce((n, t) => n + this.armies(t), 0) : 0);
     const isDominant = rivalArmies > 0 && myArmies >= rivalArmies * 1.3;
     if (is1v1 || isDominant) {
       if (holder && holder !== this.me) s += 6 + bonus * 1.5;
-      s += 3.5; // each territory stripped from the rival directly starves their base income
+      s += 3.5;
     }
     const capOwner = this.capitalOf.get(to);
     if (capOwner && capOwner !== this.me) {
       const allCaps = Object.values(this.view.capitals ?? {});
       const unownedCaps = allCaps.filter((t) => this.owner(t) !== this.me);
       let capVal = path === 'capitals' ? 14 : 10;
-      if (unownedCaps.length <= 2) capVal += 12; // Almost ready to win
-      if (this.armies(to) <= 2) capVal += 8; // Weakly defended / ripe for taking
-      capVal += Math.max(0, this.capitalPositionScore(to)); // Valuable position
+      if (unownedCaps.length <= 2) capVal += 12;
+      if (this.armies(to) <= 2) capVal += 8;
+      capVal += Math.max(0, this.capitalPositionScore(to));
       s += capVal;
     }
     const focus = this.inFocus(to);
@@ -1110,21 +945,16 @@ class Chooser {
       const leaderAdvantage = Math.max(0, leaderIncome - myIncome);
       s += 1.5 + Math.min(4.0, leaderAdvantage / 4);
     }
-    // Play-feedback rules: answer an attack on our region and deny theirs, sweep a thin region, press a natural enemy.
     const fb = this.tags(to);
     if (fb.retake) s += 5;
     if (fb.deny) s += 5;
     if (fb.sweep) s += 4 + bonus * 0.5;
-    // A pocket inside our land: cheap to clear, and the guards around it are free afterwards.
     if (fb.pocket) s += 5;
     if (fb.natural) s += this.plan.target && this.plan.target !== toOwner ? 2 : 3.5;
-    // Taking it makes the launch point interior.
     if (this.hostileNeighbours(from).length === 1) s += 1.5;
     if (!this.conquered) s += 1;
     return s;
   }
-
-  // ---------- capital choice ----------
 
   private chooseCapital(choices: TerritoryId[]): TerritoryId {
     if (this.plan.capital && choices.includes(this.plan.capital)) return this.plan.capital;
@@ -1141,10 +971,10 @@ class Chooser {
       const cont = this.map.territoryById[t].continent;
       const share = this.continentShare(cont);
       let s = this.armies(t) * 1.2;
-      s += Math.min(open, 2) * 3; // a door toward the enemy
-      s -= Math.max(0, open - 3) * 2; // crossroads
-      if (open === 0) s -= 7; // deep pocket
-      else if (exitsClear === 0) s -= 6; // the only way out is through another capital
+      s += Math.min(open, 2) * 3;
+      s -= Math.max(0, open - 3) * 2;
+      if (open === 0) s -= 7;
+      else if (exitsClear === 0) s -= 6;
       s += Math.min(ownNeighbours, 3) * 0.8;
       s -= this.threat(t) / 6;
       s += (share.mine / Math.max(1, share.total)) * 3;
@@ -1157,8 +987,6 @@ class Chooser {
     return best;
   }
 
-  // ---------- cards ----------
-
   private chooseSet(sets: number[][]): number[] {
     const cards = new Map((this.view.players.find((p) => p.id === this.me)?.cards ?? []).map((c) => [c.id, c]));
     const score = (ids: number[]) => ids.reduce((n, id) => {
@@ -1169,10 +997,7 @@ class Chooser {
     return [...sets].sort((a, b) => score(b) - score(a))[0];
   }
 
-  // ---------- placement ----------
-
   private placements(options: TerritoryId[], pool: number): Record<TerritoryId, number> {
-    // Claiming phase: prefer territories next to ours (and the focus).
     const unclaimed = options.filter((t) => this.owner(t) === null && !this.view.territories[t]?.hidden);
     if (unclaimed.length > 0) {
       const owned = new Set(this.mine());
@@ -1194,7 +1019,6 @@ class Chooser {
       if (n > 0) { result[t] = (result[t] ?? 0) + n; left -= n; }
     };
 
-    // Prioritize funding a full capital run for an immediate game victory
     const capRunCampaign = this.capRun(pool);
     let activeCampaign: (Campaign & { score?: number }) | null = null;
     if (capRunCampaign && Object.keys(capRunCampaign.placements).every((t) => mine.includes(t))) {
@@ -1204,7 +1028,6 @@ class Chooser {
     }
 
     if (!activeCampaign) {
-      // Prioritize funding high-value eliminations (especially progressive/exponential sets or 3+ cards)
       const killCampaign = this.elimination(pool);
       if (killCampaign && Object.keys(killCampaign.placements).every((t) => mine.includes(t))) {
         activeCampaign = killCampaign;
@@ -1213,7 +1036,6 @@ class Chooser {
       }
     }
 
-    // If the Commander explicitly chose placement territories, honor them directly with remaining pool.
     const chosenPlace = this.plan.placeOn.filter((t) => mine.includes(t));
     if (chosenPlace.length > 0 && left > 0) {
       const per = Math.floor(left / chosenPlace.length);
@@ -1223,7 +1045,6 @@ class Chooser {
     }
 
     if (!activeCampaign) {
-      // If the Commander specified an explicit attack route, stage reinforcements at its launch pad.
       if (this.plan.route.length > 0 && left > 0) {
         const firstStep = this.plan.route[0];
         const launch = mine.includes(firstStep)
@@ -1237,7 +1058,6 @@ class Chooser {
         }
       }
 
-      // First fund the entire objective, not just its most attractive first attack.
       const campaign = this.bonusCampaign(pool);
       if (campaign && Object.keys(campaign.placements).every((t) => mine.includes(t))) {
         activeCampaign = campaign;
@@ -1257,7 +1077,6 @@ class Chooser {
       }
     }
 
-    // Protect valuable positions with part of the surplus; route troops already placed count toward defence.
     let guardBudget = Math.ceil(left * 0.4);
     const vital = mine.map(t => ({ t, wanted: this.myCapitals.has(t) ? this.capWanted(t) : this.isBonusBorder(t) ? this.guardFor(t) : 0 }))
       .sort((a, b) => b.wanted - this.armies(b.t) - (a.wanted - this.armies(a.t)));
@@ -1266,8 +1085,6 @@ class Chooser {
       add(v.t, n); guardBudget -= n;
     }
 
-    // Other worthwhile fronts must reach attack strength before we open another front. Never count the
-    // same stack twice for two projects, or scatter one army everywhere without funding a usable attack.
     const projects: { from: TerritoryId; to: TerritoryId; needed: number; score: number }[] = [];
     for (const from of mine) {
       if (funded.has(from)) continue;
@@ -1292,8 +1109,6 @@ class Chooser {
       add(p.from, p.needed); funded.add(p.from);
     }
 
-    // With no affordable attack, build toward the best real front (including a fog frontier).
-    // Otherwise distribute spare casualty reserves over the funded routes rather than one giant stack.
     const reserves = [...funded];
     if (!reserves.length) {
       const fronts = mine.filter(t => this.map.adjacency[t].some(n => !this.blizzards.has(n) &&
@@ -1312,14 +1127,11 @@ class Chooser {
     return result;
   }
 
-  /** How worthwhile hitting `to` from `from` is, ignoring odds (placement uses it to pick a staging point). */
   private targetValue(from: TerritoryId, to: TerritoryId): number {
     const toOwner = this.owner(to);
     if (!toOwner || ((this.plan.avoid.has(toOwner) || this.plan.noAttack.has(to)) && !this.winsGame(to))) return 0;
     return Math.max(0, this.purpose(from, to, false) - 1) + 1 / (1 + this.armies(to) / 3);
   }
-
-  // ---------- fortify ----------
 
   private need(t: TerritoryId): number {
     const have = this.armies(t);
@@ -1345,7 +1157,6 @@ class Chooser {
     const opts = this.lm.fortifies.filter((f) => this.owner(f.from) === this.me && this.owner(f.to) === this.me && f.from !== f.to);
     if (opts.length === 0) return null;
     const isBorder = (t: TerritoryId) => this.hostileNeighbours(t).length > 0;
-    // Inside out: interior stacks go to the most threatened border (a capital's stack only when the plan lets it move).
     const mayLeave = (t: TerritoryId) => !this.myCapitals.has(t) || this.plan.moveCapitalStack || (this.plan.fortifyTo !== null && this.plan.fortifyTo !== t);
     let best: { from: TerritoryId; to: TerritoryId; armies: number; score: number } | null = null;
     for (const f of opts) {
@@ -1359,7 +1170,6 @@ class Chooser {
       if (!best || score > best.score) best = { from: f.from, to: f.to, armies: f.maxArmies, score };
     }
     if (best) return { from: best.from, to: best.to, armies: best.armies };
-    // Nothing interior left: shift surplus between borders (out of a capital only when the plan lets it move).
     for (const f of opts) {
       if (!mayLeave(f.from) || !isBorder(f.from) || (!isBorder(f.to) && !this.myCapitals.has(f.to) && f.to !== this.plan.fortifyTo)) continue;
       const pullingBack = f.to === this.plan.fortifyTo || this.myCapitals.has(f.to);

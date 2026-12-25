@@ -7,7 +7,6 @@ import { netAgent, seatOrder } from '../src/net-agent.js';
 
 const TINY = fileURLToPath(new URL('./fixtures/tiny.onnx', import.meta.url));
 
-/** A started mega table: `n` seats on Mega Earth. */
 function mega(n: number): GameState {
   let s = createGame('M', { map: 'mega_earth', maxPlayers: n, autoSetup: true });
   for (let i = 0; i < n; i++) s = addPlayer(s, `p${i}`, `P${i}`);
@@ -23,7 +22,6 @@ describe('focusView: Delove at a table bigger than its seat slots', () => {
     expect(view.turnOrder).toContain(me);
     const kept = new Set(view.turnOrder);
     const map = getMap('mega_earth');
-    // Every opponent bordering me with the most armies there is kept before anyone who does not border me.
     const borders = new Set(map.territoryIds.filter((t) => s.territories[t].owner === me).flatMap((t) => map.adjacency[t]).map((t) => s.territories[t].owner));
     borders.delete(me);
     if (borders.size <= MAX_SLOTS - 1) for (const b of borders) expect(kept.has(b!)).toBe(true);
@@ -36,7 +34,6 @@ describe('focusView: Delove at a table bigger than its seat slots', () => {
     expect(seats).toHaveLength(MAX_SLOTS);
     const f = encodeDecision(seatInput(view, seats, me, makeTraits(), candidates(s, me, legalMoves(s, me)), -1));
     expect(f.territories).toBe(map.territoryIds.length);
-    // The real state, unfocused, does not fit the network.
     expect(() => encodeDecision(seatInput(s, seatOrder(s), me, makeTraits(), candidates(s, me, legalMoves(s, me)), -1))).toThrow();
   });
 

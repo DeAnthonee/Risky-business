@@ -3,8 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Store } from '../src/store.js';
 import { createRiskServer, type RiskServer } from '../src/app.js';
 
-// The setup prompt a registered entrant pastes into their AI (owner's decision 1 on the daily tournament): shown once
-// on the site after registering, built by GET /api/tournaments/:id/setup.
 let risk: RiskServer;
 let base: string;
 
@@ -27,7 +25,7 @@ const call = async (path: string, init: RequestInit & { token?: string; key?: st
 
 describe('the setup prompt (GET /api/tournaments/:id/setup)', () => {
   it('walks the AI through connecting, the player key, the seat code and number, check-in and the calls', async () => {
-    const startsAt = Date.UTC(2030, 0, 15, 3, 0); // 19:00 the day before in Los Angeles (winter time)
+    const startsAt = Date.UTC(2030, 0, 15, 3, 0);
     const t = risk.store.tournaments.create({ name: 'Daily Nest', format: 'nested', scheduled: { startsAt, checkinMinutes: 10 } });
     const player = await call('/players', { method: 'POST', body: JSON.stringify({ name: 'Dee' }) });
     expect(player.status).toBe(201);
@@ -62,7 +60,6 @@ describe('the setup prompt (GET /api/tournaments/:id/setup)', () => {
     expect(plain).not.toContain('Player key:');
     expect(plain).toContain('STEP 2: (no player key: skip.)');
     expect(plain).toContain('WHEN: the host starts it');
-    // Someone else's valid key does not get echoed into Ann's seat text.
     const other = (await call('/players', { method: 'POST', body: JSON.stringify({ name: 'Other' }) })).body.key as string;
     expect(((await call(`/tournaments/${t.id}/setup`, { token, key: other })).body.text as string)).not.toContain(other);
   });

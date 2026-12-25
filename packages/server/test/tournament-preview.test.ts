@@ -35,7 +35,6 @@ describe('tournament preview (POST /api/tournaments/preview)', () => {
     expect(p.seatsPerRound[0].reduce((a: number, b: number) => a + b, 0)).toBe(100 + p.plannerZergs);
     expect(p.finalists).toBe(p.seatsPerRound.at(-1)[0]);
     expect(p.finalBoard).toMatchObject({ generated: true, map: null, territories: p.finalists * 8 });
-    // #240's seating: 50 people over the round-1 tables, so none is all Zergs.
     expect(p.firstRound).toHaveLength(p.tablesPerRound[0]);
     expect(p.firstRound.every((t: any) => t.people >= 1 && t.people + t.zergs === t.seats)).toBe(true);
     expect(p.timer).toEqual({ mode: 'move', seconds: 90 });
@@ -43,7 +42,6 @@ describe('tournament preview (POST /api/tournaments/preview)', () => {
     expect(p.minutes.low).toBeGreaterThanOrEqual(p.rounds);
     expect(p.minutes.low).toBeLessThanOrEqual(p.minutes.high);
     expect(p.warnings.join(' ')).toMatch(/Delove seats are stored/);
-    // Nothing was created.
     expect((await api('/tournaments')).body.tournaments).toEqual([]);
     expect(risk.store.rooms.size).toBe(0);
   });
@@ -84,7 +82,6 @@ describe('create with seat counts', () => {
     expect(t.entrants).toHaveLength(5);
     expect(t.entrants.every((e: any) => e.isBot)).toBe(true);
     expect(risk.store.tournaments.get(t.id)!.entrants.every((e) => e.kind === 'zerg')).toBe(true);
-    // A cap below the counts is refused; no counts keeps the old behaviour.
     expect((await api('/tournaments', { format: 'nested', zergs: 5, open: 5, maxEntrants: 6 })).status).toBe(400);
     const plain = (await api('/tournaments', { format: 'nested' })).body.tournament;
     expect(plain.requested).toBeUndefined();

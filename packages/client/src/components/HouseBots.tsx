@@ -1,5 +1,3 @@
-// "The House" on the home page: fun numbers for the server's own bots (the Zerg swarm and the fill-bot machines) over
-// every finished tournament, from GET /api/house-bots. A show piece, never a ranking.
 import { useEffect, useRef, useState } from 'react';
 import { API } from '../api';
 
@@ -28,7 +26,6 @@ export interface HouseGroup {
   records: Record<RecordKey, HouseRecord | null>;
 }
 
-/** How the swarm behaved, summed over every game with Zergs (GET /api/house-bots `swarm`; docs/zergs.md). */
 export interface SwarmDiscipline {
   games: number;
   attacks: { onPrey: number; onZergs: number; onNeutral: number };
@@ -37,7 +34,6 @@ export interface SwarmDiscipline {
   tradeRatio: number | null;
   knockouts: { bySwarm: number; ofSwarm: number };
   surrenders: { midGame: number; endgame: number; landLeft: number };
-  /** Both must read 0: a Zerg attacking a fellow Zerg, or surrendering, while a non-Zerg is alive. */
   alarms: { zergOnZerg: number; midGameSurrenders: number };
 }
 
@@ -61,7 +57,6 @@ const TICK_MS = 3500;
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-/** A number that counts up to its value (from where it was), unless the viewer prefers less motion. */
 function CountUp({ value }: { value: number }) {
   const [shown, setShown] = useState(value);
   const from = useRef(0);
@@ -134,7 +129,6 @@ function Team({ side, title, emoji, g }: { side: 'swarm' | 'machines'; title: st
   );
 }
 
-/** The swarm's discipline: attacks on prey vs on fellow Zergs, trades, knockouts, surrenders, and two alarms. */
 function Discipline({ s }: { s: SwarmDiscipline }) {
   if (!s.games) return null;
   const alarms = s.alarms.zergOnZerg + s.alarms.midGameSurrenders;
@@ -170,7 +164,6 @@ function Discipline({ s }: { s: SwarmDiscipline }) {
   );
 }
 
-/** Records from both sides, in one rotating ticker. */
 function HallOfFame({ h }: { h: HouseBots }) {
   const items = RECORDS.flatMap((r) =>
     (['zergs', 'bots'] as const).flatMap((side) => {
@@ -223,7 +216,6 @@ export function HouseBotsWidget() {
         .then((r) => (r.ok ? (r.json() as Promise<HouseBots>) : null))
         .then((d) => alive && d && setH(d))
         .catch(() => {});
-    // After the rest of the page: it is a show piece, not what the page is for.
     const first = window.setTimeout(load, 400);
     const timer = window.setInterval(load, REFRESH_MS);
     return () => {

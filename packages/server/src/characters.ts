@@ -18,28 +18,22 @@ import {
   type RelationshipInput,
 } from '@risk/mcp';
 
-/** "<universe>/<name>", both lowercase kebab-case, e.g. "marvel/iron-man". */
 const ID_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_MARKDOWN = 32 * 1024;
 const MAX_CHARACTERS = 100;
-/** Older versions beyond this are dropped (oldest first). */
 const MAX_VERSIONS = 30;
 const MAX_DIARY_TEXT = 8000;
-/** Saved diary entries beyond this are dropped (oldest first); repo entries always stay. */
 const MAX_DIARY_ENTRIES = 200;
 const MAX_RELATIONSHIPS = 100;
 const MAX_RELATIONSHIP_NOTES = 20;
 
-/** Diary entries and relationships saved by agents (on top of the repo's seeds). */
 interface Memory {
   diary: Omit<DiaryEntry, 'n'>[];
-  /** Keyed by lowercase name; holds every player touched since the repo seed, with full notes. */
   relationships: Record<string, Relationship>;
 }
 
 interface Saved {
   versions: CharacterVersion[];
-  /** Markdown by version, in memory only when persistence is disabled. */
   bodies: Map<number, string>;
 }
 
@@ -51,7 +45,6 @@ export function checkCharacterId(raw: string): string {
 
 const titleOf = (markdown: string, id: string) => markdown.match(/^#\s+(.+)$/m)?.[1].trim() ?? id.split('/')[1];
 
-/** Replace the body of one "## Heading" section (case-insensitive), or append the section if it is missing. */
 export function replaceSection(markdown: string, heading: string, content: string): string {
   const want = heading.replace(/^#+\s*/, '').trim().toLowerCase();
   if (!want) throw new RiskHttpError('section must name a "## " heading, e.g. "Grudges & rivals"', 400);
@@ -64,20 +57,12 @@ export function replaceSection(markdown: string, heading: string, content: strin
   return [...lines.slice(0, start + 1), '', body, ...(end < lines.length ? [''] : []), ...lines.slice(end)].join('\n').replace(/\s+$/, '') + '\n';
 }
 
-/**
- * Character profiles for AI players. The repo's AI/ folder holds the starting profiles (version 0);
- * every save is a new numbered version under <dataDir>/characters/<universe>/<name>/, so profiles survive
- * restarts and deploys, and a bad edit can be rolled back. With no dataDir, saves are kept in memory.
- */
 export class CharacterStore {
   private saved = new Map<string, Saved>();
 
   constructor(
-    /** The repo's AI/ folder (characters/ and general-model-info/), or null. */
     private aiDir: string | null,
-    /** Where saved versions live (under RISK_DATA_DIR), or null for memory only. */
     private dataDir: string | null,
-    /** Keys that allow saving (RISK_CHARACTERS_KEY, the admin token). None set = read-only. */
     writeKeys: (string | null | undefined)[] = [],
   ) {
     this.writeKeys = writeKeys.filter((k): k is string => !!k);
@@ -90,7 +75,6 @@ export class CharacterStore {
     return this.writeKeys.length > 0;
   }
 
-  /** Every save needs a write key: the endpoints have no other auth, and saved text is read by other models. */
   checkWrite(key: string | undefined) {
     if (!this.writable) throw new RiskHttpError('Saving characters is turned off on this server (no RISK_CHARACTERS_KEY set): profiles, diaries and relationships are read-only.', 403);
     if (!key) throw new RiskHttpError('Saving characters needs the write key: pass it as "key" (MCP) or the x-characters-key header (HTTP).', 401);
@@ -106,9 +90,7 @@ export class CharacterStore {
         try {
           const versions = JSON.parse(readFileSync(file, 'utf8')) as CharacterVersion[];
           if (Array.isArray(versions) && versions.length && ID_RE.test(`${universe}/${name}`)) this.saved.set(`${universe}/${name}`, { versions, bodies: new Map() });
-        } catch {
-          /* not a character folder */
-        }
+        } catch {}
       }
     }
   }
@@ -211,7 +193,6 @@ export class CharacterStore {
     if (this.dataDir) {
       const dir = join(this.dataDir, id);
       mkdirSync(dir, { recursive: true });
-      // Pruned versions leave disk too, or repeated saves would grow RISK_DATA_DIR forever.
       for (const d of dropped) rmSync(join(dir, `v${d.version}.md`), { force: true });
       writeFileSync(join(dir, `v${entry.version}.md`), markdown);
       const tmp = join(dir, 'history.json.tmp');
@@ -224,11 +205,8 @@ export class CharacterStore {
     return this.get(id);
   }
 
-  // ---- memory: diary entries and relationships ----
-
   private memories = new Map<string, Memory>();
 
-  /** Throws 404 unless the character has a profile (repo or saved), so a typo cannot start an orphan diary. */
   private requireCharacter(rawId: string): string {
     const id = checkCharacterId(rawId);
     if (!this.saved.has(id) && this.seed(id) === null) throw new RiskHttpError(`No character "${id}". list_characters shows them all.`, 404);
@@ -238,7 +216,6 @@ export class CharacterStore {
   private memory(id: string): Memory {
     let m = this.memories.get(id);
     if (!m) {
-      // Keys come from anonymous input ("__proto__" included): keep them in prototype-less objects.
       const relationships = Object.assign(Object.create(null), readJson(this.dataDir && join(this.dataDir, id, 'relationships.json')) ?? {});
       m = { diary: readJson(this.dataDir && join(this.dataDir, id, 'diary.json')) ?? [], relationships };
       this.memories.set(id, m);
@@ -337,8 +314,6 @@ export class CharacterStore {
     const id = this.requireCharacter(rawId);
     const diary = this.diaryEntries(id);
     const line = (): RecordLine => ({ games: 0, won: 0 });
-    // Strategy, map and opponent names come from anonymous diary input: prototype-less maps, so "__proto__"
-    // is just a key and cannot reach Object.prototype.
     const record: CharacterMemory['record'] = { ...line(), byStrategy: Object.create(null), byMap: Object.create(null), vsOpponent: Object.create(null) };
     const count = (r: RecordLine, won: boolean) => {
       r.games++;
@@ -361,7 +336,6 @@ export class CharacterStore {
     };
   }
 
-  /** Docs every model reads: AI/general-player (playbook, ways to win, findings), AI/general-model-info, and the character template. */
   modelInfo(): { docs: ModelInfoDoc[] } {
     if (!this.aiDir) return { docs: [] };
     const order = ['playbook.md', 'ways-to-win.md', 'findings.md'];
@@ -380,12 +354,10 @@ export class CharacterStore {
 
 const clamp = (n: number) => Math.max(-100, Math.min(100, n));
 
-/** Drops undefined fields so saved JSON and replies stay compact. */
 function clean<T extends object>(o: T): T {
   return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 }
 
-/** Markdown from disk with LF line endings: a Windows checkout (core.autocrlf) has CRLF, and the parsers split on "\n". */
 function readText(file: string): string {
   return normalizeEol(readFileSync(file, 'utf8'));
 }
@@ -406,10 +378,6 @@ function writeJson(file: string, data: unknown) {
   renameSync(`${file}.tmp`, file);
 }
 
-/**
- * A repo diary (<name>.diary.md): one "## <title>" block per entry. Optional "- **Key:** value" lines
- * set Game, Date, Outcome, Map, Opponents (comma-separated), Strategy and Winner; the rest is the text.
- */
 export function parseDiary(markdown: string): Omit<DiaryEntry, 'n'>[] {
   const blocks = normalizeEol(markdown).split(/^## /m).slice(1);
   return blocks.map((block) => {
@@ -439,7 +407,6 @@ export function parseDiary(markdown: string): Omit<DiaryEntry, 'n'>[] {
   });
 }
 
-/** A repo relationships file (<name>.relationships.md): a "| Player | Rapport | Notes |" table. */
 export function parseRelationships(markdown: string): Relationship[] {
   const out: Relationship[] = [];
   for (const line of normalizeEol(markdown).split('\n')) {

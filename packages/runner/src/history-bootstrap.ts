@@ -4,7 +4,6 @@ import { readResults, resultText } from './postgame.js';
 import { readExperience, updateExperience } from './experience.js';
 import { addPersonalityMemory, withLearningLock } from './shared-memory.js';
 
-/** One startup transaction preserves old runner notes and head-to-head records without inventing historical deal facts. */
 export async function bootstrapCharacterHistory(dir: string, ids: string[], log: (line:string)=>void) {
   const results=await readResults(dir);
   if (!results.length) return;

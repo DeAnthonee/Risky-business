@@ -18,17 +18,11 @@ import {
 import { parseStyles, styleParams } from './styles.js';
 import { DEFAULT_TEACHER_PARAMS, teacherPickWith, type TeacherParams } from './teacher.js';
 
-/** A Jacob Sensei version's numbers, and a staged version's duel numbers (jacobPickWith(params, duel)). */
 export interface JacobVersion {
   params: JacobParams;
   duel?: JacobParams;
 }
 
-/**
- * The tuned teachers in the models folder, oldest first: models/delove/delove-teacher@N.json (Sensei's judgement
- * numbers, src/tune.ts) and jacob-sensei@N.json for N >= 3 (jacob-sensei@1 and @2 are fixed in the code and always
- * included); a Jacob JSON's optional "duel" object makes that version staged (its numbers once one rival is left).
- */
 export function tunedParams(dir = modelsDir()): { sensei: Map<string, TeacherParams>; jacob: Map<string, JacobVersion> } {
   const sensei = new Map<string, TeacherParams>();
   const jacobs = new Map<string, JacobVersion>([
@@ -59,14 +53,12 @@ function branchRoot(v: string | undefined): BranchOptions['root'] {
   return v;
 }
 
-/** DELOVE_BRANCH_INCUMBENT: 'teacher' (default) or 'net' (BranchOptions.incumbent). */
 function branchIncumbent(v: string | undefined): BranchOptions['incumbent'] {
   if (v === undefined || v === '') return DEFAULT_BRANCH.incumbent;
   if (v !== 'teacher' && v !== 'net') throw new Error(`DELOVE_BRANCH_INCUMBENT must be teacher or net, not ${v}`);
   return v;
 }
 
-/** DELOVE_BRANCH_ROLLOUT: '<model>' or '<model>:all' (every seat), '<model>:self' (the decider's seat); unset: none. */
 function rolloutNet(v: string | undefined, models: string, ranker: NetScorer | null): RolloutNet | null {
   if (v === undefined || v === '') return null;
   const [id, seats = 'all'] = v.split(':');
@@ -76,7 +68,6 @@ function rolloutNet(v: string | undefined, models: string, ranker: NetScorer | n
   return { net: ranker && ranker.modelPath === path ? ranker : new NetScorer(path), seats };
 }
 
-/** How branch and score plays fog games: 'off' (fogSafe: the ranker's top move) or 'determinize' (FogSearch). */
 export const BRANCH_FOG_MODES = ['off', 'determinize'] as const;
 export type BranchFogMode = (typeof BRANCH_FOG_MODES)[number];
 
@@ -86,32 +77,10 @@ function branchFog(v: string | undefined): BranchFogMode {
   return v as BranchFogMode;
 }
 
-/**
- * delove-branch@1 (branch and score, src/branch.ts) configured from the environment, the same way for self-play
- * (register.ts) and real games (seat-cli.ts). DELOVE_BRANCH_TEACHER picks the rollout teacher (default: the newest
- * tuned Sensei; a Jacob Sensei id such as jacob-sensei@1 or jacob-sensei@2 also works), DELOVE_BRANCH_RANKER the network that proposes
- * alternatives (default delove@2); DELOVE_BRANCH_OPTIONS / _ROLLOUTS / _HORIZON / _MARGIN override the search size,
- * DELOVE_BRANCH_VALUE (0-1) blends the ranker's win chance into branch scores, DELOVE_BRANCH_SCORE=points scores
- * rollouts by leaderboard points (placement + kills, branch.ts pointsScore) instead of the share score (=kills: the
- * share score plus a kill credit; =long / mid / close / range: the range specialists' objectives, branch.ts, tuned by
- * DELOVE_BRANCH_KILL_WEIGHT, _THREAT, _CLOSE_ROLLOUTS and _CLOSE_HORIZON), DELOVE_BRANCH_SKIP (comma-separated
- * decision kinds, e.g. occupy,trade) the kinds it plays without branching, DELOVE_STRENGTH=<file> the strength meter's
- * fitted share weights (python/fit_strength.py). `score` replaces DELOVE_BRANCH_SCORE, for the seats
- * delove-branch@1:<score> (branchSeatsFromEnv).
- * DELOVE_BRANCH_ROOT=gumbel searches a Gumbel root instead of the top options (branch.ts gumbelRoot): DELOVE_BRANCH_K
- * candidates (default 8) within DELOVE_BRANCH_COPIES rollout copies (default 0: options x rollouts).
- * DELOVE_BRANCH_ROLLOUT=<model> has that network (e.g. delove@5) play the rollouts in every seat instead of the teacher,
- * <model>:self in the decider's seat only (unset: the teacher).
- * DELOVE_BRANCH_FOG=determinize searches fog games too, on boards sampled from the seat's view and memory
- * (fogSearch, src/fog-sampler.ts; DELOVE_BRANCH_FOG_SAMPLES boards per option, default 8); unset or `off`: fogSafe's
- * fallback. `fog` replaces DELOVE_BRANCH_FOG. DELOVE_FOG_MODEL=<id> has the sampler draw hidden owners and armies from the
- * learned fog guesser models/<id>.onnx, or the .onnx file it names (fog-guesser.ts, python/fog_guess.py).
- */
 export function branchFromEnv(
   dir = modelsDir(),
   env: NodeJS.ProcessEnv = process.env,
   score?: BranchScore,
-  /** Wraps the rollout teacher's pick (e.g. horde-branch.ts: Zerg seats play the horde bot) for a seat with its own id. */
   variant?: { id: string; rolloutPick: (pick: (ctx: StepContext) => number) => (ctx: StepContext) => number },
   fog?: BranchFogMode,
 ): Agent {
@@ -119,7 +88,6 @@ export function branchFromEnv(
   const teacherId = env.DELOVE_BRANCH_TEACHER ?? [...tuned.sensei.keys()].pop() ?? 'delove-teacher@1';
   const jacobParams = tuned.jacob.get(teacherId);
   const teacherPick = jacobParams ? jacobPickWith(jacobParams.params, jacobParams.duel) : teacherPickWith(tuned.sensei.get(teacherId) ?? DEFAULT_TEACHER_PARAMS);
-  // T2 opponent styles: the rollout teacher with each style's multipliers (styles.ts)
   const styleMix = parseStyles(env.DELOVE_BRANCH_STYLES);
   const stylePicks = styleMix
     ? Object.fromEntries(
@@ -136,14 +104,11 @@ export function branchFromEnv(
   const rolloutPick = variant ? variant.rolloutPick(teacherPick) : teacherPick;
   const rankerPath = join(dir, `${env.DELOVE_BRANCH_RANKER ?? 'delove@2'}.onnx`);
   const ranker = existsSync(rankerPath) ? new NetScorer(rankerPath) : null;
-  // DELOVE_BRANCH_VALUE > 0 blends the ranker's win chance into branch scores (needs its .value.onnx).
   const valuePath = rankerPath.slice(0, -'.onnx'.length) + '.value.onnx';
   const valuer = existsSync(rankerPath) && existsSync(valuePath) ? new NetScorer(rankerPath, valuePath) : null;
   const num = (k: string, d: number) => (env[k] === undefined ? d : Number(env[k]));
   const fogMode = fog ?? branchFog(env.DELOVE_BRANCH_FOG);
   const tracker = new FogTracker();
-  // DELOVE_FOG_MODEL=<id>: the learned fog guesser models/<id>.onnx (fog-guesser.ts), one guess per decision shared by
-  // all its sampled boards
   const fogModel = env.DELOVE_FOG_MODEL;
   const guesser = fogMode === 'determinize' && fogModel ? new FogGuesser(fogModel.endsWith('.onnx') ? fogModel : join(dir, `${fogModel}.onnx`)) : null;
   const guesses = new WeakMap<object, FogGuess>();
@@ -191,7 +156,6 @@ export function branchFromEnv(
     fogSearch,
     stylePicks,
   );
-  // Fog search: remember what each fog decision shows (the sampler reads it), then search.
   const agent: Agent = !fogSearch
     ? fogSafe(search, ranker, rolloutPick)
     : {
@@ -207,13 +171,11 @@ export function branchFromEnv(
   return agent;
 }
 
-/** A search seat's settings, for its decision notes (notes.ts): options, margin, rollouts (decisionScore). */
 const searches = new WeakMap<Agent, BranchOptions>();
 export function searchOf(agent: Agent): BranchOptions | undefined {
   return searches.get(agent);
 }
 
-/** The ranker's top move (ties: the first candidate), or the teacher's pick without a ranker or with one candidate. */
 function rankerTop(ranker: NetScorer | null, teacherPick: (ctx: StepContext) => number): (ctx: StepContext) => number {
   return (ctx) => {
     if (ctx.candidates.length === 1 || !ranker) return teacherPick(ctx);
@@ -224,12 +186,6 @@ function rankerTop(ranker: NetScorer | null, teacherPick: (ctx: StepContext) => 
   };
 }
 
-/**
- * Branch and score without fog search (DELOVE_BRANCH_FOG unset or `off`) never searches under fog of war: its
- * rollouts would play out a rebuilt board whose hidden territories are blank. In a fog game it plays its ranker's top
- * move on the seat view instead (the rollout teacher's pick without a ranker), and it takes fog seats only when the
- * ranker was trained for fog (its `fogInputs`).
- */
 export function fogSafe(search: Agent, ranker: NetScorer | null, teacherPick: (ctx: StepContext) => number): Agent {
   const bare = stepAgent(search.id, rankerTop(ranker, teacherPick));
   return {
@@ -239,15 +195,7 @@ export function fogSafe(search: Agent, ranker: NetScorer | null, teacherPick: (c
   };
 }
 
-/**
- * delove-branch@1 and the same player with each branch score of its own, delove-branch@1:<score> (any of
- * BRANCH_SCORES), so one table (a jobs line) can seat a score of its own, or several side by side; and each of those
- * with the Gumbel root, delove-branch@1:gumbel and delove-branch@1:<score>:gumbel. delove_gpu.generate takes the same
- * ids.
- */
 export function branchSeatsFromEnv(dir = modelsDir(), env: NodeJS.ProcessEnv = process.env): Agent[] {
-  // ...:gumbel: the same seat with the Gumbel root (branch.ts gumbelRoot), e.g. on a cycle's 2p and stage tables only;
-  // the value blend is off for them (the Gumbel root does not support it)
   const g = { ...env, DELOVE_BRANCH_ROOT: 'gumbel', DELOVE_BRANCH_VALUE: '0', DELOVE_BRANCH_INCUMBENT: 'teacher', DELOVE_BRANCH_STYLES: '' };
   const same = (pick: (ctx: StepContext) => number) => pick;
   return [
@@ -258,23 +206,14 @@ export function branchSeatsFromEnv(dir = modelsDir(), env: NodeJS.ProcessEnv = p
   ];
 }
 
-/** The newest base network in the models folder (delove@N.onnx with the highest N), or null when there is none. */
 export function newestBaseModel(dir = modelsDir()): string | null {
   if (!existsSync(dir)) return null;
   const versions = readdirSync(dir).map((f) => /^delove@(\d+)\.onnx$/.exec(f)).filter((m) => m !== null).map((m) => Number(m![1]));
   return versions.length ? `delove@${Math.max(...versions)}` : null;
 }
 
-/** One live search setting: the rollout teacher, options per decision, rollout score, horizon and margin. */
 export interface LiveBranchPreset { teacher: string; options: number; score: BranchScore; horizon: number; margin: number }
 
-/**
- * The live seat's search presets. `measured` is the default: #142's measured setup (Jacob Sensei 1 rollouts, 5 options,
- * share score, horizon 1, margin 0.01; +2.07 points per seat at World 6p and +1.43 at Classic 4p against the bare
- * network). `js2-range` is opt-in (`delove-seat --preset js2-range`): Jacob Sensei 2 rollouts and the range score (each
- * stage's goal by players alive) with horizon 2 and margin 0.02, the setting live yardstick baseline 2 ran; it has no
- * mirrored live-strength ladder yet.
- */
 export const LIVE_BRANCH_PRESETS = {
   measured: { teacher: 'jacob-sensei@1', options: 5, score: 'share', horizon: 1, margin: 0.01 },
   'js2-range': { teacher: 'jacob-sensei@2', options: 5, score: 'range', horizon: 2, margin: 0.02 },
@@ -282,12 +221,6 @@ export const LIVE_BRANCH_PRESETS = {
 export type LiveBranchPresetName = keyof typeof LIVE_BRANCH_PRESETS;
 export const LIVE_BRANCH_DEFAULT_PRESET: LiveBranchPresetName = 'js2-range';
 
-/**
- * The environment for the live seat's search (seat-cli.ts): DELOVE_BRANCH_RANKER defaults to the newest base network
- * (newestBaseModel); DELOVE_BRANCH_TEACHER, _OPTIONS, _SCORE, _HORIZON and _MARGIN come from the preset (default
- * `js2-range`, the winner of #164's mirrored ladder). A variable already set wins. Self-play (register.ts) keeps branchFromEnv's own defaults, so training runs
- * don't change.
- */
 export function liveBranchEnv(dir = modelsDir(), env: NodeJS.ProcessEnv = process.env, preset: LiveBranchPresetName = LIVE_BRANCH_DEFAULT_PRESET): NodeJS.ProcessEnv {
   const p: LiveBranchPreset = LIVE_BRANCH_PRESETS[preset];
   if (!p) throw new Error(`unknown live search preset ${preset} (known: ${Object.keys(LIVE_BRANCH_PRESETS).join(', ')})`);

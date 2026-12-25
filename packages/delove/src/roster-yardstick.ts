@@ -1,16 +1,6 @@
 import { placementPoints } from '@risk/engine';
 import { plackettLuce } from './abtest.js';
 
-/**
- * The weekly per-version yardstick of the house roster (packages/delove/README.md "House roster"): every tournament
- * table the roster played, read from the game records, summed per name and per version.
- *
- * A table is kept as a TableSummary (a few hundred bytes; the full record is not kept). A roster seat's model comes
- * from its game record (`room.roster`, the records key) or else from the server's roster list (the pool key); each
- * seat's class is that model, "zerg" or "bot" for the server's seats, else "other".
- */
-
-/** A roster entry as the server lists it (GET /api/roster): its name always plays its model. */
 export interface RosterEntry {
   id: string;
   name: string;
@@ -19,14 +9,10 @@ export interface RosterEntry {
 
 export interface SeatSummary {
   name: string;
-  /** 1 = first. */
   place: number;
   kills: number;
-  /** Name of whoever eliminated this seat, if it was eliminated. */
   eliminatedBy?: string;
-  /** The server's label in the history: "zerg", "bot", "AI agent", an agent's own, or none. */
   agent?: string;
-  /** A house roster seat: its roster id and model. */
   rosterId?: string;
   model?: string;
 }
@@ -41,7 +27,6 @@ export interface TableSummary {
   seats: SeatSummary[];
 }
 
-/** The parts of a game record (docs/game-records.md) the yardstick reads. */
 export interface RecordLike {
   id: string;
   map: string;
@@ -49,11 +34,9 @@ export interface RecordLike {
   endedAt?: number;
   players: { id: string; name: string; isNeutral?: boolean }[];
   outcome: { placings: string[]; eliminations?: { player: string; by: string | null }[] };
-  /** The house roster seats of the game: player id to roster id and model. */
   room?: { roster?: Record<string, { id: string; model: string }> };
 }
 
-/** One table from its record, the history row's labels and the bracket's round. */
 export function summarizeTable(rec: RecordLike, tournamentId: string, round: number, agents: Record<string, string | undefined>, endedAt: number): TableSummary {
   const roster = rec.room?.roster ?? {};
   const byId = new Map(rec.players.map((p) => [p.id, p]));
@@ -81,7 +64,6 @@ export function summarizeTable(rec: RecordLike, tournamentId: string, round: num
   };
 }
 
-/** A seat's class: its roster model, "zerg", "bot" or "other". */
 export function seatClass(s: { model?: string; agent?: string }): string {
   if (s.model) return s.model;
   if (s.agent === 'zerg' || s.agent === 'bot') return s.agent;
@@ -95,7 +77,6 @@ interface Acc {
   points: number;
   kills: number;
   eliminatedBy: Record<string, number>;
-  /** Highest round reached per tournament. */
   rounds: Record<string, number>;
   byFog: Record<string, { tables: number; wins: number; relPlace: number }>;
   bySize: Record<string, { tables: number; wins: number; relPlace: number }>;
@@ -108,12 +89,9 @@ export interface Line {
   tables: number;
   wins: number;
   winRate: number;
-  /** Mean placement scaled 0 (first) to 1 (last). */
   relPlace: number;
-  /** Mean leaderboard points per table (placement points plus kills). */
   points: number;
   kills: number;
-  /** Mean of the highest round reached, over the tournaments played. */
   roundsReached: number;
   tournaments: number;
   eliminatedBy: Record<string, number>;
@@ -130,7 +108,6 @@ export interface YardstickReport {
   anchor: string;
   perVersion: Record<string, Line>;
   perName: Record<string, Line & { model: string }>;
-  /** Plackett-Luce over every table's finishing order, by class (the anchor at 0, Elo-like). */
   ratings: Record<string, number>;
 }
 
@@ -155,7 +132,6 @@ function line(a: Acc): Line {
   };
 }
 
-/** Per-name and per-version stats over these tables, and the per-class Plackett-Luce ratings. */
 export function yardstick(tables: TableSummary[], anchor: string, from: string, to: string): YardstickReport {
   const perVersion = new Map<string, Acc>();
   const perName = new Map<string, Acc>();
@@ -204,7 +180,6 @@ export function yardstick(tables: TableSummary[], anchor: string, from: string, 
   };
 }
 
-/** The report as Markdown: versions first, then the names. */
 export function yardstickMarkdown(r: YardstickReport): string {
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   const rows = (m: Record<string, Line>, extra = (_k: string) => '') =>

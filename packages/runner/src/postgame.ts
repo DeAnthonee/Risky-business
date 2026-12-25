@@ -19,23 +19,14 @@ export const BOT_END = '<!-- bot-findings:end -->';
 export const BOT_HEADING = '## Findings from AI self-play games';
 export const MAX_SECTION_CHARS = 12_000;
 export const MAX_SECTION_BULLETS = 40;
-/** At most this many new bullets (not near-duplicates of an existing one) per game. */
 export const MAX_NEW_BULLETS = 3;
-/** Token Jaccard at or above which two bullets count as the same advice. */
 export const DUPLICATE_JACCARD = 0.6;
-/** A "Challenges to earlier advice" bullet needs a pattern seen in at least this many games. */
 export const MIN_CHALLENGE_GAMES = 3;
 
-// ---------------------------------------------------------------------------
-// Results (code only, no model)
-// ---------------------------------------------------------------------------
-
-/** One seat of a finished game, as the game itself reports it. */
 export interface SeatInfo {
   name: string;
   characterId?: string;
   playerId: PlayerId;
-  /** Deals made / kept / broken by this seat, when it kept a ledger. */
   deals?: DealStats;
 }
 
@@ -43,7 +34,6 @@ export interface SeatResult {
   name: string;
   playerId?: string;
   character: string | null;
-  /** 1 = winner. Survivors rank by territories, then the later someone was eliminated the better. */
   placement: number;
   alive: boolean;
   eliminatedRound: number | null;
@@ -72,7 +62,6 @@ export interface GameResult {
   seats: SeatResult[];
 }
 
-/** Sees every view any seat gets and remembers when each player was first seen dead, plus mechanics telemetry. */
 export class GameTracker {
   private out = new Map<PlayerId, { round: number; turn: number }>();
   private peakBonuses = new Map<PlayerId, Set<string>>();
@@ -125,7 +114,6 @@ export class GameTracker {
   }
 }
 
-/** Build the result record from the finished game's view (spectator-complete: no fog once it is over). */
 export function buildResult(final: GameView, seats: SeatInfo[], tracker: GameTracker, meta: { gameId: string; date?: Date; smartSeats?: number; generation?: string }): GameResult {
   const map = getMap(final.options.map);
   const players = final.players.filter((p) => !p.isNeutral);
@@ -194,7 +182,6 @@ export function buildResult(final: GameView, seats: SeatInfo[], tracker: GameTra
   };
 }
 
-/** Plain-language result of one seat. */
 export function resultText(r: GameResult, seat: SeatResult): string {
   const of = `${seat.placement}${ordinal(seat.placement)} of ${r.seats.length}`;
   const kills = seat.eliminations ? `, ${seat.eliminations} elimination${seat.eliminations === 1 ? '' : 's'} (+${seat.eliminations} kill point${seat.eliminations === 1 ? '' : 's'})` : '';
@@ -230,15 +217,10 @@ export async function readResults(dir: string): Promise<GameResult[]> {
     try {
       out.push(JSON.parse(line) as GameResult);
     } catch {
-      /* skip a damaged line */
     }
   }
   return out;
 }
-
-// ---------------------------------------------------------------------------
-// Leaderboard
-// ---------------------------------------------------------------------------
 
 export interface LeaderRow {
   key: string;
@@ -249,7 +231,6 @@ export interface LeaderRow {
   losses: number;
   rank: number;
   kills: number;
-  /** Times this seat eliminated each other key. */
   victims: Record<string, number>;
   playerIds?: string[];
 }
@@ -260,13 +241,11 @@ export interface Leaderboard {
   byMap: { map: string; games: number; wins: Record<string, number> }[];
 }
 
-/** " (Ahri x2, Shen x1)", most killed first; empty when no kills. */
 export function killList(victims: Record<string, number>): string {
   const list = Object.entries(victims).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   return list.length ? ` (${list.map(([k, n]) => `${k} x${n}`).join(', ')})` : '';
 }
 
-/** Normalizes seat and player keys so versioned names (e.g. Delove@3) merge with canonical entries. */
 export function normalizeLeaderboardKeyStr(raw: string): string {
   return normalizeLeaderboardKey(raw).key;
 }
@@ -360,19 +339,11 @@ export function formatLeaderboardMarkdown(lb: Leaderboard): string {
   return lines.join('\n');
 }
 
-// ---------------------------------------------------------------------------
-// Seat notes
-// ---------------------------------------------------------------------------
-
 export interface SeatReport extends SeatInfo {
   observedDeals?: Deal[];
-  /** The seat's private game log (commander entries), one line each. */
   privateLog: string[];
-  /** The plan it ended with, in a few words. */
   strategy: string | null;
-  /** Chat this seat could read. */
   chat: ChatMsg[];
-  /** Event lines of this seat's deal ledger (made, kept, broken). */
   dealLog?: string[];
 }
 
@@ -380,10 +351,6 @@ export const safeName = (s: string) => s.toLowerCase().replace(/[^a-z0-9._-]+/g,
 
 const stripFences = (s: string) => s.replace(/```(?:markdown|md)?/gi, '').trim();
 
-/**
- * Make a model's note match the learnings format: a title, bullets, `## Result` and `## Top lessons`.
- * Missing parts are filled in from the code-computed result and the private log.
- */
 export function normalizeNote(raw: string, name: string, gameId: string, result: string, logLines: string[]): string {
   const title = `# ${name} learnings ${gameId}`;
   let body = stripFences(raw).replace(/^#\s+.*\n?/, '').trim();
@@ -500,7 +467,6 @@ async function writeNote(llm: Llm | null, r: GameResult, seat: SeatReport, board
   return { name: seat.name, text, file };
 }
 
-/** Diary entry and relationship updates through the characters API. Never throws. */
 async function saveCharacter(api: RiskApi, key: string, r: GameResult, seat: SeatReport, note: string, log: (l: string) => void) {
   if (!seat.characterId) return;
   const row = r.seats.find((s) => s.name === seat.name);
@@ -535,16 +501,9 @@ async function saveCharacter(api: RiskApi, key: string, r: GameResult, seat: Sea
   }
 }
 
-// ---------------------------------------------------------------------------
-// Curator: the bot-managed section at the end of RISK_LEARNINGS.md
-// ---------------------------------------------------------------------------
-
 export interface SplitFile {
-  /** Everything up to and including the start marker line: never touched. */
   above: string;
-  /** The text between the markers. */
   section: string;
-  /** Everything from the end marker on. */
   below: string;
   hasMarkers: boolean;
 }
@@ -553,11 +512,10 @@ export function splitLearnings(text: string): SplitFile | null {
   const s = text.indexOf(BOT_START);
   if (s < 0) return { above: text, section: '', below: '', hasMarkers: false };
   const e = text.indexOf(BOT_END, s + BOT_START.length);
-  if (e < 0) return null; // damaged: refuse to guess
+  if (e < 0) return null;
   return { above: text.slice(0, s + BOT_START.length), section: text.slice(s + BOT_START.length, e).trim(), below: text.slice(e), hasMarkers: true };
 }
 
-/** Check and clean a model's new section; null = reject it (the old section stays). */
 export function validateSection(raw: string): string | null {
   let t = stripFences(raw);
   t = t.replace(/^\s*##\s+Findings from AI self-play games\s*$/im, '').trim();
@@ -569,18 +527,11 @@ export function validateSection(raw: string): string | null {
   return t;
 }
 
-// ---------------------------------------------------------------------------
-// Curator rules, enforced in code (the prompt asks for the same things)
-// ---------------------------------------------------------------------------
-
 export interface Bullet {
   text: string;
-  /** From the evidence tag `(N games, last GAMEID)`; null when the bullet has none. */
   games: number | null;
   last: string | null;
-  /** Optional category or setting section, e.g. "Capitals Conquest", "Fog of War", etc. */
   category?: string | null;
-  /** Under "### Challenges to earlier advice". */
   challenge: boolean;
 }
 
@@ -590,7 +541,6 @@ export const CHALLENGES_HEADING = '### Challenges to earlier advice';
 
 const withoutTag = (text: string) => text.replace(EVIDENCE_TAG, '').trim();
 
-/** Bullets of a section or a whole file, with their evidence tags; wrapped lines join the bullet above. */
 export function parseBullets(text: string): Bullet[] {
   const out: Bullet[] = [];
   let challenge = false;
@@ -652,14 +602,12 @@ export function formatBullets(bullets: Bullet[]): string {
   return parts.join('\n\n').trim();
 }
 
-/** The words before the first colon, full stop, semicolon or " - " (at most 8 words), markdown stripped. */
 export function leadPhrase(text: string): string {
   const plain = withoutTag(text).replace(/[*_`]/g, '');
   const cut = plain.split(/[:.;]|\s-\s/)[0] ?? plain;
   return cut.split(/\s+/).slice(0, 8).join(' ').trim();
 }
 
-/** Headings and bullet lead phrases of the human-written text, for the curator prompt (so it can avoid repeats). */
 export function humanOutline(text: string, max = 3500): string {
   const out: string[] = [];
   for (const line of text.split(/\r?\n/)) {
@@ -674,7 +622,6 @@ export function humanOutline(text: string, max = 3500): string {
 
 const isDuplicate = (a: string, b: string) => jaccard(tokens(withoutTag(a)), tokens(withoutTag(b))) >= DUPLICATE_JACCARD;
 
-/** A bullet that restates human-written advice: near-identical text, near-identical lead phrase, or starts with its lead. */
 function restatesHuman(text: string, human: Bullet[]): boolean {
   const t = tokens(withoutTag(text));
   const lead = tokens(leadPhrase(text));
@@ -689,16 +636,12 @@ function restatesHuman(text: string, human: Bullet[]): boolean {
 
 export interface CurationContext {
   gameId: string;
-  /** The bot section as it is now. */
   previous: string;
-  /** The human-written text of the file (above the start marker and below the end marker). */
   human: string;
-  /** Seat names, characters and the map of this game: a new bullet must mention one of them, a round or a number. */
   names: string[];
   log?: (line: string) => void;
 }
 
-/** Concrete evidence from this game: a number, "round", or a seat/character/map name. */
 function hasEvidence(text: string, names: string[]): boolean {
   const body = withoutTag(text);
   if (/\d/.test(body) || /\bround\b/i.test(body)) return true;
@@ -706,17 +649,6 @@ function hasEvidence(text: string, names: string[]): boolean {
   return names.some((n) => n.length >= 3 && low.includes(n.toLowerCase()));
 }
 
-/**
- * The curator rules, in code. Starts from the structurally valid model reply and drops or repairs bullets:
- *  - a bullet that is a near-duplicate (Jaccard >= 0.6) of an existing bot bullet is that bullet seen again: its
- *    count never falls and rises by at most one (with the current game id);
- *  - any other bullet is NEW: it needs the tag `(1 game, last <this game>)` and concrete evidence from this
- *    game, must not restate the human-written advice and must not repeat another new bullet;
- *  - bullets under "Challenges to earlier advice" need N >= 3 games, otherwise they are dropped;
- *  - more than 3 new bullets: the old section is kept and only the first 3 new bullets are added;
- *  - more than 40 bullets in all: reject (null).
- * Null = reject the whole reply (the old section stays).
- */
 export function enforceCuration(raw: string, ctx: CurationContext): string | null {
   const structural = validateSection(raw);
   if (!structural) return null;
@@ -765,8 +697,6 @@ export function enforceCuration(raw: string, ctx: CurationContext): string | nul
     note(`${fresh.length} new bullets; keeping existing findings plus the first ${MAX_NEW_BULLETS}`);
   }
 
-  // Preserve all existing bullets in `old`. If an old bullet was matched and updated by the curator,
-  // use the updated version; otherwise keep the original bullet untouched so historical learnings are never lost.
   const merged: Bullet[] = [];
   for (const o of old) {
     const updated = updatedOld.find((u) => isDuplicate(u.text, o.text));
@@ -778,7 +708,6 @@ export function enforceCuration(raw: string, ctx: CurationContext): string | nul
     }
   }
 
-  // Add the fresh bullets up to MAX_SECTION_BULLETS
   const room = Math.max(0, MAX_SECTION_BULLETS - merged.length);
   let result: Bullet[] = [...merged, ...freshToAdd.slice(0, room)];
   if (result.length > MAX_SECTION_BULLETS) {
@@ -793,7 +722,6 @@ export function enforceCuration(raw: string, ctx: CurationContext): string | nul
   return text.length > MAX_SECTION_CHARS ? null : text;
 }
 
-/** New file text: the original up to the start marker is copied unchanged. Null when the file is damaged. */
 export function applyBotSection(fileText: string, section: string): string | null {
   const split = splitLearnings(fileText);
   if (!split) return null;
@@ -812,20 +740,16 @@ export async function writeAtomic(file: string, content: string) {
 
 export interface CurateInput {
   llm: Llm;
-  /** Directory holding RISK_LEARNINGS.md. */
   learningsDir: string;
   gameId: string;
   notes: { name: string; text: string }[];
   leaderboard: string;
-  /** Game options/settings of this game, used to categorize findings. */
   options?: GameOptions;
-  /** This game's result (standings), for the prompt and the evidence check. */
   result?: GameResult;
   now?: () => Date;
   log: (line: string) => void;
 }
 
-/** One model call rewrites the bot section. Returns 'updated', or 'kept' when the old text stays. */
 export async function curateLearnings(i: CurateInput): Promise<'updated' | 'kept'> {
   const file = path.join(i.learningsDir, 'RISK_LEARNINGS.md');
   let text = '';
@@ -909,7 +833,6 @@ export async function curateLearnings(i: CurateInput): Promise<'updated' | 'kept
     return 'kept';
   }
   const next = applyBotSection(text, section);
-  // Invariant: nothing above the start marker may change.
   if (!next || (split.hasMarkers ? !next.startsWith(split.above) : !next.startsWith(text.replace(/\s+$/, '')))) {
     i.log('Curator result would change protected text; learnings left as they were');
     return 'kept';
@@ -927,10 +850,6 @@ export async function curateLearnings(i: CurateInput): Promise<'updated' | 'kept
   return 'updated';
 }
 
-// ---------------------------------------------------------------------------
-// Everything after a game
-// ---------------------------------------------------------------------------
-
 export interface PostGameInput {
   api: RiskApi;
   llm: Llm | null;
@@ -940,11 +859,8 @@ export interface PostGameInput {
   seats: SeatReport[];
   tracker: GameTracker;
   charactersKey?: string;
-  /** Pure mechanics training: skip character memory/experience/diary writes, write results to mechanics-results.jsonl, and focus LLM reflection on top finishers. */
   mechanicsOnly?: boolean;
-  /** Skip running the curator on this game (e.g. when batching curation every N games). */
   skipCurate?: boolean;
-  /** Skip character memory and grudge/rivalry reflection LLM calls to optimize test speed while preserving all match stats & leaderboard. */
   skipRivalries?: boolean;
   smartSeats?: number;
   generation?: string;

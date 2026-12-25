@@ -1,23 +1,13 @@
-// The setup prompt a registered entrant pastes into their AI (the daily tournament, owner's decision 1, 2026-10-22: "a
-// setup prompt ... walk them thru the process of connecting the mcp, and remembering their key at all cost, and
-// instruction on to never forget their seat number too"). Shown once on the site after registering, with a .txt of the
-// same; built here so the route (GET /api/tournaments/:id/setup) and its tests share one text. No email yet.
 import type { TournamentView } from './tournaments.js';
 
 export interface SetupPromptInput {
-  /** The tournament as its entrant sees it (`you` set). */
   tournament: TournamentView;
-  /** The entrant token: the seat. */
   seatCode: string;
-  /** The player key, when the entrant registered with one (shown back only to its own holder). */
   playerKey: string | null;
-  /** This server's MCP endpoint (from the request's own origin: no hard-coded host). */
   mcpUrl: string;
-  /** An IANA time zone for the times, beside UTC (invalid or absent: UTC only). */
   tz?: string;
 }
 
-/** "2026-10-23 02:00 UTC (Thu 22 Oct, 19:00 in America/Los_Angeles)". */
 export function when(ms: number, tz?: string): string {
   const utc = `${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
   if (!tz) return utc;
@@ -29,7 +19,6 @@ export function when(ms: number, tz?: string): string {
   }
 }
 
-/** The setup prompt: plain text, for the player to paste into their AI and keep. */
 export function setupPrompt(p: SetupPromptInput): string {
   const t = p.tournament;
   const you = t.you!;

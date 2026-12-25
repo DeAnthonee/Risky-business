@@ -2,35 +2,6 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname } from 'node:path';
 import type { EntrantResult } from './tournament-seat.js';
 
-/**
- * The Delove seat pool (`npm run delove-pool`): a daemon that fills tournaments' Delove seats on request
- * (docs/tournaments.md "Delove seats on request", the server's seat-requests.ts). Every ~30 s it polls the server with
- * its free capacity, claims open requests it has room for, joins each claimed seat ("Delove 7", ...) with the request
- * id and its key, reports `done` (or `failed` with the seats it could not join, which go back to the request), and
- * plays the seats like `delove-seat --tournament` does, spread over child processes (ChildPool, pool-cli.ts).
- *
- * Seats: the best network (the newest delove@N, or `model`), bare; a claim's search seats (fog off only) play
- * `<model>+search`. Under fog every seat is bare, and only a fog-trained network takes fog seats: a pool whose network
- * has no fog inputs leaves fog requests for later rather than seat a fog-blind player.
- *
- * Takeovers (docs/tournaments.md "Disconnected seats"): the pool also asks for takeover requests (`modes=takeover`), one
- * seat of a tournament game in progress whose player was dropped. Its claim answers that seat's id and a fresh token; the
- * server has renamed it "<name>-Delove", and the pool plays it through the ordinary game API to the end of that table
- * (it never moves on in the tournament). The pool checks the token works, then reports `done` (`failed` with a reason
- * otherwise, and the server hands the seat back to its house bot). Fog seats take the pool's network only when it is
- * fog-trained, as for joins.
- *
- * House roster (docs/tournaments.md "House roster"; the roster lives on the server): a claim may hand the pool roster
- * entries `{rosterId, name, model}` for its first seats. Each joins with its `rosterId` (the server sets the name and
- * shows only "AI agent"; the model goes only into the game record) and plays that entry's model, bare. Seats past the
- * roster entries are plain "Delove N" seats. An entry whose model this pool cannot play (not in its models folder, or
- * fog-blind at a fog table) is skipped and the rest are seated; the report is then `failed`, which gives that entry
- * back to the server.
- *
- * The key (RISK_SEAT_POOL_KEY) goes only in the `x-seat-pool-key` header; it is never logged or written to disk.
- */
-
-/** One open request as the server lists it (GET /api/seat-requests). */
 export interface PoolRequest {
   id: string;
   kind: string;
@@ -40,12 +11,10 @@ export interface PoolRequest {
   fog: boolean;
   searchAllowed: boolean;
   status: string;
-  /** A takeover: one dropped seat of a game in progress (listed only with `modes=takeover`). */
   mode?: 'takeover';
   takeover?: { gameId: string; playerId: string; name: string };
 }
 
-/** A takeover's claim: the seat to play, with its fresh token. */
 export interface TakeoverClaim {
   requestId: string;
   mode: 'takeover';
@@ -56,7 +25,6 @@ export interface TakeoverClaim {
   search: number;
 }
 
-/** A claim (POST /api/seat-requests/:id/claim). */
 export interface PoolClaim {
   requestId: string;
   tournamentId: string;
@@ -64,44 +32,29 @@ export interface PoolClaim {
   search: number;
   labelPrefix: string;
   firstLabel: number;
-  /** House roster entries for the claim's first seats (the server's roster; absent or empty: none). */
   roster?: { rosterId: string; name: string; model: string }[];
 }
 
-/** A seat the pool joined and plays: everything needed to play it again after a restart. */
 export interface PoolEntrant {
   tournamentId: string;
   requestId: string;
   name: string;
-  /** Entrant token, or a takeover's seat token (a secret: kept in the state file, never logged). */
   token: string;
-  /** The player: `delove@N` or `delove@N+search`. */
   agentId: string;
   search: boolean;
-  /** A takeover: the game seat this token plays (the game API, to the end of that table), not a tournament entrant. */
   game?: { gameId: string; playerId: string };
-  /** A house roster seat: its model is a secret, so its moves carry no decision notes (they name the model). */
   roster?: true;
 }
 
 export interface PoolOptions {
   server: string;
   key: string;
-  /** The network the seats play (delove@N). */
   model: string;
-  /** Whether that network reads fog inputs (fog-trained): only then does the pool take fog seats. */
   modelFog: boolean;
-  /** Seats in play at most (default 40) and search seats in play at most (default 20). */
   maxSeats: number;
   maxSearch: number;
-  /**
-   * Whether this pool can play `model` at a table with or without fog (house roster seats: their model is the roster
-   * entry's). Default: only `model`, and under fog only when `modelFog`.
-   */
   canPlay?: (model: string, fog: boolean) => boolean;
-  /** Plays a seat to the end of its tournament (child processes in the daemon, in-process in tests). */
   play: (e: PoolEntrant) => Promise<EntrantResult>;
-  /** Seats in play are kept here, so a restarted pool plays them on. */
   stateFile?: string | null;
   log?: (line: string) => void;
   fetch?: typeof fetch;
@@ -122,11 +75,9 @@ export class SeatPool {
   private readonly inPlay = new Map<string, PoolEntrant>();
   private stopping = false;
   private readonly skipped = new Set<string>();
-  /** Roster models this pool could not play (logged once each). */
   private readonly unplayable = new Set<string>();
   private readonly log: (line: string) => void;
   private readonly http: typeof fetch;
-  /** The last poll's outcome, for the CLI and the tests. */
   lastError: PoolHttpError | Error | null = null;
 
   constructor(private readonly o: PoolOptions) {
@@ -143,7 +94,6 @@ export class SeatPool {
     return { free: Math.max(0, this.o.maxSeats - this.inPlay.size), freeSearch: Math.max(0, this.o.maxSearch - search) };
   }
 
-  /** Plays on the seats a previous run left in the state file (their tournaments say where each one stands). */
   resume(): number {
     const f = this.o.stateFile;
     if (!f || !existsSync(f)) return 0;
@@ -158,7 +108,6 @@ export class SeatPool {
     return saved.length;
   }
 
-  /** One round: report capacity, claim what fits, join, report, start playing. */
   async tick(): Promise<void> {
     if (this.stopping) return;
     const { free, freeSearch } = this.free;
@@ -196,7 +145,6 @@ export class SeatPool {
     }
   }
 
-  /** Claims `n` seats of request `r`, joins them, reports, and starts playing those that joined. */
   private async fill(r: PoolRequest, n: number, searchRoom: number): Promise<PoolEntrant[]> {
     let c: PoolClaim;
     try {
@@ -206,7 +154,6 @@ export class SeatPool {
       return [];
     }
     const roster = c.roster ?? [];
-    // Search seats are the plain ones (roster seats play their model bare), after the roster entries.
     const searchSeats = r.fog ? 0 : Math.max(0, Math.min(c.search, searchRoom, c.n - roster.length));
     const canPlay = this.o.canPlay ?? ((m: string, fog: boolean) => m === this.o.model && (!fog || this.o.modelFog));
     const joined: PoolEntrant[] = [];
@@ -219,8 +166,6 @@ export class SeatPool {
       const entry = roster[k];
       const search = !entry && k - roster.length < searchSeats;
       if (entry && !canPlay(entry.model, r.fog)) {
-        // Skip it and seat the rest: the failed report gives back only the ids that did not join (this one), and
-        // the server hands it out first again, until its model is in the models folder or the admin retires it.
         reason = `${entry.name} plays ${entry.model}, which this pool cannot play${r.fog ? ' at a fog table' : ''}`;
         if (!this.unplayable.has(entry.model)) this.log(`roster model ${entry.model} cannot be played here: copy it into the models folder, or ask the admin to retire it`);
         this.unplayable.add(entry.model);
@@ -230,7 +175,6 @@ export class SeatPool {
       const model = entry ? entry.model : this.o.model;
       const agentId = search ? `${model}+search` : model;
       try {
-        // A roster seat joins by its id: the server sets its name and label (no agent sent).
         const res = await this.call<{ token: string }>(
           'POST',
           `/tournaments/${c.tournamentId}/join`,
@@ -254,7 +198,6 @@ export class SeatPool {
     return joined;
   }
 
-  /** Claims a takeover, checks its seat token works, reports, and starts playing the seat. */
   private async takeOver(r: PoolRequest, searchRoom: number): Promise<PoolEntrant[]> {
     let c: TakeoverClaim;
     try {
@@ -275,7 +218,6 @@ export class SeatPool {
     };
     let reason = '';
     try {
-      // The seat's own view: proves the token plays this seat before the pool says it does.
       const res = await this.http(`${this.base}/api/games/${encodeURIComponent(c.gameId)}`, { headers: { authorization: `Bearer ${c.token}` } });
       if (!res.ok) reason = `the seat token was refused (${res.status})`;
     } catch (err) {
@@ -309,13 +251,12 @@ export class SeatPool {
       .then((r) => this.log(`${e.name} (${e.tournamentId}): ${r.status} after ${r.tables} table(s)`))
       .catch((err) => this.log(`${e.name} (${e.tournamentId}) stopped: ${(err as Error).message}`))
       .finally(() => {
-        if (this.stopping) return; // kept in the state file: a restarted pool plays it on
+        if (this.stopping) return;
         this.inPlay.delete(key(e));
         this.save();
       });
   }
 
-  /** Stop claiming; the seats in play stay in the state file for the next run. */
   stop(): void {
     this.stopping = true;
     this.save();
@@ -347,7 +288,6 @@ export class SeatPool {
   }
 }
 
-/** A child process as ChildPool sees it (node's ChildProcess, or a fake in tests). */
 export interface ChildLike {
   pid?: number;
   send(message: unknown): unknown;
@@ -356,15 +296,9 @@ export interface ChildLike {
   kill(signal?: NodeJS.Signals): unknown;
 }
 
-/** Messages to a pool child: play a seat; and from it: a seat's end. */
 export type ToChild = { type: 'play'; entrant: PoolEntrant; server: string; pace: number };
 export type FromChild = { type: 'end'; key: string; result: EntrantResult } | { type: 'error'; key: string; message: string };
 
-/**
- * Plays the pool's seats on `procs` child processes, the seats spread over them (search seats first, they are the
- * expensive ones). A child that dies is replaced, and its seats are handed to the new one: each seat re-reads its
- * tournament with its token and plays on.
- */
 type ChildSlot = { child: ChildLike; seats: Map<string, PoolEntrant>; idle?: NodeJS.Timeout };
 
 export class ChildPool {
@@ -372,11 +306,6 @@ export class ChildPool {
   private readonly waiting = new Map<string, { resolve: (r: EntrantResult) => void; reject: (e: Error) => void }>();
   private stopped = false;
 
-  /**
-   * Children start only when seats need them and an idle one exits after `idleMs`, so a quiet pool holds no child
-   * processes (each loads the networks, about 500 MB). A new child starts only once every live child carries
-   * `perChild` load or more (a search seat weighs 4, a bare one 1), up to `procs` children.
-   */
   constructor(
     private readonly procs: number,
     private readonly forkChild: () => ChildLike,
@@ -393,7 +322,6 @@ export class ChildPool {
     });
   }
 
-  /** Children alive now (for the tests and the status line). */
   get size(): number {
     return this.children.length;
   }
@@ -406,7 +334,6 @@ export class ChildPool {
     slot.child.send({ type: 'play', entrant: e, server: this.server, pace: this.pace } satisfies ToChild);
   }
 
-  /** The least loaded child; a new one when there is none or every child carries `perChild` load, up to `procs`. */
   private pick() {
     const load = (s: { seats: Map<string, PoolEntrant> }) => [...s.seats.values()].reduce((a, x) => a + (x.search ? 4 : 1), 0);
     const best = this.children.length ? this.children.reduce((b, s) => (load(s) < load(b) ? s : b)) : null;
@@ -414,7 +341,6 @@ export class ChildPool {
     return best;
   }
 
-  /** A child left with no seats exits after `idleMs` (0: never) unless a seat comes to it first. */
   private idleLater(slot: ChildSlot) {
     const ms = this.opts.idleMs ?? 0;
     if (this.stopped || ms <= 0 || slot.seats.size > 0 || slot.idle) return;
@@ -423,7 +349,7 @@ export class ChildPool {
       if (this.stopped || slot.seats.size > 0) return;
       const i = this.children.indexOf(slot);
       if (i < 0) return;
-      this.children.splice(i, 1); // out of the pool before it exits, so no seat goes to it
+      this.children.splice(i, 1);
       this.log(`child ${slot.child.pid ?? '?'} idle ${Math.round(ms / 60_000)} min: exits (${this.children.length} left)`);
       slot.child.kill('SIGTERM');
     }, ms);
@@ -454,7 +380,6 @@ export class ChildPool {
     return slot;
   }
 
-  /** Stop every child (SIGTERM); the seats stay with the pool's state file. */
   stop(): void {
     this.stopped = true;
     for (const s of this.children) {

@@ -1,11 +1,3 @@
-"""Check the kernel's Math.log1p (teacher.py log1p_fd, fdlibm as in V8) against Node's, bit for bit; and its Math.log
-(branch.py log_fd) with the Gumbel root's noise -log(-log(u)) on the uniforms a seat's stream draws (k / 2**32).
-
-Jacob Sensei's stack ramp divides own losses by 1 + stackRamp * Math.log1p(surplus); CUDA's log1p (and the platform
-libm) differ from V8's in the last bit on a good share of inputs, so the kernel carries its own port.
-
-    python tests/log1p_check.py [--n 200000]
-"""
 from __future__ import annotations
 
 import argparse
@@ -32,7 +24,6 @@ def main():
     args = ap.parse_args()
     rnd = random.Random(args.seed)
     xs = [rnd.random() * 10 ** rnd.uniform(-12, 7) for _ in range(args.n)]
-    # the surpluses Jacob sees: max(0, (stack - threat) / income - stackFree)
     xs += [max(0.0, a / b - 3) for a in range(0, 5000, 7) for b in range(3, 80)]
     xs += [0.0, 5e-324, 1e-300, 2.0**-55, 2.0**-30, 0.4142, 0.41, 1e300, -0.2, -0.3, -0.5]
     with tempfile.TemporaryDirectory() as d:
@@ -49,7 +40,6 @@ def main():
     print(f"log1p: {len(xs) - len(bad)} of {len(xs)} values bit-identical to Node's Math.log1p")
     for i in bad[:10]:
         print(f"   x={xs[i]!r}: node {float(want[i])!r}, kernel {float(got[i])!r}")
-    # Math.log, and the Gumbel noise -log(-log(u)) for u = k / 2**32 (mulberry32 draws), the edges included
     us = [rnd.getrandbits(32) / 4294967296.0 for _ in range(args.n)] + [k / 4294967296.0 for k in (0, 1, 2, 3, 2**31, 2**32 - 1)]
     ls = [rnd.random() * 10 ** rnd.uniform(-300, 300) for _ in range(args.n)] + [0.0, 5e-324, 2.2e-308, 1.0, 1 + 2**-52, 2.0, 1e308, float("inf")]
     with tempfile.TemporaryDirectory() as d:
@@ -63,10 +53,10 @@ def main():
     gw, lw = json.loads(r.stdout)
     ls = [x for x in ls if x != float("inf")]
     b = BranchEngine(256, GameConfig.make(2), allow_unverified=True)
-    t = lambda v: torch.tensor([float("-inf") if x is None else x for x in v], dtype=torch.float64)  # noqa: E731 (JSON: -inf as null)
+    t = lambda v: torch.tensor([float("-inf") if x is None else x for x in v], dtype=torch.float64)  # noqa: E731
     lg = b.log(torch.tensor(ls, dtype=torch.float64)).cpu()
     gg = -b.log(-b.log(torch.tensor(us, dtype=torch.float64))).cpu()
-    lw_t, gw_t = t(lw), t(gw)  # once: the comparisons are vectorized (200,000 values by default)
+    lw_t, gw_t = t(lw), t(gw)
     bad2 = (lg.view(torch.int64) != lw_t.view(torch.int64)).nonzero().flatten().tolist()
     bad3 = (gg.view(torch.int64) != gw_t.view(torch.int64)).nonzero().flatten().tolist()
     print(f"log: {len(ls) - len(bad2)} of {len(ls)} values bit-identical to Node's Math.log; gumbel: {len(us) - len(bad3)} of {len(us)}")

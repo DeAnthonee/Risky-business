@@ -4,7 +4,6 @@ import type { GameEvent } from '@risk/engine';
 
 type BattleEvent = Extract<GameEvent, { type: 'battle' }>;
 
-// Bots move without the 700 ms pause, so a whole game plays out in the test. Set before the store module loads.
 vi.hoisted(() => {
   process.env.RISK_BOT_DELAY_MS = '0';
 });
@@ -84,17 +83,14 @@ describe('Zerg seats', () => {
     const finished = new Promise<void>((resolve) => room.on('change', () => room.state.phase === 'finished' && resolve()));
 
     expect((await api(`/games/${gameId}/start`, { method: 'POST', body: '{}' }, token)).status).toBe(200);
-    // The host steps aside: 2 Zergs against 1 built-in bot.
     expect((await api(`/games/${gameId}/actions`, { method: 'POST', body: JSON.stringify({ action: { type: 'surrender' } }) }, token)).status).toBe(200);
     await finished;
 
     expect(room.state.phase).toBe('finished');
     expect(zergBattles).toBeGreaterThan(0);
     expect(zergOnZerg).toEqual([]);
-    // The horde hunts the bot down first, and a Zerg takes the game.
     expect(room.eliminationOrder).toContain(bot);
     expect(zergs).toContain(room.state.winner);
-    // How the Zergs settle it among themselves (surrender or fight) is zerg@1's rule, pinned by the engine's own tests.
     expect(room.state.players.filter((p) => isZergSeat(p.id)).every((p) => (ZERG_NAMES as readonly string[]).includes(p.name))).toBe(true);
     expect(room.state.players.find((p) => p.id === host)!.alive).toBe(false);
   }, 60_000);

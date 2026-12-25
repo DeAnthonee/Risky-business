@@ -26,7 +26,6 @@ import {
 const TINY = fileURLToPath(new URL('./fixtures/tiny.onnx', import.meta.url));
 
 describe('playStageGame (games from a position)', () => {
-  // Deterministic and random-free, so a continued game must replay the uninterrupted one exactly.
   const first = stepAgent('first@1', () => 0);
   const four = Array.from({ length: 4 }, () => first);
 
@@ -42,7 +41,6 @@ describe('playStageGame (games from a position)', () => {
     const whole = playStageGame({ seed: 3, agents: four, maxTurns: 60 });
     const half = playStageGame({ seed: 3, agents: four, maxTurns: 60, stopWhen: (s) => s.turnNumber >= 25 });
     expect(half.final!.state.turnNumber).toBe(25);
-    // Through JSON, as a saved position set is.
     const rest = playStageGame({ seed: 3, agents: four, maxTurns: 60, start: JSON.parse(JSON.stringify(half.final)) });
     expect(rest).toEqual(whole);
   });
@@ -53,7 +51,6 @@ describe('playStageGame (games from a position)', () => {
     const half = playStageGame({ seed: 4, agents, maxTurns: 400, stopWhen: (s) => alivePlayers(s) === 3 });
     expect(half.final!.eliminationOrder).toHaveLength(3);
     const rest = playStageGame({ seed: 4, agents, maxTurns: 400, start: half.final });
-    // risky@1 draws on its seeded random source, which restarts with the continuation: only the earlier part is fixed.
     for (const p of half.final!.eliminationOrder) expect(rest.placement[Number(p.slice(1))]).toBe(whole.placement[Number(p.slice(1))]);
   });
 
@@ -125,7 +122,6 @@ describe('range specialist yardstick (stage-eval)', () => {
     expect(summarize([1, 1.2, 0.8, 1.1, 0.9].map(pair), ['points']).verdict).toBe('better');
     expect(summarize([-1, -1.2, -0.8, -1.1].map(pair), ['points']).verdict).toBe('worse');
     expect(summarize([1, -1, 0.5, -0.5].map(pair), ['points']).verdict).toBe('even');
-    // Win shares never read as certain from a handful of positions (the variance floor).
     expect(summarize([0.1, 0.1, 0.1].map((x) => pair(x * 10)), ['win']).verdict).toBe('even');
   });
 

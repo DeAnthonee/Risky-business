@@ -4,21 +4,14 @@ import './bracket.css';
 
 type Match = TournamentView['rounds'][number]['matches'][number];
 
-/** One box of the bracket: a table that was or is being played, or one still to come (TBD). */
 interface Cell {
   key: string;
   label: string;
   match: Match | null;
-  /** A table to come: how many seats it will have. */
   seats?: number;
-  /** The key of the box in a later column this table's winner goes to (null while it is not known yet). */
   next: string | null;
 }
 
-/**
- * Same split as the server's tableSizes (packages/server/src/tournaments.ts), only to draw the rounds still to come;
- * the server reshuffles the winners each round, so these boxes are placeholders until the round is built.
- */
 function tableSizes(n: number, size: number): number[] {
   if (n <= 0) return [];
   const tables = Math.ceil(n / size);
@@ -31,17 +24,12 @@ function roundTitle(round: number, tables: number, last: boolean): string {
   return tables === 1 && round > 1 && last ? 'The final' : `Round ${round}`;
 }
 
-/**
- * The columns, left to right: the rounds played so far, then (knockout, still running) the rounds to come as TBD
- * boxes. Each box knows the box its winner goes to, and each column is ordered by those, so the lines never cross.
- */
 export function bracketColumns(t: TournamentView): { title: string; cells: Cell[] }[] {
   const nodes = t.nested?.nodes ?? null;
   const cols: { round: number; cells: Cell[] }[] = t.rounds.map((r) => ({
     round: r.round,
     cells: r.matches.map((m, i) => ({ key: `r${r.round}-${i}`, label: !m.gameId ? 'Bye' : r.matches.length === 1 && r.round > 1 ? 'Final' : `Table ${i + 1}`, match: m, next: null })),
   }));
-  // Where each winner went: the later table seating them (knockout), or the parent board's table (nested).
   for (let c = 0; c < cols.length; c++) {
     for (const cell of cols[c].cells) {
       const m = cell.match!;
@@ -56,7 +44,6 @@ export function bracketColumns(t: TournamentView): { title: string; cells: Cell[
       }
     }
   }
-  // Knockout rounds to come: the winners of the last round split into tables again, until one table is left.
   if (t.status === 'running' && t.format !== 'nested' && cols.length) {
     let feeders = cols[cols.length - 1].cells;
     let round = cols[cols.length - 1].round;
@@ -73,7 +60,6 @@ export function bracketColumns(t: TournamentView): { title: string; cells: Cell[
       feeders = cells;
     }
   }
-  // Order each column by where its boxes lead, from the right: boxes feeding the same table sit together.
   for (let c = cols.length - 2; c >= 0; c--) {
     const pos = new Map<string, number>();
     for (let d = c + 1; d < cols.length; d++) cols[d].cells.forEach((x, i) => pos.set(x.key, d * 10_000 + i));
@@ -83,10 +69,6 @@ export function bracketColumns(t: TournamentView): { title: string; cells: Cell[
   return cols.map((col, c) => ({ title: roundTitle(col.round, col.cells.length, c === cols.length - 1), cells: col.cells }));
 }
 
-/**
- * A March Madness style bracket: rounds as columns from left to right, a line from every table to the table its winner
- * plays next, and the final at the far right. Scrolls sideways on a phone.
- */
 export function Bracket({ t, onWatch }: { t: TournamentView; onWatch: (gameId: string) => void }) {
   const cols = bracketColumns(t);
   const wrap = useRef<HTMLDivElement>(null);
@@ -94,7 +76,6 @@ export function Bracket({ t, onWatch }: { t: TournamentView; onWatch: (gameId: s
   const [size, setSize] = useState({ w: 0, h: 0 });
   const youId = t.you?.entrantId;
 
-  // The lines are drawn from where the boxes actually are, so they follow any wrapping or font size.
   useLayoutEffect(() => {
     const el = wrap.current;
     if (!el) return;
@@ -122,7 +103,6 @@ export function Bracket({ t, onWatch }: { t: TournamentView; onWatch: (gameId: s
     const ro = new ResizeObserver(draw);
     ro.observe(el);
     return () => ro.disconnect();
-    // Redrawn whenever the tournament changes (its version) or the box resizes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [t.version, t.rounds.length]);
 

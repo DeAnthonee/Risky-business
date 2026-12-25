@@ -9,7 +9,6 @@ import { SeatPool, type PoolEntrant } from '../src/pool.js';
 import { playPoolEntrant } from '../src/pool-play.js';
 import type { EntrantResult } from '../src/tournament-seat.js';
 
-// Fake values, set only here (the real keys live only in the server's and the pool's environment).
 const KEY = 'test-pool-key';
 const ADMIN = 'test-admin-token';
 
@@ -56,13 +55,12 @@ describe('the seat pool seats the server\'s house roster (#313)', () => {
       expect(roster.map((e) => e.agentId).sort()).toEqual(['delove@12', 'delove@12', 'delove@13', 'delove@13']);
       expect(st.playing.filter((e) => !byName.has(e.name)).map((e) => e.name)).toEqual(['Delove 1']);
       expect(st.playing.every((e) => !e.search)).toBe(true);
-      // The bracket shows the roster names; the host's list shows "AI agent", never the model.
       const bracket = (await s.call('GET', `/tournaments/${t.id}`)).body.tournament;
       expect(bracket.entrants.map((e: { name: string }) => e.name).sort()).toEqual([...st.playing.map((e) => e.name)].sort());
       const list = (await s.call('GET', `/tournaments/${t.id}/entrants`, undefined, s.admin)).body.entrants as { name: string; agent?: string }[];
       expect(list.filter((e) => byName.has(e.name)).every((e) => e.agent === 'AI agent')).toBe(true);
-      expect(JSON.stringify(list.filter((e) => byName.has(e.name)))).not.toMatch(/delove@1[23]/); // plain "Delove N" seats keep their label
-      expect((await s.call('GET', '/seat-requests?kind=delove', undefined, { 'x-seat-pool-key': KEY })).body.requests).toEqual([]); // done
+      expect(JSON.stringify(list.filter((e) => byName.has(e.name)))).not.toMatch(/delove@1[23]/);
+      expect((await s.call('GET', '/seat-requests?kind=delove', undefined, { 'x-seat-pool-key': KEY })).body.requests).toEqual([]);
     } finally {
       await s.risk.shutdown('test');
     }
@@ -80,8 +78,8 @@ describe('the seat pool seats the server\'s house roster (#313)', () => {
       await pool.tick();
       expect(st.playing.map((e) => e.name).sort()).toEqual(r13.map((e) => e.name).sort());
       const [req] = (await s.call('GET', '/seat-requests?kind=delove', undefined, { 'x-seat-pool-key': KEY })).body.requests;
-      expect(req).toMatchObject({ n: 3, claimed: 2 }); // the @12 seat went back
-      await pool.tick(); // it comes back first, is skipped again, and nothing else breaks
+      expect(req).toMatchObject({ n: 3, claimed: 2 });
+      await pool.tick();
       expect(st.playing).toHaveLength(2);
       expect(logs.filter((l) => l.includes('roster model delove@12 cannot be played here'))).toHaveLength(1);
     } finally {
@@ -100,7 +98,6 @@ describe('the seat pool seats the server\'s house roster (#313)', () => {
       const plain = st.playing.find((e) => e.name === 'Delove 1')!;
       expect(roster.roster).toBe(true);
       expect(plain.roster).toBeUndefined();
-      // A note maker that always names the model, as the real one does (notes.ts: agent, model).
       const notes = { begin: () => {}, note: () => ({ agent: 'delove@13', model: 'delove@13' }) } as unknown as Noter;
       for (const e of [roster, plain]) void playPoolEntrant(e, { api: new HttpRiskApi(s.server), agent: riskyBot, paceMs: 0, log: () => {}, notes }).catch(() => {});
       expect((await s.call('POST', `/admin/tournaments/${t.id}/start`, {}, s.admin)).status).toBe(200);
@@ -112,7 +109,7 @@ describe('the seat pool seats the server\'s house roster (#313)', () => {
       expect(moves(r.name).length).toBeGreaterThan(0);
       expect(JSON.stringify(moves(r.name).map((h) => h.decisionNote ?? null))).not.toContain('delove@');
       expect(moves(r.name).every((h) => h.decisionNote === undefined)).toBe(true);
-      expect(JSON.stringify(moves('Delove 1').map((h) => h.decisionNote ?? null))).toContain('delove@13'); // the control: notes do flow
+      expect(JSON.stringify(moves('Delove 1').map((h) => h.decisionNote ?? null))).toContain('delove@13');
     } finally {
       s.risk.store.stopTimers();
       for (const room of s.risk.store.rooms.values()) room.stopBot();

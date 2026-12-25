@@ -34,27 +34,18 @@ import { useGame } from './useGame';
 export function App() {
   const [gameId, setGameId] = useState<string | null>(() => gameIdFromUrl());
   const [session, setSession] = useState<Session | null>(() => (gameId ? getSession(gameId) : null));
-  // ?spectate=1 opens a game as a spectator even when a session exists for it.
-  // ?coach=panel (a coach's bookmark) watches too; the coach probe in Connected runs before any socket opens.
   const [spectating, setSpectating] = useState(() => !!gameId && (spectateFromUrl() || new URL(window.location.href).searchParams.get('coach') === 'panel'));
-  // ?spectate=1 without a game is the opt-in auto-spectate live stream: watch a live game, then move on to the next.
-  // Only this mode ever moves the viewer; a game opened on purpose (link, list, tournament bracket) stays put.
   const [autoSpectate, setAutoSpectate] = useState(() => !gameId && spectateFromUrl());
   const [name, setNameState] = useState(getName());
-  // The tournament being followed: leaving one of its games comes back to its bracket.
   const [tournamentId, setTournamentId] = useState<string | null>(() => tournamentIdFromUrl());
-  // ?host=1: the Create tournament form (links to it come from the home page).
   const [hosting, setHosting] = useState(() => hostFormFromUrl());
-  // ?player=1: the player key page (links to it come from the home page).
   const [playerPage, setPlayerPage] = useState(() => playerPageFromUrl());
-  // The recurring tournaments' settings page (?admin=schedule): the site owner's, behind the admin token.
   const [scheduleSettings, setScheduleSettings] = useState(() => scheduleSettingsFromUrl());
   useEffect(() => {
     setScheduleSettingsInUrl(scheduleSettings);
   }, [scheduleSettings]);
 
   useEffect(() => {
-    // The stream keeps its URL (`?spectate=1`), so a reload tunes back into whatever is live.
     if (autoSpectate) setGameInUrl(null, true);
     else setGameInUrl(gameId, spectating);
   }, [gameId, spectating, autoSpectate]);
@@ -100,7 +91,6 @@ export function App() {
     setAutoSpectate(false);
   };
 
-  // A tournament table's banner: to its bracket. The seat's session is kept, so "Play your table" brings you back.
   const openTournament = (id: string) => {
     setTournamentId(id);
     setGameId(null);
@@ -114,7 +104,6 @@ export function App() {
     setAutoSpectate(true);
   };
 
-  // Stable, so the countdown's effects do not restart on every render. Staying ends auto-spectate for good.
   const auto = useMemo<AutoSpectate>(() => ({ advance: (id) => setGameId(id), stay: () => setAutoSpectate(false) }), []);
 
   if (!gameId && !tournamentId && scheduleSettings) {
@@ -211,11 +200,8 @@ function Connected({
   onJoin?: () => void;
   onWatch?: (id: string) => void;
   onOpenTournament?: (id: string) => void;
-  /** Auto-spectate viewers only: move on to another live game when this one ends or closes. */
   autoSpectate?: AutoSpectate;
 }) {
-  // A seat's coach (quick play): this browser's player key owns a seat here. Asked before connecting, so a coach never
-  // gets the whole board first; then the game is watched through the seat's view (fog applied), with the Coach box.
   const coachKey = spectating ? getPlayerKey() : null;
   const [coach, setCoach] = useState<{ seat: string; notes: { text: string; at: number }[] } | null | undefined>(coachKey ? undefined : null);
   useEffect(() => {
@@ -230,14 +216,10 @@ function Connected({
     };
   }, [gameId, coachKey]);
   const conn = useGame(coach === undefined ? null : gameId, spectating ? undefined : session?.token, coach && coachKey ? coachKey : undefined);
-  // The room name arrives with the first state; "Stay here" turns the move off for this game.
   const [stayed, setStayed] = useState(false);
   const isGen = !stayed && isGenerationGame(conn.name);
 
-  // Generation training matches move spectators on to the next match even without auto-spectate (hard rule 10)
   const genAuto = isGen && onWatch && spectating ? { advance: (nextId: string) => onWatch(nextId), stay: () => setStayed(true) } : undefined;
-  // A tournament table moves its spectators on to another table of the same tournament (hard rule 10; the owner's
-  // call, 2026-10-27). Players are never moved.
   const tourneyId = !stayed && spectating && onWatch && !autoSpectate ? conn.tournament?.id : undefined;
   const tourneyAuto = tourneyId && onWatch ? { advance: (nextId: string) => onWatch(nextId), stay: () => setStayed(true) } : undefined;
   const auto = spectating ? (autoSpectate ?? genAuto ?? tourneyAuto) : undefined;

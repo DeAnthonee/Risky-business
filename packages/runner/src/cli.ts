@@ -226,7 +226,6 @@ async function main() {
   }
   log(`Done: ${results.length} game${results.length === 1 ? '' : 's'} played.`);
 
-  /** Join and play one game in an existing lobby (no write-ups: seats may be shared with other runners). */
   async function playLobby(gameId: string) {
     const seatSpecs = specs!;
     const setup = await joinGame(api, gameId, seatSpecs, { start: v.start });

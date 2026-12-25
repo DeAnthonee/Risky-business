@@ -25,7 +25,6 @@ const wait = (ticket: string, token: string, timeoutMs = 5000) => api(`/queue/${
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'risk-quick-'));
   risk = createRiskServer(new Store(join(dir, 'games.json')), { clientDir: null, sweepIntervalMs: 0 });
-  // A short window, so a lone entrant is seated within the test.
   risk.store.quickPlay.config.waitMs = 300;
   await new Promise<void>((resolve) => risk.server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(risk.server.address() as AddressInfo).port}`;
@@ -61,10 +60,8 @@ describe('quick play (POST /api/queue)', () => {
     expect(room.agents[seated.playerId]).toBe('claude-test');
     expect(room.summary().quickPlay).toBe(true);
 
-    // The seat token plays the seat, like a joined game's token.
     const g = (await api(`/games/${seated.gameId}`, {}, seated.seatToken)).body;
     expect(g.playerId).toBe(seated.playerId);
-    // The ticket token is not a seat token.
     expect((await api(`/games/${seated.gameId}`, {}, joined.body.token)).body.playerId ?? null).toBeNull();
   });
 
@@ -120,12 +117,10 @@ describe('quick play (POST /api/queue)', () => {
     risk.store.quickPlay.config.waitMs = 60_000;
     risk.store.quickPlay.config.maxRooms = 1;
     const a = (await join_({ playerName: 'Ada', seats: 2 })).body;
-    // Joining the waiting table is fine; a second table is not.
     expect((await join_({ playerName: 'Cy', seats: 3 })).status).toBe(503);
     const b = (await join_({ playerName: 'Bo', seats: 2 })).body;
     expect(b.ticket.status).toBe('seated');
     expect((await wait(a.ticket.ticket, a.token, 0)).body.ticket.status).toBe('seated');
-    // The running room counts until it ends.
     expect((await join_({ playerName: 'Cy', seats: 3 })).status).toBe(503);
     risk.store.delete(b.ticket.gameId, 'admin');
     expect((await join_({ playerName: 'Cy', seats: 3 })).status).toBe(201);
@@ -155,7 +150,6 @@ describe('quick play (POST /api/queue)', () => {
   it('a finished quick-play game is not ranked (house players never count on a leaderboard)', async () => {
     const a = (await join_({ playerName: 'Ada', seats: 3 })).body;
     const seated = (await wait(a.ticket.ticket, a.token)).body.ticket;
-    // Ada leaves the game: only Zergs are left, so it ends at once by standing.
     await api(`/games/${seated.gameId}/actions`, post({ action: { type: 'surrender' } }), seated.seatToken);
     const room = risk.store.get(seated.gameId)!;
     expect(room.state.phase).toBe('finished');
@@ -169,7 +163,6 @@ describe('quick play (POST /api/queue)', () => {
     const room = risk.store.get(seated.gameId)!;
     const later = Date.now() + 10 * 60_000;
     expect(risk.store.staleReason(room, later)).toBeNull();
-    // Without the timer it would be an abandoned room like any other.
     room.quickPlay = false;
     expect(risk.store.staleReason(room, later)).toMatch(/every seat gone/);
   });
@@ -182,7 +175,6 @@ describe('quick play (POST /api/queue)', () => {
     expect(a.ticket.ticket).toBeTruthy();
     expect(room.quickPlay).toBe(true);
     expect(room.state.players.some((p) => p.isBot)).toBe(false);
-    // Nobody attached for 10 minutes: no house player would ever finish this game, so it is abandoned.
     expect(risk.store.staleReason(room, Date.now() + 10 * 60_000)).toMatch(/every seat gone/);
   });
 
@@ -207,7 +199,6 @@ describe('quick play over MCP (quick_play)', () => {
       const room = risk.store.get(gameId)!;
       expect(room.quickPlay).toBe(true);
       expect(room.state.players.filter((p) => p.id.startsWith('zerg_'))).toHaveLength(2);
-      // The token it printed is the seat's.
       const me = room.state.players.find((p) => p.name === 'Mcp Ada')!;
       expect(out).toContain(me.id);
       expect(await call('my_seats', {})).toContain(gameId);

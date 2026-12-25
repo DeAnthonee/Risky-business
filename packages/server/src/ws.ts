@@ -5,13 +5,8 @@ import { parseDecisionNote, type ChangeMessage, type ChatMessage, type GameRoom,
 import { TournamentFeeds } from './tournament-feed.js';
 import { reactionsOn, seesWholeBoard, type BigMoveMessage } from './reactions.js';
 
-/** A tournament-feed socket with more than this queued gets no more feed updates until it drains. */
 const FEED_BACKLOG_BYTES = 1_000_000;
 
-/**
- * Every spectator socket of a room gets the same state message for a commit, so it is built and stringified once
- * per (room, commit) and the same string is written to each of them. Player sockets keep their own view (fog, cards).
- */
 const spectatorFrames = new WeakMap<GameRoom, { change: ChangeMessage; json: string }>();
 export function spectatorFrame(room: GameRoom, m: ChangeMessage, commit: string): string {
   const cached = spectatorFrames.get(room);
@@ -25,43 +20,19 @@ interface ClientMsg {
   type: 'subscribe' | 'action' | 'chat' | 'ping' | 'subscribe_tournament' | 'unsubscribe_tournament';
   reqId?: string;
   gameId?: string;
-  /** subscribe_tournament: the tournament code (`id` works too). */
   tournamentId?: string;
   id?: string;
   token?: string;
   action?: Action;
   message?: string;
-  /** Display name for a spectator's chat message. */
   name?: string;
-  /** Whisper recipient (player id or name). */
   to?: string;
-  /** action: the seat's private decision note for this move. */
   note?: unknown;
-  /**
-   * subscribe, as a seat's coach (quick play): the player key that owns a seat in the game. The socket then gets that
-   * seat's view (fog applied) instead of the spectator view, and still cannot act (`you` stays null).
-   */
   coachKey?: string;
 }
 
 let socketSeq = 0;
 
-/**
- * WebSocket protocol (JSON):
- *  client -> {type:'subscribe', gameId, token?, coachKey?}   (coachKey: a player key that owns a quick-play seat here:
- *                                              the socket sees that seat's fogged view, read-only)
- *  server -> {type:'state', state, events, version}
- *  server -> {type:'chat', message}
- *  client -> {type:'action', reqId, action}  server -> {type:'ack', reqId, ok, error?}
- *  client -> {type:'chat', message, name?, to?}   (name: display name when chatting as a spectator;
- *                                              to: whisper to one player, from a seat or as a spectator)
- *  client -> {type:'subscribe_tournament', tournamentId (or id), reqId?}   (spectators only: an entrant token is refused)
- *  server -> {type:'tournament', tournamentId, tournament} (the bracket, also whenever it changes) and
- *            {type:'tournament_tables', tournamentId, version, full, round, tables, follow}: every table first
- *            (full: true), then only the tables that changed, each at most every 500 ms
- *  client -> {type:'unsubscribe_tournament'}
- */
-/** Who is connected to each room over WebSocket: player ids and anonymous spectators. */
 interface Presence {
   players: Map<string, number>;
   spectators: number;
@@ -69,7 +40,6 @@ interface Presence {
 
 export function attachWebSocket(server: Server, store: Store, commit: () => string = () => 'unknown') {
   const wss = new WebSocketServer({ server, path: '/ws' });
-  // The tournament feed: spectators of a tournament get its live table summaries (tournament-feed.ts).
   const feeds = new TournamentFeeds(store);
   wss.on('close', () => feeds.close());
   const presence = new Map<string, Presence>();
@@ -125,8 +95,6 @@ export function attachWebSocket(server: Server, store: Store, commit: () => stri
     };
 
     let feedId: string | null = null;
-    // A backed-up socket skips feed updates rather than buffering them without end; the feed then resends it the whole
-    // picture once it has drained (tournament-feed.ts).
     const feedSocket = {
       send: (json: string) => {
         if (ws.readyState !== WebSocket.OPEN) return true;
@@ -169,7 +137,6 @@ export function attachWebSocket(server: Server, store: Store, commit: () => stri
           case 'ping':
             return send({ type: 'pong' });
           case 'subscribe_tournament': {
-            // One tournament feed per socket, alongside (or instead of) one game subscription.
             leaveFeed();
             const tid = String(msg.tournamentId ?? msg.id ?? '').toUpperCase();
             const r = feeds.subscribe(tid, feedSocket, msg.token);
@@ -188,8 +155,6 @@ export function attachWebSocket(server: Server, store: Store, commit: () => stri
             if (!r || r.closed) return send({ type: 'closed', reason: 'gone', reqId: msg.reqId });
             room = r;
             playerId = r.playerForToken(msg.token);
-            // A seat's coach watches through the seat's eyes (fog applied): the whole board would let them pass hidden
-            // information to their agent. Read-only: `you` stays null, so the socket cannot act.
             const coachOf = playerId ? null : store.coachSeat(r, msg.coachKey);
             const viewer = playerId ?? coachOf;
             onChange = (m) =>
@@ -203,7 +168,6 @@ export function attachWebSocket(server: Server, store: Store, commit: () => stri
             r.on('change', onChange);
             r.on('chat', onChat);
             r.on('presence', onPresence);
-            // Big-move pop-ups only to a socket whose view shows the whole board (fog: spectators and the eliminated).
             onBigMove = (m) => {
               if (reactionsOn() && seesWholeBoard(r.state, viewer)) send(m);
             };
@@ -214,7 +178,6 @@ export function attachWebSocket(server: Server, store: Store, commit: () => stri
             };
             r.on('closed', onClosed);
             enter(r, playerId);
-            // The first state says which tournament table this is, if any (the in-game banner); it never changes.
             const table = r.tournamentId ? store.tournaments.tableOf(r.tournamentId, r.id) : null;
             send({ type: 'state', state: viewer ? r.view(viewer) : r.spectatorView(), events: [], version: r.state.version, host: r.hostId, name: r.name, you: playerId, commit: commit(), reqId: msg.reqId, ...(table ? { tournament: table } : {}), ...(coachOf ? { coaching: coachOf } : {}), ...(reactionsOn() ? { reactions: true } : {}) });
             send({ type: 'chat_history', messages: r.chatFor(playerId).slice(-100) });

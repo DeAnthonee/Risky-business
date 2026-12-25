@@ -8,39 +8,23 @@ import { JsonlWriter, writeLogMeta } from './log.js';
 import { gameSeed } from './seed.js';
 
 export interface BatchConfig {
-  /** Number of games to play. */
   games: number;
-  /** Base seed: game i plays with gameSeed(seed, i). */
   seed: number;
-  /** First game index, so several processes can each play a slice of one run (same games as one process). */
   startIndex?: number;
-  /** Seats for game i. */
   seats: (i: number) => Seat[];
-  /** Seed of game i. Default gameSeed(seed, i). */
   seedOf?: (i: number) => number;
   options?: Partial<GameOptions>;
-  /**
-   * Stage-focused games (positions.ts): `agents` take the survivors' seats once `alive` real players remain (game i
-   * rotates them by i), and only those decisions are recorded.
-   */
   stage?: { alive: number; agents: Agent[] };
-  /** Game i begins from this state instead of a new game (positions.ts startState); `seats(i)` must match it. */
   start?: (i: number, seed: number) => GameConfig['start'];
   maxTurns?: number;
   onIllegal?: 'throw' | 'surrender';
-  /**
-   * Write decisions here: meta.json, decisions-<first>-<last>.jsonl.gz (one line per decision) and
-   * games-<first>-<last>.jsonl (one summary line per game). Omit to play without logging.
-   */
   logDir?: string;
-  /** Gzip the decision shard. Default true. */
   gzip?: boolean;
   onGame?: (result: GameResult, i: number) => void;
 }
 
 export type GameSummary = Omit<GameResult, 'records'> & { index: number; ms: number };
 
-/** Play a batch of games in this process and optionally log every decision. Returns one summary per game. */
 export async function runBatch(cfg: BatchConfig): Promise<GameSummary[]> {
   const first = cfg.startIndex ?? 0;
   const last = first + cfg.games - 1;
@@ -63,7 +47,6 @@ export async function runBatch(cfg: BatchConfig): Promise<GameSummary[]> {
       const result = playGame({
         id: `g${i}`,
         seed,
-        // Every agent plays fog games on its seat's view (foggedAgent; a no-op in normal games): no seat sees through fog.
         seats: cfg.seats(i).map((s) => ({ ...s, agent: foggedAgent(s.agent) })),
         ...(cfg.stage ? { stage: { ...cfg.stage, agents: cfg.stage.agents.map(foggedAgent), rotate: i } } : {}),
         ...(cfg.start ? { start: cfg.start(i, seed) } : {}),

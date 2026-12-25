@@ -1,9 +1,3 @@
-"""CPU checks of the Gumbel root's Python side (no GPU needed): the halving plan against branch.ts gumbelSchedule, the
-seat tokens, the config read from branch.ts, and generate.py's branch_q columns with a Gumbel seat (8 candidates)
-next to a plain 5-option seat, through the same functions the step loop and the recorder use.
-
-    python tests/gumbel_check.py
-"""
 from __future__ import annotations
 
 import json
@@ -25,7 +19,6 @@ from delove_gpu.generate import branch_q_width, branch_variant, option_q, put_br
 def main() -> int:
     fails = []
 
-    # 1. the halving plan, against the built TypeScript (packages/delove/dist)
     cases = [(m, b) for m in range(2, 17) for b in (6, 18, 25, 30, 36, 60, 72, 120)]
     js = ("import { gumbelSchedule } from './packages/delove/dist/branch.js';"
           f" console.log(JSON.stringify({json.dumps(cases)}.map(([m, b]) => gumbelSchedule(m, b).map((r) => [r.size, r.copies]))))")
@@ -38,7 +31,6 @@ def main() -> int:
         print(f"schedule: {len(cases) - len(bad)} of {len(cases)} (candidates, budget) plans identical to branch.ts")
         fails += [f"schedule {c}: ts {t} py {p}" for c, t, p in bad[:5]]
 
-    # 2. the config read from branch.ts, and the seat tokens
     d = default_branch()
     if (d.root, d.gumbel_k, d.copies) != ("top", 8, 0):
         fails.append(f"default_branch: root {d.root} gumbel_k {d.gumbel_k} copies {d.copies}")
@@ -48,7 +40,6 @@ def main() -> int:
             fails.append(f"branch_variant({agent}) = {branch_variant(agent)}, want {want}")
     print("config and seat tokens: checked")
 
-    # 3. branch_q: a Gumbel seat's 8 candidates and a 5-option seat in one step (the lane that failed before the fix)
     plain, gumbel = replace(d, options=5), replace(d, options=5, root="gumbel", gumbel_k=8)
     width = branch_q_width([plain, gumbel])
     if width != 8:
@@ -62,8 +53,8 @@ def main() -> int:
         means = torch.rand(n, k, 8, dtype=torch.float64)
         return SimpleNamespace(options=opts, means=means, branched=torch.tensor(branched))
 
-    dg = decision(3, 8, 100, [True, False, True])  # Gumbel seat, games 0, 2, 4
-    dp = decision(3, 5, 200, [True, True, False])  # plain seat, games 1, 3, 5
+    dg = decision(3, 8, 100, [True, False, True])
+    dp = decision(3, 5, 200, [True, True, False])
     put_branch_q(bq_opts, bq_means, torch.tensor([0, 2, 4]), dg)
     put_branch_q(bq_opts, bq_means, torch.tensor([1, 3, 5]), dp)
     ok = (bq_opts[0].tolist() == dg.options[0].tolist() and bq_opts[2].tolist() == [-1] * 8
@@ -71,7 +62,6 @@ def main() -> int:
           and torch.equal(bq_means[4], dg.means[2, :, 0]) and bool(torch.isnan(bq_means[5]).all()))
     if not ok:
         fails.append("put_branch_q: wrong rows")
-    # the recorder's per-candidate scores read every searched candidate, the 8th included
     ordered = torch.full((B, 10), -1, dtype=torch.long)
     ordered[0, :8] = dg.options[0].flip(0)
     q = option_q(ordered, (bq_opts, bq_means), torch.tensor([0]))

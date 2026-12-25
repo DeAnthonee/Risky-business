@@ -32,7 +32,6 @@ from collections import defaultdict
 BRANCH = "delove-branch@1"
 J = "jacob-sensei@1"
 
-# league settings (docs/game-settings.md), as cycle 8's tables use them
 LEAGUE = [
     {"autoSetup": True, "balancedBlitz": True, "chooseCapitals": True, "cardValues": "progressive", "capitals": True, "blizzards": 8},
     {"autoSetup": True, "balancedBlitz": True, "chooseCapitals": True, "cardValues": "fixed", "capitals": True},
@@ -40,7 +39,6 @@ LEAGUE = [
     {"autoSetup": True, "balancedBlitz": True, "chooseCapitals": True, "cardValues": "progressive"},
 ]
 
-# (name, map, seats, branch seat per half): two halves per configuration, the branch seat elsewhere, other settings
 MULTI = [
     ("c4", "classic", 4, (1, 3)),
     ("fa4", "fantasy", 4, (0, 2)),
@@ -53,7 +51,6 @@ DUEL = [("c2", "classic"), ("w2", "world")]
 
 
 def fillers(n: int, branch_seat: int, filler: list[str]) -> list[str]:
-    """The filler players in turn round the table, the branch seat at `branch_seat`."""
     seats, k = [], 0
     for s in range(n):
         if s == branch_seat:
@@ -110,10 +107,9 @@ def report(args):
     for pat in args.results:
         for f in sorted(glob.glob(pat)):
             rows += [json.loads(line) for line in open(f, encoding="utf8") if line.strip()]
-    # multiplayer: (config half, game index) -> variant -> the branch seat's points
     multi: dict[tuple, dict[str, float]] = defaultdict(dict)
     size_of: dict[str, int] = {}
-    duel: dict[str, list] = defaultdict(list)  # "a vs b" -> [(index, a won 1 / lost 0 / 0.5 limit)]
+    duel: dict[str, list] = defaultdict(list)
     for r in rows:
         table, _, rest = r["table"].partition("-")
         agents = r["agents"]
@@ -125,7 +121,7 @@ def report(args):
         elif len(bs) == 2:
             a, b = (agents[i].split(":", 1)[1] for i in bs)
             w = r["winner"]
-            key = tuple(sorted((a, b), key=lambda x: x != args.baseline))  # (baseline, other)
+            key = tuple(sorted((a, b), key=lambda x: x != args.baseline))
             other = key[1]
             won = 0.5 if w is None else float(agents[w] == seat_id(other))
             duel[f"{table[:-1]} {other} vs {key[0]}"].append(won)
@@ -151,7 +147,7 @@ def report(args):
                     dm, dci = mean_ci(d)
                     diff = f"{dm:+.3f} ± {dci:.3f} ({len(d)} pairs)"
             print(f"| {n} | {', '.join(tables)} | {v} | {len(pts)} | {m:+.3f} ± {ci:.3f} | {diff} |")
-    if len(by_size) > 1:  # every multiplayer game together, each pair counted once
+    if len(by_size) > 1:
         for v in variants:
             if v == args.baseline:
                 continue
@@ -184,7 +180,7 @@ def main():
     r.add_argument("results", nargs="+", help="results JSONL files or globs")
     r.add_argument("--baseline", default="teacher")
     args = ap.parse_args()
-    sys.stdout.reconfigure(encoding="utf-8")  # the ± in the tables, on a Windows console too
+    sys.stdout.reconfigure(encoding="utf-8")
     if args.cmd == "jobs":
         lines = jobs(args)
         with open(args.out, "w", encoding="utf8", newline="\n") as f:

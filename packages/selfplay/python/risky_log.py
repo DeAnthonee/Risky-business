@@ -1,18 +1,3 @@
-"""Reference reader for Risky Business self-play decision logs (formats v1 and v2). Standard library only.
-
-v2 splits a fortify into two steps (fortify_from, then fortify_to with state["fortifyFrom"] set) and adds
-state["order"], per-seat income in state["seats"] and rec["rules"]. For training arrays use the `export` command and
-risky_dataset.py instead of encoding these records yourself.
-
-    from risky_log import load_meta, iter_decisions
-    meta = load_meta("runs/night-01")
-    for rec in iter_decisions("runs/night-01"):
-        x = rec["state"]            # owner / armies per territory, seats, hand, ...
-        y = rec["choice"]           # index into rec["cands"] (-1 = off the discrete action space)
-        z = rec["outcome"]["z"]     # 1 win, 0 loss, survivors share 1 at the turn limit
-
-Run it directly for a summary: python3 risky_log.py runs/night-01
-"""
 import glob
 import gzip
 import json
@@ -35,7 +20,6 @@ def _open(path):
 
 
 def iter_decisions(log_dir):
-    """Yield every decision record from every shard, in shard order."""
     for path in sorted(glob.glob(os.path.join(log_dir, "decisions-*.jsonl*"))):
         with _open(path) as f:
             for line in f:

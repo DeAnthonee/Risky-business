@@ -19,7 +19,6 @@ async function call(path: string, init: RequestInit = {}, token?: string): Promi
 const post = (body: unknown = {}): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 const advance = (ms: number) => vi.setSystemTime(Date.now() + ms);
 
-// Only Date is faked: sockets, fetch and long-poll timers stay real. Sweeps are run by hand.
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   risk = createRiskServer(new Store(null), { clientDir: null, adminToken: ADMIN, sweepIntervalMs: 0 });
@@ -78,7 +77,6 @@ describe('room cleanup: abandoned and finished rooms', () => {
     await new Promise((r) => setTimeout(r, 150));
     advance(10 * MIN);
     expect(risk.store.sweep()).toEqual([]);
-    // Once the poll ends the clock starts again from that moment.
     risk.store.get(id)!.releaseWaiters();
     expect((await poll).status).toBe(200);
     advance(1 * MIN);
@@ -135,7 +133,6 @@ describe('room cleanup: abandoned and finished rooms', () => {
     room.seatSocket(room.tokens.get(guest)!, 1);
     const cur = room.state.currentPlayer!;
     const curTok = room.tokens.get(host) === cur ? host : guest;
-    // Surrender ends a 2-player game; only the finished rule can close it since both seats stay attached.
     expect((await call(`/games/${id}/actions`, post({ action: { type: 'surrender' } }), curTok)).status).toBe(200);
     expect(room.state.phase).toBe('finished');
     advance(1 * MIN);
@@ -179,10 +176,8 @@ describe('room cleanup: tournament tables', () => {
     const you = (await call(`/tournaments/${id}`, {}, a.token)).body.tournament.you.match;
     const room = risk.store.get(you.gameId)!;
     room.stopBot();
-    // Nobody is at the table, yet the tournament still needs it.
     advance(10 * MIN);
     expect(risk.store.sweep()).toEqual([]);
-    // Whoever's turn it is surrenders; the other seat wins a two-player table.
     const [loser] = [...room.tokens].find(([, pid]) => pid === room.state.currentPlayer)!;
     expect((await call(`/games/${you.gameId}/actions`, post({ action: { type: 'surrender' } }), loser)).status).toBe(200);
     const done = (await call(`/tournaments/${id}`)).body.tournament;
@@ -193,7 +188,6 @@ describe('room cleanup: tournament tables', () => {
     expect(risk.store.sweep()).toEqual([]);
     advance(1 * MIN + 1000);
     expect(risk.store.sweep().map((r) => r.id)).toEqual([you.gameId]);
-    // The result outlives the table.
     const after = (await call(`/tournaments/${id}`)).body.tournament;
     expect(after.champion.entrantId).toBe(champion);
     expect(after.rounds[0].matches[0].winner).toBe(champion);

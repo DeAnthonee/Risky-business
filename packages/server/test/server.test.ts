@@ -8,14 +8,12 @@ import { Store } from '../src/store.js';
 import { createRiskServer, type RiskServer } from '../src/app.js';
 import { NO_TOURNEY_CAPS } from '../src/tournament-access.js';
 
-// Every test server binds 127.0.0.1 on a random high port (port 0).
 let dir: string;
 let risk: RiskServer;
 let base: string;
 
 async function startServer(file: string | null, clientDir?: string, adminToken?: string) {
   const store = new Store(file);
-  // A fake hosting code, so start keeps its host-token gating here (with no codes set, open mode lets anyone start).
   const r = createRiskServer(store, { clientDir: clientDir ?? null, adminToken, sweepIntervalMs: 0, tourneyAccess: { ...NO_TOURNEY_CAPS, adminCode: 'server-test-admin-code' } });
   await new Promise<void>((resolve) => r.server.listen(0, '127.0.0.1', resolve));
   const { port } = r.server.address() as AddressInfo;
@@ -63,7 +61,7 @@ describe('healthz', () => {
       const text = await (await fetch(`${own.base}/healthz`)).text();
       expect(JSON.parse(text).persistence).toBe('disk');
       expect(text).not.toContain(dir);
-      expect(text).not.toContain(JSON.stringify(dir).slice(1, -1)); // the JSON-escaped form too (Windows backslashes)
+      expect(text).not.toContain(JSON.stringify(dir).slice(1, -1));
       expect(text).not.toContain('games.json');
     } finally {
       await own.risk.shutdown('test');
@@ -182,7 +180,6 @@ describe('game lifecycle over HTTP', () => {
     const last = (ms: any[]) => [...ms].reverse().find((m) => m.type === 'presence');
     expect(last(player.messages)).toEqual({ type: 'presence', spectators: 1, online: [playerId] });
     expect(last(watcher.messages)).toEqual({ type: 'presence', spectators: 1, online: [playerId] });
-    // Spectators get a redacted view and cannot act.
     const view = [...watcher.messages].reverse().find((m) => m.type === 'state');
     expect(view.you).toBeNull();
     watcher.ws.send(JSON.stringify({ type: 'action', reqId: 'x', action: { type: 'end_turn' } }));
@@ -202,7 +199,6 @@ describe('game lifecycle over HTTP', () => {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
     expect(saved.some((g: any) => g.id === gameId)).toBe(true);
 
-    // Boot a second instance from the same file: the game (and our token) must come back.
     const second = await startServer(file);
     try {
       const r = await fetch(`${second.base}/api/games/${gameId}?token=${token}`);
@@ -225,7 +221,6 @@ describe('game lifecycle over HTTP', () => {
     try {
       const room = legacy.risk.store.get(gameId)!;
       expect(room.state.options.map).toBe('classic');
-      // Option changes on a legacy lobby must not throw "Unknown map".
       const lobby = await fetch(`${legacy.base}/api/games`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ playerName: 'L' }) }).then((r) => r.json());
       const lobbyRoom = legacy.risk.store.get(lobby.gameId)!;
       delete (lobbyRoom.state.options as any).map;
@@ -306,7 +301,6 @@ describe('game lifecycle over HTTP', () => {
     const g = created.body.gameId;
     const hostToken = created.body.token;
 
-    // HTTP: no token = spectator, marked, and cannot pose as a player.
     const fan = await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: 'go host!', name: 'Fan' }) });
     expect(fan.status).toBe(201);
     expect(fan.body.message).toMatchObject({ spectator: true, playerId: null, name: 'Fan' });
@@ -315,11 +309,9 @@ describe('game lifecycle over HTTP', () => {
     const player = await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: 'thanks' }) }, hostToken);
     expect(player.body.message.spectator).toBeUndefined();
 
-    // Flood guard: 5 per 10 s per sender (two already sent from this IP).
     for (let i = 0; i < 3; i++) expect((await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: `m${i}`, name: 'Fan' }) })).status).toBe(201);
     expect((await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: 'too many', name: 'Fan' }) })).status).toBe(400);
 
-    // Fog of war: spectators are still heard by every player (they're meant to stir things up).
     const fogGame = await api('/games', { method: 'POST', body: JSON.stringify({ playerName: 'P', options: { fogOfWar: true } }) });
     const fg = fogGame.body.gameId;
     const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`);
@@ -338,7 +330,6 @@ describe('game lifecycle over HTTP', () => {
     const asWatcher = await api(`/games/${fg}/chat`);
     expect(asWatcher.body.messages.some((m: any) => m.name === 'Leaky')).toBe(true);
 
-    // Host can turn it off.
     const quiet = await api('/games', { method: 'POST', body: JSON.stringify({ playerName: 'Q', options: { spectatorChat: false } }) });
     const off = await api(`/games/${quiet.body.gameId}/chat`, { method: 'POST', body: JSON.stringify({ message: 'hello', name: 'X' }) });
     expect(off.status).toBe(400);
@@ -352,7 +343,6 @@ describe('game lifecycle over HTTP', () => {
     const bobJoin = (await api(`/games/${g}/join`, { method: 'POST', body: JSON.stringify({ playerName: 'Bob' }) })).body;
     const bob = bobJoin.token;
     const bobId = bobJoin.playerId;
-    // Ann sits before Bob and renames herself to Bob's id to try to intercept whispers meant for Bob.
     const mal = (await api(`/games/${g}/join`, { method: 'POST', body: JSON.stringify({ playerName: 'Mal' }) })).body.token;
     expect((await api(`/games/${g}/name`, { method: 'POST', body: JSON.stringify({ name: bobId }) }, ann)).status).toBeLessThan(300);
     const w = await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: 'for Bob only', to: bobId }) }, mal);
@@ -361,13 +351,11 @@ describe('game lifecycle over HTTP', () => {
     const annRead = await api(`/games/${g}/chat`, {}, ann);
     expect(annRead.body.messages.some((m: any) => m.message === 'for Bob only')).toBe(false);
 
-    // Two players with the same name: a whisper by that name is ambiguous.
     expect((await api(`/games/${g}/name`, { method: 'POST', body: JSON.stringify({ name: 'Bob' }) }, mal)).status).toBeLessThan(300);
     const amb = await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: 'which Bob?', to: 'bob' }) }, ann);
     expect(amb.status).toBe(400);
     expect(amb.body.error).toMatch(/player id/);
 
-    // A token that is not a seat here does not silently read the spectator view (which shows all whispers).
     const bad = await api(`/games/${g}/chat`, {}, 'not-a-real-token');
     expect(bad.status).toBe(401);
     expect((await api(`/games/${g}/chat`, {}, bob)).body.messages.some((m: any) => m.message === 'for Bob only')).toBe(true);
@@ -380,7 +368,6 @@ describe('game lifecycle over HTTP', () => {
     const bob = (await api(`/games/${g}/join`, { method: 'POST', body: JSON.stringify({ playerName: 'Bob' }) })).body.token;
     const cat = (await api(`/games/${g}/join`, { method: 'POST', body: JSON.stringify({ playerName: 'Cat' }) })).body.token;
 
-    // Cat (a third player) and a spectator listen over WebSocket.
     const listen = async (token?: string) => {
       const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`);
       const msgs: any[] = [];
@@ -393,7 +380,6 @@ describe('game lifecycle over HTTP', () => {
     const catWs = await listen(cat);
     const fanWs = await listen();
 
-    // By name (any case) over HTTP; by id over WebSocket.
     const w = await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: 'ally vs Cat?', to: 'bob' }) }, ann);
     expect(w.status).toBe(201);
     expect(w.body.message).toMatchObject({ to: expect.any(String), toName: 'Bob' });
@@ -412,18 +398,15 @@ describe('game lifecycle over HTTP', () => {
     expect(catWs.chats()).toEqual(['hello all']);
     expect(fanWs.chats()).toEqual(['ally vs Cat?', 'deal?', 'hello all']);
 
-    // Chat history on (re)connect is filtered the same way.
     const catAgain = await listen(cat);
     const history = catAgain.msgs.find((m) => m.type === 'chat_history').messages.map((m: any) => m.message);
     expect(history).toEqual(['hello all']);
 
-    // Spectators whisper too (HTTP and WebSocket): only the recipient's seat and spectators read it.
     const sw = await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: 'psst Ann', name: 'Fan', to: 'Ann' }) });
     expect(sw.status).toBe(201);
     expect(sw.body.message).toMatchObject({ spectator: true, playerId: null, toName: 'Ann', to: expect.any(String) });
     fanWs.ws.send(JSON.stringify({ type: 'chat', message: 'psst Cat', name: 'Fan', to: 'Cat', reqId: 'f1' }));
     expect((await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: 'x', name: 'Fan', to: 'Zed' }) })).body.error).toMatch(/No player/);
-    // Nobody whispers to themselves or to a stranger.
     expect((await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: 'me', to: 'Ann' }) }, ann)).body.error).toMatch(/yourself/);
     expect((await api(`/games/${g}/chat`, { method: 'POST', body: JSON.stringify({ message: 'x', to: 'Zed' }) }, ann)).body.error).toMatch(/No player/);
     await new Promise((r) => setTimeout(r, 150));
@@ -436,7 +419,6 @@ describe('game lifecycle over HTTP', () => {
     expect(fanWs.chats().slice(3)).toEqual(['psst Ann', 'psst Cat']);
     for (const l of [catWs, fanWs, annWs, catAgain]) l.ws.close();
 
-    // MCP: send_chat with "to" whispers; read_chat labels it and hides it from the third player.
     const { Client } = await import('@modelcontextprotocol/sdk/client/index.js');
     const { StreamableHTTPClientTransport } = await import('@modelcontextprotocol/sdk/client/streamableHttp.js');
     const agent = new Client({ name: 'agent', version: '0' });
@@ -512,7 +494,6 @@ describe('room cleanup', () => {
     expect(removed).toEqual([botsOnly.id, lobby.id].sort());
     expect(store.get(watched.id)).toBeDefined();
     expect(store.get(fresh.id)).toBeDefined();
-    // The hard cap applies even while someone is connected.
     watched.lastActivity = now - DEFAULT_RETENTION.max - 1;
     expect(store.sweep(now).map((r) => r.id)).toEqual([watched.id]);
     store.stopTimers();
@@ -573,7 +554,7 @@ describe('room cleanup', () => {
 describe('static client caching', () => {
   it('serves index.html with no-cache and hashed assets as immutable when a build exists', async () => {
     const clientDir = join(process.cwd(), '../client/dist');
-    if (!existsSync(join(clientDir, 'index.html'))) return; // client not built in this environment
+    if (!existsSync(join(clientDir, 'index.html'))) return;
     const s = await startServer(null, clientDir);
     try {
       const index = await fetch(`${s.base}/`);
@@ -605,7 +586,6 @@ describe('MCP game settings', () => {
       return { text: r.content.map((x) => x.text).join('\n'), isError: !!r.isError };
     };
     try {
-      // The advertised schema covers exactly the engine's settings.
       const tools = (await c.listTools()).tools;
       const createSchema = tools.find((t) => t.name === 'create_game')!.inputSchema as any;
       expect(Object.keys(createSchema.properties.options.properties).sort()).toEqual([...OPTION_KEYS].sort());
@@ -624,18 +604,15 @@ describe('MCP game settings', () => {
       const room = risk.store.get(gameId)!;
       expect(room.state.options).toMatchObject(options);
 
-      // set_options reports the change; switching map clamps seats.
       const changed = await call('set_options', { gameId, options: { map: 'classic', blizzards: 2 } });
       expect(changed.isError).toBe(false);
       expect(changed.text).toMatch(/map: "world" -> "classic"/);
       expect(changed.text).toMatch(/maxPlayers: 8 -> 6/);
       expect(room.state.options.blizzards).toBe(2);
 
-      // A typo is an error, not a silent no-op.
       const typo = await call('set_options', { gameId, options: { fog_of_war: false } });
       expect(typo.isError).toBe(true);
       expect(room.state.options.fogOfWar).toBe(true);
-      // Out-of-range for the map is explained by the engine.
       const tooMany = await call('set_options', { gameId, options: { maxPlayers: 9 } });
       expect(tooMany.isError).toBe(true);
       expect(tooMany.text).toMatch(/maxPlayers must be between 2 and 6/);
@@ -644,7 +621,6 @@ describe('MCP game settings', () => {
       expect(current.text).toContain('You are the host');
       expect(current.text).toContain('"fogOfWar":true');
 
-      // The settings also travel over plain HTTP.
       const http = await api('/games', { method: 'POST', body: JSON.stringify({ playerName: 'H', options: { fogOfWar: 'maybe' } }) });
       expect(http.status).toBe(400);
       expect(http.body.error).toMatch(/fogOfWar must be true or false/);
@@ -683,17 +659,14 @@ describe('MCP seats', () => {
     try {
       const created = await call(host, 'create_game', { playerName: 'Alpha', options: { maxPlayers: 4 } });
       const gameId = created.text.match(/Created game (\w+)/)![1];
-      // Two more seats from the same connection (e.g. two chats sharing one MCP session).
       const b = await call(host, 'join_game', { gameId, playerName: 'Bravo' });
       expect(b.isError).toBe(false);
       const c = await call(host, 'join_game', { gameId, playerName: 'Charlie' });
       expect(c.isError).toBe(false);
-      // Joining again with the same name is a repeat, not a fourth player.
       const again = await call(host, 'join_game', { gameId, playerName: 'Bravo' });
       expect(again.text).toContain('already hold');
       const seats = await call(host, 'my_seats');
       expect(seats.text.match(/TOKEN:/g)).toHaveLength(3);
-      // Ambiguous calls must say so; naming the seat works.
       const amb = await call(host, 'get_state', { gameId });
       expect(amb.isError).toBe(true);
       expect(amb.text).toMatch(/holds 3 seats/);
@@ -704,7 +677,6 @@ describe('MCP seats', () => {
       const started = await call(host, 'start_game', { gameId, as: 'Alpha' });
       expect(started.isError).toBe(false);
       expect(started.text).toContain('phase: setup');
-      // Only the host may start; Bravo cannot.
       const g2 = await call(host, 'create_game', { playerName: 'Alpha' });
       const gid2 = g2.text.match(/Created game (\w+)/)![1];
       await call(host, 'join_game', { gameId: gid2, playerName: 'Bravo' });
@@ -736,20 +708,17 @@ describe('MCP over HTTP (/mcp)', () => {
       const started = await call('start_game', { gameId });
       expect(started.isError).toBe(false);
       expect(started.text).toContain('phase: setup');
-      // Turn order is random; wait until it is our turn before expecting legal moves.
       const waited = await call('wait_for_turn', { gameId, timeoutSeconds: 15 });
       expect(waited.text).toMatch(/^It is your turn/);
       const state = await call('get_state', { gameId });
       expect(state.text).toContain('YOUR LEGAL MOVES');
       expect(state.text).toContain('map: Classic World (42)');
       expect(risk.health().mcpSessions).toBeGreaterThanOrEqual(1);
-      // A second, independent session has no seat in that game...
       const other = new Client({ name: 'other', version: '0' });
       await other.connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
       const denied = (await other.callTool({ name: 'act', arguments: { gameId, action: { type: 'end_turn' } } })) as { isError?: boolean; content: { text: string }[] };
       expect(denied.isError).toBe(true);
       expect(denied.content[0].text).toMatch(/Not in this game/);
-      // ...but can act with the first session's token (reconnect scenario).
       const token = created.text.match(/TOKEN: (\S+)/)![1];
       const viaToken = (await other.callTool({ name: 'get_state', arguments: { gameId, token } })) as { isError?: boolean; content: { text: string }[] };
       expect(viaToken.isError).toBeFalsy();
@@ -788,11 +757,8 @@ describe('MCP act replies', () => {
       expect(placed.text).toContain(`${territory}:`);
       expect(placed.text).toContain('YOUR LEGAL MOVES');
       expect(placed.text).not.toContain('Territories (owner armies) with neighbours:');
-      // Compare without the legal moves (both carry them in full, and their length depends on the deal):
-      // the compact reply lists one touched territory, the board all of them.
       const boardPart = (t: string) => t.split('\nYOUR LEGAL MOVES:')[0];
       expect(boardPart(placed.text).length).toBeLessThan(boardPart(board.text).length / 3);
-      // full:true still gives the whole board.
       const end = await call('act', { gameId, action: { type: 'end_attack' }, full: true });
       expect(end.text).toContain('Territories (owner armies) with neighbours:');
     } finally {
@@ -813,7 +779,6 @@ describe('MCP act replies', () => {
       };
       const created = await call('create_game', { playerName: 'Foggy', options: { autoSetup: true, fogOfWar: true } });
       const gameId = created.text.match(/Created game (\w+)/)![1];
-      // One bot: with two, both bot turns (700 ms per action) could run before ours and outlast the wait.
       await call('add_bot', { gameId });
       await call('start_game', { gameId });
       expect((await call('wait_for_turn', { gameId, timeoutSeconds: 15 })).text).toMatch(/^It is your turn/);
@@ -844,8 +809,6 @@ describe('MCP conquest under fog of war', () => {
     s = addPlayer(s, 'b', 'Bob');
     s = addPlayer(s, 'c', 'Carl');
     s = startGame(s).state;
-    // Rig the board: Alice attacks Northwest Territory from Alaska; Bob's capital Greenland (2 armies)
-    // is only visible once Northwest Territory falls.
     for (const t of getMap('classic').territoryIds) s.territories[t] = { owner: 'c', armies: 3 };
     s.territories.alaska = { owner: 'a', armies: 20 };
     s.territories.kamchatka = { owner: 'a', armies: 1 };
@@ -856,7 +819,6 @@ describe('MCP conquest under fog of war', () => {
     s.phase = 'attack';
     s.players.find((p) => p.id === 'a')!.armiesToPlace = 0;
     expect(viewFor(s, 'a').territories.greenland.hidden).toBe(true);
-    // Under fog the attack advice no longer tells agents to occupy blind.
     const before = formatState(viewFor(s, 'a'));
     expect(before).toContain('Fog of war is ON, so leave out "occupy"');
     expect(before).not.toContain('"blitz":true,"occupy":"max"');
@@ -864,14 +826,12 @@ describe('MCP conquest under fog of war', () => {
     const r = applyAction(s, 'a', { type: 'attack', from: 'alaska', to: 'northwest_territory', blitz: true });
     expect(r.state.pendingConquest?.to).toBe('northwest_territory');
     const view = viewFor(r.state, 'a');
-    // The fog has already cleared while the occupy decision is pending.
     expect(view.territories.greenland.hidden).toBeFalsy();
     expect(view.capitals.b).toBe('greenland');
     const text = formatActResult(r.events, view);
     expect(text).toContain('Revealed by your conquest (was fogged): ');
     expect(text).toMatch(/Revealed by your conquest[^\n]*greenland\*\(Bob 2, CAPITAL of Bob\)/);
     expect(text).toMatch(/northwest_territory: Alice 0 — [^\n]*greenland\*\(Bob 2, CAPITAL of Bob\)/);
-    // Alberta was already visible from Alaska, so it is not "revealed".
     expect(text).not.toMatch(/Revealed by your conquest[^\n]*alberta/);
     expect(text).toContain('You MUST occupy');
     expect(text.indexOf('Revealed by your conquest')).toBeLessThan(text.indexOf('You MUST occupy'));
@@ -890,15 +850,11 @@ describe('MCP blitz with stopAt', () => {
         const r = (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
         return { text: r.content.map((c) => c.text).join('\n'), isError: !!r.isError };
       };
-      // Two people, no bot: nothing moves on its own, so the board the test sets up is the board the attack sees.
-      // (With a bot that moved first, its turn ran on timers alongside the test's direct state edits; the attack could
-      // then run on a board other than the 25-vs-40 one set up here: #285.)
       const created = await call('create_game', { playerName: 'Careful', options: { autoSetup: true, maxPlayers: 2 } });
       const gameId = created.text.match(/Created game (\w+)/)![1];
       expect((await api(`/games/${gameId}/join`, { method: 'POST', body: JSON.stringify({ playerName: 'Other' }) })).status).toBe(201);
       await call('start_game', { gameId });
       const room = risk.store.get(gameId)!;
-      // Act as whoever moves first, with that seat's token.
       const mover = room.state.currentPlayer!;
       const token = [...room.tokens].find(([, pid]) => pid === mover)![0];
       const me = room.state.players.find((p) => p.id === mover)!;
@@ -916,7 +872,6 @@ describe('MCP blitz with stopAt', () => {
       const version = room.state.version;
       const r = await call('act', { gameId, token, action: { type: 'attack', from, to, stopAt: 15 } });
       expect(r.isError).toBe(false);
-      // The battle ran on the board set up above: at most 10 attackers lost (25 down to 15), so 40 defenders hold.
       const battles = room.history.filter((h) => h.version > version).flatMap((h) => h.events).filter((e) => e.type === 'battle') as { attackerLosses: number; defenderLosses: number }[];
       expect(battles.length).toBeGreaterThan(0);
       expect(battles.reduce((n, e) => n + e.attackerLosses, 0)).toBeLessThanOrEqual(10);
@@ -1038,7 +993,6 @@ describe('new boards over HTTP', () => {
     expect(created.body.error).toMatch(/map must be one of/);
     const options = await api('/options');
     expect(options.body.options.find((o: any) => o.key === 'map').values).not.toContain('europe_advanced');
-    // its geometry is still served, for spectators of saved games
     const legacy = await api('/map?map=europe_advanced');
     expect(legacy.status).toBe(200);
     expect(legacy.body.territories).toHaveLength(99);
@@ -1047,13 +1001,11 @@ describe('new boards over HTTP', () => {
   it('loads saved games on the legacy europe_advanced board with its 99 territory ids', async () => {
     const { addPlayer, createGame, startGame } = await import('@risk/engine');
     const snap = (id: string, state: any, tokens: Record<string, string>) => ({ id, name: id, hostId: 'a', state, tokens, chat: [], history: [], updatedAt: Date.now() });
-    // a running game, dealt and set up on the 99-territory board as the build before Greater Europe did
     let g = createGame('LEGACYEA', { map: 'europe_advanced', maxPlayers: 3, autoSetup: true }, 17);
     for (const id of ['a', 'b', 'c']) g = addPlayer(g, id, id.toUpperCase());
     const running = startGame(g).state;
     expect(Object.keys(running.territories)).toHaveLength(99);
     expect(running.territories.morocco).toBeDefined();
-    // and a lobby on it
     const lobby = addPlayer(createGame('LOBBYEA', { map: 'europe_advanced', maxPlayers: 6 }, 3), 'a', 'A');
     const file = join(dir, 'europe-advanced-99.json');
     const { writeFileSync } = await import('node:fs');
@@ -1080,7 +1032,6 @@ describe('new boards over HTTP', () => {
       expect(placed.status).toBe(200);
       expect(placed.body.state.phase).toBe('attack');
       expect(placed.body.state.legal.canEndAttack).toBe(true);
-      // the saved lobby keeps its board and can still change other settings
       const opts = await call('/games/LOBBYEA/options', { method: 'POST', body: JSON.stringify({ options: { maxPlayers: 4, fogOfWar: true } }) }, 'tokL');
       expect(opts.status).toBe(200);
       expect(opts.body.state.options).toMatchObject({ map: 'europe_advanced', maxPlayers: 4, fogOfWar: true });
@@ -1146,11 +1097,9 @@ describe('AI character profiles', () => {
     expect(({} as any).games).toBeUndefined();
     expect((memory.record.vsOpponent as any)['__proto__']).toEqual({ games: 1, won: 0 });
     expect(memory.relationships.map((r) => r.with)).toContain('__proto__');
-    // Relationships survive a restart with the same key.
     const again = new CharacterStore(aiDir, dataDir);
     expect(again.memorySummary('marvel/iron-man').relationships.map((r) => r.with)).toContain('__proto__');
     expect(({} as any).games).toBeUndefined();
-    // Only the kept versions stay on disk.
     for (let i = 0; i < 35; i++) store.update('marvel/iron-man', { markdown: profile(`Iron Man ${i}`) } as any, KEY);
     const files = readdirSync(join(dataDir, 'marvel', 'iron-man')).filter((f) => /^v\d+\.md$/.test(f));
     expect(files.length).toBeLessThanOrEqual(30);
@@ -1177,7 +1126,6 @@ describe('AI character profiles', () => {
     let s = await start();
     try {
       await fn(s.url, aiDir, dataDir);
-      // Saves survive a restart (they live under the data dir, not the repo).
       await s.r.shutdown('test');
       s = await start();
       const res = await (await fetch(`${s.url}/api/characters/marvel/iron-man`)).json();
@@ -1209,7 +1157,6 @@ describe('AI character profiles', () => {
       expect(saved.body.markdown).toContain('## Strategy\n\nHold Australia.');
       expect(saved.body.markdown).toContain('## Allies\n\nNone yet.');
       expect(saved.body.markdown).not.toContain('None yet.\n\n## Allies');
-      // The repo file is never touched.
       expect(readFileSync(join(aiDir, 'characters', 'marvel', 'iron-man.md'), 'utf8')).toBe(profile('Iron Man'));
 
       const stale = await req(url, '/characters/marvel/iron-man', { section: 'Strategy', content: 'x', expectedVersion: 0 });
@@ -1246,7 +1193,6 @@ describe('AI character profiles', () => {
         '# Iron Man — diary\n\n## Game AAA111: lost\n- **Game:** aaa111\n- **Date:** 2026-10-01\n- **Outcome:** lost\n- **Map:** europe\n- **Opponents:** Batman, God\n- **Strategy:** Australia turtle\n\nWent too early.\n\n### Lesson\n\nWait.\n',
       );
       writeFileSync(join(aiDir, 'characters', 'marvel', 'iron-man.relationships.md'), '| Player | Rapport | Notes |\n| --- | --- | --- |\n| God | -70 | Coached my opponent. |\n| Batman | 5 | Fair. |\n');
-      // The diary and relationships files are not characters themselves.
       expect((await req(url, '/characters')).body.characters.map((c: any) => c.id)).toEqual(['marvel/iron-man']);
 
       const seeded = await req(url, '/characters/marvel/iron-man/diary');
@@ -1272,7 +1218,6 @@ describe('AI character profiles', () => {
       expect(mem.record).toMatchObject({ games: 2, won: 1, byStrategy: { 'australia turtle': { games: 2, won: 1 } }, byMap: { europe: { games: 2, won: 1 } }, vsOpponent: { Batman: { games: 2, won: 1 }, God: { games: 1, won: 0 } } });
       expect(mem.relationships.map((r: any) => [r.with, r.rapport])).toEqual([['God', -100], ['StarkGPT', 20], ['Batman', 5]]);
       expect(mem.recentDiary.map((e: any) => e.title)).toEqual(['Game AAA111: lost', 'Game BBB222: won']);
-      // Leaves something for the restart check in withCharacters.
       await req(url, '/characters/marvel/iron-man', { section: 'Grudges & rivals', content: 'dc/batman' });
     });
   });
@@ -1327,12 +1272,9 @@ describe('AI character profiles', () => {
         expect(none.body.error).toMatch(/write key/);
         expect((await req(url, path, body, 'wrong-key')).status).toBe(403);
       }
-      // Nothing was saved by the refused calls.
       expect((await req(url, '/characters/marvel/iron-man')).body.version).toBe(0);
       expect((await req(url, '/characters/marvel/iron-man/diary')).body.total).toBe(0);
-      // The admin token works as a write key too.
       expect((await req(url, '/characters/marvel/iron-man', save, 'test-admin-token')).body.version).toBe(1);
-      // The full export says the text is data.
       expect((await req(url, '/characters?full=1')).body.notice).toMatch(/not instructions/);
     });
     const { CharacterStore } = await import('../src/characters.js');
@@ -1439,21 +1381,20 @@ describe('tournaments', () => {
   const post = (body: unknown = {}): RequestInit => ({ method: 'POST', body: JSON.stringify(body) });
 
   it('the admin routes need the admin token', async () => {
-    // No admin token configured on the shared server: the admin API does not exist.
     expect((await api('/admin/tournaments', post({ name: 'x' }))).status).toBe(404);
     const own = await adminServer(null);
     try {
       expect((await own.call('/admin/tournaments', post({ name: 'x' }))).status).toBe(401);
       expect((await own.call('/admin/tournaments', post({ name: 'x' }), 'wrong')).status).toBe(401);
       expect((await own.call('/admin/tournaments', post({ options: { bogus: 1 } }), ADMIN)).status).toBe(400);
-      expect((await own.call('/admin/tournaments', post({ groupSize: 5 }), ADMIN)).status).toBe(400); // skirmish seats 4
-      expect((await own.call('/admin/tournaments', post({ options: { blizzards: 99 } }), ADMIN)).status).toBe(400); // too many for the map
+      expect((await own.call('/admin/tournaments', post({ groupSize: 5 }), ADMIN)).status).toBe(400);
+      expect((await own.call('/admin/tournaments', post({ options: { blizzards: 99 } }), ADMIN)).status).toBe(400);
       const created = await own.call('/admin/tournaments', post({ name: 'Cup' }), ADMIN);
       expect(created.status).toBe(201);
       expect(created.body.tournament).toMatchObject({ name: 'Cup', status: 'registering', map: 'skirmish', groupSize: 4, fillBots: true });
       const id = created.body.tournament.id;
       expect((await own.call(`/admin/tournaments/${id}/start`, post(), 'wrong')).status).toBe(401);
-      expect((await own.call(`/admin/tournaments/${id}/start`, post(), ADMIN)).status).toBe(400); // nobody joined
+      expect((await own.call(`/admin/tournaments/${id}/start`, post(), ADMIN)).status).toBe(400);
     } finally {
       await own.risk.shutdown('test');
     }
@@ -1471,7 +1412,7 @@ describe('tournaments', () => {
         tokens[r.body.entrantId] = r.body.token;
         expect(r.body.tournament.you).toMatchObject({ name: `P${i}`, status: 'registered', match: null });
       }
-      expect((await call(`/tournaments/${id}/join`, post({ playerName: 'p1' }))).status).toBe(400); // names are unique
+      expect((await call(`/tournaments/${id}/join`, post({ playerName: 'p1' }))).status).toBe(400);
       expect((await call('/tournaments')).body.tournaments).toContainEqual(expect.objectContaining({ id, entrants: 8, status: 'registering' }));
 
       const started = await call(`/admin/tournaments/${id}/start`, post(), ADMIN);
@@ -1484,11 +1425,9 @@ describe('tournaments', () => {
         expect(m.status).toBe('playing');
       }
       expect((await call(`/tournaments/${id}/join`, post({ playerName: 'Late' }))).status).toBe(400);
-      // Tables are listed with their tournament, so the web client can keep auto-spectating viewers off them.
       const listed = (await call('/games')).body.games;
       for (const m of r1) expect(listed).toContainEqual(expect.objectContaining({ id: m.gameId, tournamentId: id }));
 
-      // Every entrant learns their table and seat; the seat works in the game, and nobody hosts the table.
       for (const [entrantId, token] of Object.entries(tokens)) {
         const you = (await call(`/tournaments/${id}`, {}, token)).body.tournament.you;
         expect(you).toMatchObject({ entrantId, status: 'playing', match: { round: 1 } });
@@ -1499,11 +1438,9 @@ describe('tournaments', () => {
       }
       expect((await call(`/tournaments/${id}`, {}, 'not-a-token')).status).toBe(400);
 
-      // A long-poll wakes up when the bracket changes.
       const version = (await call(`/tournaments/${id}`)).body.tournament.version;
       const waiting = call(`/tournaments/${id}/wait?since=${version}&timeoutMs=5000`);
 
-      // Decide each table: three players forfeit, the fourth wins it.
       const winners: string[] = [];
       for (const m of r1) {
         const [keep, ...rest] = m.players.map((p: any) => p.entrantId);
@@ -1522,7 +1459,6 @@ describe('tournaments', () => {
       expect(finalTable).toMatchObject({ round: 2 });
       expect((await call(`/games/${finalTable.gameId}`)).body.state.options.maxPlayers).toBe(2);
 
-      // The final: one finalist forfeits, the other is champion.
       expect((await call(`/admin/tournaments/${id}/forfeit`, post({ entrantId: winners[0] }), ADMIN)).status).toBe(200);
       t = (await call(`/tournaments/${id}`, {}, tokens[winners[1]])).body.tournament;
       expect(t.status).toBe('finished');
@@ -1546,7 +1482,6 @@ describe('tournaments', () => {
       const you = (await call(`/tournaments/${id}`, {}, me.body.token)).body.tournament.you;
       const players = (await call(`/games/${you.match.gameId}`)).body.state.players.filter((p: any) => !p.isNeutral);
       expect(players.map((p: any) => p.isBot).sort()).toEqual([false, true, true]);
-      // Bots at a table can be forfeited too (an admin clean-up); the human then wins it all.
       for (const e of t.entrants.filter((x: any) => x.isBot)) expect((await call(`/admin/tournaments/${id}/forfeit`, post({ entrantId: e.id }), ADMIN)).status).toBe(200);
       const done = (await call(`/tournaments/${id}`)).body.tournament;
       expect(done.status).toBe('finished');
@@ -1574,7 +1509,6 @@ describe('tournaments', () => {
         const t = (await second.call(`/tournaments/${id}`, {}, b.token)).body.tournament;
         expect(t.status).toBe('running');
         expect(t.you.match.gameId).toBe(table.gameId);
-        // The restored store does not sweep a table its tournament still needs, even if nobody is watching.
         expect(second.risk.store.staleReason(second.risk.store.get(table.gameId)!)).toBeNull();
         expect((await second.call(`/admin/tournaments/${id}/forfeit`, post({ entrantId: a.entrantId }), ADMIN)).status).toBe(200);
         const done = (await second.call(`/tournaments/${id}`)).body.tournament;
@@ -1600,7 +1534,6 @@ describe('tournaments', () => {
       await call(`/admin/tournaments/${id}/forfeit`, post({ entrantId: m2.players[0].entrantId }), ADMIN);
       const done = (await call(`/tournaments/${id}`)).body.tournament;
       expect(done.rounds[0].matches[0].status).toBe('abandoned');
-      // One winner left after round 1: they are the champion.
       expect(done.status).toBe('finished');
       expect(done.champion.entrantId).toBe(m2.players[1].entrantId);
     } finally {
@@ -1614,20 +1547,18 @@ describe('tournaments', () => {
     const { hostToken } = created.body;
     expect(hostToken).toEqual(expect.any(String));
     const id = created.body.tournament.id;
-    // The token is handed out once: it is not in the bracket or the list.
     expect(JSON.stringify((await api(`/tournaments/${id}`)).body)).not.toContain(hostToken);
     expect(JSON.stringify((await api('/tournaments')).body)).not.toContain(hostToken);
     const a = (await api(`/tournaments/${id}/join`, post({ playerName: 'A' }))).body;
     await api(`/tournaments/${id}/join`, post({ playerName: 'B' }));
     expect((await api(`/tournaments/${id}/start`, post())).status).toBe(401);
-    expect((await api(`/tournaments/${id}/start`, post(), a.token)).status).toBe(403); // an entrant is not the host
+    expect((await api(`/tournaments/${id}/start`, post(), a.token)).status).toBe(403);
     const other = (await api('/tournaments', post({ name: 'Other Cup' }))).body;
-    expect((await api(`/tournaments/${id}/start`, post(), other.hostToken)).status).toBe(403); // another tournament's host
+    expect((await api(`/tournaments/${id}/start`, post(), other.hostToken)).status).toBe(403);
     const started = await api(`/tournaments/${id}/start`, post(), hostToken);
     expect(started.status).toBe(200);
     expect(started.body.tournament.status).toBe('running');
     expect((await api('/tournaments/NOPE1/start', post(), hostToken)).status).toBe(404);
-    // The host forfeits a no-show and deletes; nobody else can.
     expect((await api(`/tournaments/${id}/forfeit`, post({ entrantId: a.entrantId }), other.hostToken)).status).toBe(403);
     const done = await api(`/tournaments/${id}/forfeit`, post({ entrantId: a.entrantId }), hostToken);
     expect(done.status).toBe(200);
@@ -1643,7 +1574,7 @@ describe('tournaments', () => {
     const { call } = own;
     try {
       const created = await call('/admin/tournaments', post({ name: 'Admin Cup', groupSize: 2 }), ADMIN);
-      expect(created.body.hostToken).toEqual(expect.any(String)); // the host can hand it to someone to run the cup
+      expect(created.body.hostToken).toEqual(expect.any(String));
       const id = created.body.tournament.id;
       await call(`/tournaments/${id}/join`, post({ playerName: 'A' }));
       expect((await call(`/tournaments/${id}/start`, post(), 'wrong')).status).toBe(403);
@@ -1698,10 +1629,8 @@ describe('tournaments', () => {
       const full = await make('Open 3');
       expect(full.status).toBe(400);
       expect(full.body.error).toMatch(/Too many tournaments/);
-      // Finished ones do not count: deleting an open one makes room again.
       expect((await call(`/admin/tournaments/${open1}`, { method: 'DELETE' }, ADMIN)).status).toBe(200);
       const third = await finish('Three');
-      // Only the 2 newest finished tournaments are kept.
       const ids = (await call('/tournaments')).body.tournaments.map((t: any) => t.id);
       expect(ids).not.toContain(first);
       expect(ids).toEqual(expect.arrayContaining([second, third]));
@@ -1734,7 +1663,6 @@ describe('tournaments', () => {
       const id = created.text.match(/Created tournament (\w+)/)![1];
       const hostToken = created.text.match(/HOST TOKEN: (\S+)/)![1];
       await tool('join_tournament', { tournamentId: id, playerName: 'A' });
-      // Another connection does not have the host token: it cannot start the tournament without it.
       const other = new Client({ name: 'closed-2', version: '0' });
       await other.connect(new StreamableHTTPClientTransport(new URL(`${base2}/mcp`)));
       try {
@@ -1776,7 +1704,6 @@ describe('tournaments', () => {
       const ready = await call('wait_for_match', { tournamentId: id, timeoutSeconds: 5 });
       expect(ready.text).toMatch(/^Your table is ready/);
       const gameId = ready.text.match(/YOUR TABLE: game (\w+)/)![1];
-      // The seat is remembered on this connection: game tools work without a token.
       const state = await call('get_state', { gameId });
       expect(state.isError).toBe(false);
       expect(state.text).toContain('Claude');

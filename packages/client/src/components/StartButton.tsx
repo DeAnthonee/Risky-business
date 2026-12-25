@@ -1,10 +1,5 @@
 import { useState } from 'react';
 
-/**
- * The host's Start now, with the seat count live beside it. When seats are still empty, or Delove seats were asked for
- * and have not all joined, a click asks first ("Only J of M seats are filled... Start anyway?"), so a tournament is not
- * started by mistake before the seat pool has joined (the owner's T6VDUN ran without its 50 Delove seats).
- */
 export function StartButton({
   joined,
   max,

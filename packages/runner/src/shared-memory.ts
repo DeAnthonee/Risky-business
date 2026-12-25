@@ -1,7 +1,6 @@
 import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-/** Cross-process lock around the whole read/model/write transaction. Never expire a live curator's lock. */
 export async function withLearningLock<T>(dir: string, run: () => Promise<T>): Promise<T> {
   await mkdir(dir, { recursive: true });
   const lock = path.join(dir, '.learning.lock');
@@ -17,10 +16,9 @@ export async function withLearningLock<T>(dir: string, run: () => Promise<T>): P
         const { pid } = JSON.parse(await readFile(path.join(lock, 'owner.json'), 'utf8'));
         try { process.kill(pid, 0); } catch (e) { dead = (e as NodeJS.ErrnoException).code === 'ESRCH'; }
       } catch {
-        try { dead = Date.now() - (await stat(lock)).mtimeMs > 30_000; } catch { /* lock just released */ }
+        try { dead = Date.now() - (await stat(lock)).mtimeMs > 30_000; } catch { }
       }
       if (dead) {
-        // A separate recovery mutex prevents two stale-lock reclaimers deleting a new live lock.
         const recovery = path.join(dir, '.learning.recovery');
         let recovering = false;
         try {
@@ -30,7 +28,6 @@ export async function withLearningLock<T>(dir: string, run: () => Promise<T>): P
             const owner = JSON.parse(await readFile(path.join(lock, 'owner.json'), 'utf8'));
             try { process.kill(owner.pid, 0); } catch (e) { stillDead = (e as NodeJS.ErrnoException).code === 'ESRCH'; }
           } catch (e) {
-            // A crash between mkdir and writing owner.json leaves an ownerless lock.
             if ((e as NodeJS.ErrnoException).code === 'ENOENT') stillDead = Date.now() - (await stat(lock)).mtimeMs > 30_000;
             else throw e;
           }
@@ -53,7 +50,6 @@ export async function readPersonalityMemory(dir: string, id: string): Promise<st
   try { return (await readFile(memoryPath(dir, id), 'utf8')).slice(-6000); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ''; throw error; }
 }
-/** Called under withLearningLock; persona seeds remain untouched. */
 export async function addPersonalityMemory(dir: string, id: string, gameId: string, note: string): Promise<void> {
   const file = memoryPath(dir, id);
   await mkdir(path.dirname(file), { recursive: true });

@@ -11,7 +11,6 @@ import { createRiskServer } from '../src/app.js';
 const map = getMap('classic');
 const ids = map.territoryIds;
 
-/** A 3-player classic game with a hand-laid board: `held` territories per player (by index ranges). */
 function game(held: Record<string, number>, opts: { fog?: boolean } = {}): GameState {
   let s = createGame('G', { map: 'classic', maxPlayers: 3, autoSetup: true, fogOfWar: !!opts.fog });
   for (const id of ['a', 'b', 'c']) s = addPlayer(s, id, id.toUpperCase());
@@ -31,9 +30,7 @@ describe('BigMoveTracker', () => {
     const s = game({ a: 10, b: 12 });
     const t = new BigMoveTracker();
     t.observe(s, [start('a')]);
-    // 3 of b's 12 = 25%: a sweep.
     expect(t.observe(s, [take('a', 'b', ids[10]), take('a', 'b', ids[11]), take('a', 'b', ids[12]), end('a')])).toEqual([{ kind: 'sweep', attacker: 'a', victim: 'b', taken: 3, anchor: ids[12] }]);
-    // 2 of 12: not big. 3 of 13 (23%): not big.
     t.observe(s, [start('a')]);
     expect(t.observe(s, [take('a', 'b', ids[10]), take('a', 'b', ids[11]), end('a')])).toEqual([]);
     const s13 = game({ a: 9, b: 13 });
@@ -55,7 +52,6 @@ describe('BigMoveTracker', () => {
       end('a'),
     ]);
     expect(out.map((m) => [m.kind, m.victim])).toEqual([['knockout', 'b'], ['capital', 'c']]);
-    // Other players' conquests in someone else's turn never count, and nothing carries over to the next turn.
     t.observe(s, [start('b')]);
     expect(t.observe(s, [take('a', 'c', ids[21]), end('b')])).toEqual([]);
   });
@@ -72,7 +68,7 @@ describe('lines', () => {
   it('a bound character speaks in its own voice; anyone else gets a generic line; the same move picks the same line', () => {
     const shen = linesFor('sweep', { name: 'Shen', characterId: 'league/shen' }, { name: 'Bob' }, 4, 'g:1:b');
     expect(shen.line).toBe(CHARACTER_LINES['league/shen'].attacker);
-    expect(shen.reply).not.toMatch(/\{/); // placeholders filled
+    expect(shen.reply).not.toMatch(/\{/);
     expect(linesFor('sweep', { name: 'Ann' }, { name: 'Bob' }, 4, 'g:1:b')).toEqual(linesFor('sweep', { name: 'Ann' }, { name: 'Bob' }, 4, 'g:1:b'));
     const jinx = linesFor('knockout', { name: 'Ann' }, { name: 'Jinx', characterId: 'league/jinx' }, 2, 'x');
     expect(jinx.reply).toBe(CHARACTER_LINES['league/jinx'].victim);
@@ -96,17 +92,17 @@ describe('pacing and fog', () => {
     vi.advanceTimersByTime(BIG_MOVE.minGapMs);
     expect(sent).toEqual([1, 2]);
     vi.advanceTimersByTime(BIG_MOVE.minGapMs * 5);
-    expect(sent).toEqual([1, 2, 3, 4]); // 5 and 6 were dropped (queue of 3)
+    expect(sent).toEqual([1, 2, 3, 4]);
     pacer.stop();
   });
 
   it('only views that already show the whole board get pop-ups', () => {
     const fog = game({ a: 10, b: 10 }, { fog: true });
-    expect(seesWholeBoard(fog, null)).toBe(true); // spectator
-    expect(seesWholeBoard(fog, 'a')).toBe(false); // seated and alive under fog
-    expect(seesWholeBoard({ ...fog, players: fog.players.map((p) => (p.id === 'a' ? { ...p, alive: false } : p)) }, 'a')).toBe(true); // eliminated
+    expect(seesWholeBoard(fog, null)).toBe(true);
+    expect(seesWholeBoard(fog, 'a')).toBe(false);
+    expect(seesWholeBoard({ ...fog, players: fog.players.map((p) => (p.id === 'a' ? { ...p, alive: false } : p)) }, 'a')).toBe(true);
     expect(seesWholeBoard({ ...fog, phase: 'finished' }, 'a')).toBe(true);
-    expect(seesWholeBoard(game({ a: 10 }), 'a')).toBe(true); // no fog
+    expect(seesWholeBoard(game({ a: 10 }), 'a')).toBe(true);
   });
 
   it('the message carries names, the anchor and both lines', () => {
@@ -116,7 +112,6 @@ describe('pacing and fog', () => {
   });
 });
 
-/** Run with the pop-ups on (they are off by default: owner, 2026-10-22). */
 function withReactions() {
   vi.stubEnv('RISK_REACTIONS', '1');
 }
@@ -150,7 +145,6 @@ describe('over the WebSocket', () => {
       const watcher = await listen();
       const ann = await listen(ta);
       const bob = await listen(b.token);
-      // A big move, as the room emits it after a commit (the detector itself is tested above).
       room.emit('big_move', bigMoveMessage(room.id, room.state, room.characterIds, { kind: 'sweep', attacker: a, victim: b.playerId, taken: 3, anchor: ids[0] }));
       await new Promise((r) => setTimeout(r, 200));
       expect(watcher.got.some((m) => m.type === 'big_move')).toBe(true);
@@ -171,7 +165,6 @@ describe('over the WebSocket', () => {
     room.stopBot();
     const seen: BigMoveMessage[] = [];
     room.on('big_move', (m: BigMoveMessage) => seen.push(m));
-    // Lay out a sure sweep: Ann on a big stack next to 3 of Bob's 4 single-army territories.
     const s = room.state;
     for (const t of ids) s.territories[t] = { owner: a, armies: 2 };
     const front = ids.find((t) => map.adjacency[t].filter((n) => n !== t).length >= 3)!;
@@ -182,7 +175,6 @@ describe('over the WebSocket', () => {
     s.currentPlayer = a;
     s.phase = 'attack';
     for (const p of s.players) p.armiesToPlace = 0;
-    // The tracker saw the turn start before this layout; restart its tally on this board.
     (room as unknown as { bigMoves: BigMoveTracker }).bigMoves.observe(s, [start(a)]);
     for (const t of targets) room.act(a, { type: 'attack', from: front, to: t, blitz: true, occupy: 'min' });
     room.act(a, { type: 'end_attack' });
@@ -229,7 +221,6 @@ describe('off by default (owner: they popped up too often)', () => {
 
       const seen: BigMoveMessage[] = [];
       room.on('big_move', (m: BigMoveMessage) => seen.push(m));
-      // The same sure sweep as above: no pop-up is made.
       const s = room.state;
       for (const t of ids) s.territories[t] = { owner: a, armies: 2 };
       const front = ids.find((t) => map.adjacency[t].filter((n) => n !== t).length >= 3)!;
@@ -246,7 +237,6 @@ describe('off by default (owner: they popped up too often)', () => {
       room.act(a, { type: 'end_turn' });
       room.stopBot();
       expect(seen).toHaveLength(0);
-      // Even a big_move emitted by hand is not forwarded to the socket.
       room.emit('big_move', bigMoveMessage(room.id, room.state, room.characterIds, { kind: 'sweep', attacker: a, victim: b, taken: 3, anchor: ids[0] }));
       await new Promise((r) => setTimeout(r, 150));
       expect(got.some((m) => m.type === 'big_move')).toBe(false);

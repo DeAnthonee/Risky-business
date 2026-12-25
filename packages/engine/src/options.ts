@@ -1,12 +1,3 @@
-/**
- * The single catalogue of game settings. Every consumer derives from it:
- * - the MCP tool schemas (packages/mcp/src/tools.ts) and the game_options tool,
- * - server-side parsing of options from HTTP/MCP (parseOptions),
- * - human/agent-readable summaries (describeOptions), and GET /api/options.
- *
- * Adding a setting: add it to GameOptions + DEFAULT_OPTIONS (types.ts), add a spec here (the compiler
- * enforces one spec per option), and add any map-dependent bound to validateOptions/optionLimits.
- */
 import { getMap, MAP_IDS, type MapDef } from './maps.js';
 import { ICE_DEFAULTS } from './ice.js';
 import { looksLikeGenId, parseGenId } from './procgen.js';
@@ -16,15 +7,12 @@ import { timerOf } from './timeout.js';
 import { DEFAULT_OPTIONS, RuleError, type GameOptions } from './types.js';
 
 interface BaseSpec {
-  /** Short human label, e.g. "Fog of war". */
   label: string;
-  /** What the setting does, written for agents choosing a value. */
   description: string;
 }
 export interface EnumSpec extends BaseSpec {
   kind: 'enum';
   values: readonly string[];
-  /** Short description per value. */
   valueLabels: Record<string, string>;
 }
 export interface BooleanSpec extends BaseSpec {
@@ -33,7 +21,6 @@ export interface BooleanSpec extends BaseSpec {
 export interface IntSpec extends BaseSpec {
   kind: 'int';
   min: number;
-  /** Upper bound on a given map. */
   max: (map: MapDef) => number;
 }
 export type OptionSpec = EnumSpec | BooleanSpec | IntSpec;
@@ -45,7 +32,6 @@ export const OPTION_SPECS: { [K in OptionKey]: OptionSpec } = {
     kind: 'enum',
     label: 'Map',
     values: MAP_IDS,
-    // Derived from the map data so a new map only needs registering in maps.ts.
     valueLabels: Object.fromEntries(
       MAP_IDS.map((id) => {
         const m = getMap(id);
@@ -235,14 +221,12 @@ export const OPTION_SPECS: { [K in OptionKey]: OptionSpec } = {
 
 export const OPTION_KEYS = Object.keys(OPTION_SPECS) as OptionKey[];
 
-/** Highest value an int option can take on any map (for static schemas). */
 export function globalMax(key: OptionKey): number {
   const spec = OPTION_SPECS[key];
   if (spec.kind !== 'int') throw new Error(`${key} is not an int option`);
   return Math.max(...MAP_IDS.map((id) => spec.max(getMap(id))));
 }
 
-/** An int option's upper bound when it is the same on every map, else null. */
 function fixedMax(key: OptionKey): number | null {
   const spec = OPTION_SPECS[key];
   if (spec.kind !== 'int') return null;
@@ -250,7 +234,6 @@ function fixedMax(key: OptionKey): number | null {
   return maxes.size === 1 ? [...maxes][0] : null;
 }
 
-/** Bounds of every int option on a given map. */
 export function optionLimits(mapId: string): Record<string, { min: number; max: number }> {
   const map = getMap(mapId);
   const out: Record<string, { min: number; max: number }> = {};
@@ -261,14 +244,11 @@ export function optionLimits(mapId: string): Record<string, { min: number; max: 
   return out;
 }
 
-/** JSON-friendly catalogue for GET /api/options and the game_options tool. */
 export function optionCatalogue() {
   return {
     defaults: DEFAULT_OPTIONS,
     options: OPTION_KEYS.map((key) => {
       const spec = OPTION_SPECS[key];
-      // Optional settings (stallFogLift, stallStorm, stallEnd, closing ice) are absent from DEFAULT_OPTIONS: their default
-      // is off (0), or the closing ice's own numbers.
       const optional: Record<string, unknown> = { closingIce: false, ...ICE_DEFAULTS };
       const base = { key, label: spec.label, kind: spec.kind, default: DEFAULT_OPTIONS[key] ?? optional[key] ?? 0, description: spec.description };
       if (spec.kind === 'enum') return { ...base, values: spec.values, valueLabels: spec.valueLabels };
@@ -285,11 +265,6 @@ function toBool(v: unknown): boolean | undefined {
   return undefined;
 }
 
-/**
- * Parse untrusted options (HTTP body, MCP input). Coerces "true"/"1" and numeric strings, and rejects
- * unknown keys and wrong types with one RuleError listing every problem, so a typo is never silently
- * ignored. Range checks that depend on the map happen later in validateOptions.
- */
 export function parseOptions(raw: unknown): Partial<GameOptions> {
   if (raw === undefined || raw === null) return {};
   if (typeof raw !== 'object' || Array.isArray(raw)) throw new RuleError('options must be an object');
@@ -310,11 +285,9 @@ export function parseOptions(raw: unknown): Partial<GameOptions> {
       const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
       if (typeof n !== 'number' || !Number.isInteger(n)) problems.push(`${key} must be a whole number`);
       else if (n < spec.min) problems.push(`${key} must be at least ${spec.min}`);
-      // A bound that is the same on every map is checked here; map-dependent ones in validateOptions.
       else if (fixedMax(key as OptionKey) !== null && n > fixedMax(key as OptionKey)!) problems.push(`${key} must be at most ${fixedMax(key as OptionKey)}`);
       else out[key] = n;
     } else if (key === 'map' && looksLikeGenId(value)) {
-      // A generated board: the id carries its seed and size (procgen.ts).
       try {
         parseGenId(value);
         out[key] = value;
@@ -330,7 +303,6 @@ export function parseOptions(raw: unknown): Partial<GameOptions> {
   return out as Partial<GameOptions>;
 }
 
-/** One line per setting, in plain words, for lobbies, agents and logs. */
 export function describeOptions(o: GameOptions, tradeCount = 0): string[] {
   const map = getMap(o.map);
   const lines = [

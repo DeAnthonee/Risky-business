@@ -36,7 +36,6 @@ describe('finalPlacements', () => {
     for (const id of ['a', 'b', 'c', 'd']) s = addPlayer(s, id, id, true);
     s = startGame(s).state;
     const ids = Object.keys(s.territories);
-    // a wins with 30 territories; b survives with the rest; c went out first (to a), then d (to b).
     ids.forEach((t, i) => (s.territories[t] = { owner: i < 30 ? 'a' : 'b', armies: i < 30 ? 2 : 1 }));
     const p = (id: string) => s.players.find((x) => x.id === id)!;
     p('c').alive = false;

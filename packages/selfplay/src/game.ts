@@ -27,11 +27,6 @@ export interface Seat {
   traits?: Partial<Traits>;
 }
 
-/**
- * A stage-focused game (positions.ts): the seats' own agents play a lead-in until `alive` real players are left, then
- * `agents` take the survivors' seats (stageSeats: in turn order from the player to move, rotated by `rotate`) and
- * only from then on are decisions recorded.
- */
 export interface StageConfig {
   alive: number;
   agents: Agent[];
@@ -41,20 +36,11 @@ export interface StageConfig {
 export interface GameConfig {
   seed: number;
   seats: Seat[];
-  /** Play a stage: lead-in by `seats`, recorded from the moment `stage.alive` players remain. */
   stage?: StageConfig;
-  /**
-   * Begin from this state (a StartPosition made ready by startState) instead of a new game. Its players must be
-   * s0..s{seats-1} (and the Neutral); `eliminated` lists the players already out, in order.
-   */
   start?: { state: GameState; eliminated: string[] };
-  /** Engine options; maxPlayers defaults to the number of seats. Defaults otherwise as on the live server. */
   options?: Partial<GameOptions>;
-  /** Stop after this many turns and call it a draw. Default 500. */
   maxTurns?: number;
-  /** Collect a DecisionRecord for every decision (with the outcome filled in). Default false. */
   record?: boolean;
-  /** What to do when an agent plays an illegal action: 'throw' (default) or 'surrender' that seat. */
   onIllegal?: 'throw' | 'surrender';
   id?: string;
 }
@@ -64,38 +50,25 @@ export interface GameResult {
   seed: number;
   map: string;
   agents: string[];
-  /** Winning seat, or null at the turn limit. */
   winner: number | null;
   reason: Outcome['reason'];
   turns: number;
   rounds: number;
   decisions: number;
-  /** Decision steps (decisions plus one per fortify, which is two steps); one log record each. */
   steps: number;
-  /** Seats in turn order. */
   turnOrder: number[];
-  /** Territories held per seat at the end. */
   territories: number[];
-  /** Per seat: final place (1 = first), players eliminated, leaderboard points (see Outcome.points). */
   placement: number[];
   kills: number[];
   points: number[];
-  /** Stage games: when the stage began (null: never, the game ended before), and each seat's agent from then on. */
   stage?: { turn: number; step: number; alive: number; agents: string[] } | null;
-  /** Illegal actions per seat (only non-zero with onIllegal: 'surrender'). */
   illegal: number[];
-  /** Decisions outside the discrete action space, per seat. */
   offList: number[];
   records?: DecisionRecord[];
 }
 
-/** Hard stop against an agent that never ends its turn. */
 const MAX_DECISIONS_PER_TURN = 2000;
 
-/**
- * Play one game to the end, headless: engine only, no server, no timers. Everything random (deal, dice, agents)
- * derives from `seed`, so the same config always produces the same game.
- */
 export function playGame(cfg: GameConfig): GameResult {
   const n = cfg.seats.length;
   const ids = cfg.seats.map((_, i) => `s${i}`);
@@ -127,7 +100,6 @@ export function playGame(cfg: GameConfig): GameResult {
   let turnDecisions = 0;
   let lastTurn = state.turnNumber;
   let reason: Outcome['reason'] = 'turn_limit';
-  /** Player ids in the order they were eliminated (for final placements). */
   const eliminationOrder: string[] = [...(cfg.start?.eliminated ?? [])];
 
   while (state.phase !== 'finished' && state.turnNumber < maxTurns) {

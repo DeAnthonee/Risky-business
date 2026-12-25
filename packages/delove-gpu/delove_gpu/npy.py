@@ -1,5 +1,3 @@
-"""Streaming .npy writer with the same file layout as packages/selfplay/src/npy.ts (format 1.0, 256-byte header
-patched with the row count on close), so arrays written here and by `export` are byte-comparable."""
 from __future__ import annotations
 
 import numpy as np

@@ -13,7 +13,6 @@ import { WIN_PATHS, type Plan, type WinPath } from './planned-bot.js';
 
 type ChatMsg = ChatResult['messages'][number];
 
-/** A validated plan plus the words that go with it. Ids only: names were resolved against the real board. */
 export interface CommanderPlan extends Plan {
   plan: string;
   note: string;
@@ -30,27 +29,18 @@ export interface CommanderPlan extends Plan {
   fortify: boolean | undefined;
   stallPressure: boolean | undefined;
   cardChance: number | undefined;
-  /** Armies to commit against `target` (from an active troop-commitment deal or commander override). */
   commitArmies?: number;
-  /** Explicit territories to place reinforcements on. */
   placeOn?: string[];
-  /** Explicit ordered attack route of territory ids. */
   route?: string[];
-  /** Explicit territory id to pull troops back to in the fortify phase. */
   fortifyTo?: string | null;
-  /** Stop attacking immediately once a focus/target continent bonus is secured/held and a card is earned. */
   stopAfterBonus?: boolean;
-  /** Stop attacking once all territories in an explicit route are conquered. */
   stopAfterRoute?: boolean;
-  /** Ids of active deals this seat deliberately breaks. */
   breakDeals: string[];
   skipCard: boolean;
   skipCardReason: string;
   winPath: WinPath | null;
   winPlan: string;
-  /** Optional fast diplomatic ping action sent by this player. */
   ping?: PingAction | null;
-  /** Turn number and round it was made on. */
   turn: number;
   round: number;
 }
@@ -59,29 +49,20 @@ export interface CommanderOptions {
   llm: Llm;
   seatName: string;
   playerId: PlayerId;
-  /** Persona + Strategy section of the character profile (already shortened), or null. */
   profile: string | null;
-  /** Text of RISK_LEARNINGS.md ("" when missing). */
   learnings: string;
   gameId: string;
-  /** Where the private log is mirrored (`<dir>/scouting/<name>-<GAMEID>.md`); null = memory only. */
   scoutingDir: string | null;
-  /** How long moves wait for a plan. Default 45 s. */
   timeoutMs?: number;
   log?: (line: string) => void;
-  /** This seat's deal ledger (shared with its diplomat). Default: a private one. */
   ledger?: DealLedger;
-  /** Whether this game is a knockout tournament table where only 1st place moves on. */
   isTournament?: boolean;
 }
 
-/** Token budget of a normal turn reply (terse JSON) and of the capitals-phase reply. */
 export const TURN_MAX_TOKENS = 300;
 export const CAPITAL_MAX_TOKENS = 400;
 
-/** Turns without a conquest after which good-neighbor pacts dissolve (a stalemate breaker). */
 export const STALL_BREAK = 4;
-/** Rounds an agreed joint attack keeps the partners off each other's attack lists (unless it ends sooner). */
 export const JOINT_ROUNDS = 3;
 
 export const LEARNINGS_CHARS = 10_000;
@@ -89,13 +70,6 @@ const LOG_TAIL_CHARS = 1_500;
 const CHAT_KEPT = 25;
 const MAX_TEXT = 400;
 
-/**
- * Shorten the shared learnings to fit the prompt.
- * When game options are provided, drops irrelevant game mode sections (e.g. non-fog when fog is active,
- * fixed when progressive is active, capitals when capitals is disabled).
- * Over the limit, tool tips/game logs go first, then excess middle text is condensed while preserving
- * foundational mechanics and tactical findings.
- */
 export function condenseLearnings(
   text: string,
   optionsOrMax?: number | Partial<GameOptions> | null,
@@ -107,7 +81,6 @@ export function condenseLearnings(
   let t = text.trim();
   if (!t) return '';
 
-  // Always drop tool tips and raw game logs
   t = t.replace(/^## (Tool tips|Game log)[^\n]*\n[\s\S]*?(?=^## |(?![\s\S]))/gim, '').trim();
 
   if (opts) {
@@ -126,11 +99,9 @@ export function condenseLearnings(
       }
       const header = headerMatch[1];
 
-      // Fog filtering
       if (fog === true && /Non-Fog/i.test(header)) continue;
       if (fog === false && !/Non-Fog/i.test(header) && (/Fog of War/i.test(header) || /Concealed Armies/i.test(header) || /Fog Bounty Trap/i.test(header))) continue;
 
-      // Cards filtering
       if (cards === 'fixed') {
         if (/Progressive Cards|Exponential Cards|Progressive Trade Surge/i.test(header)) continue;
       } else if (cards === 'progressive') {
@@ -139,7 +110,6 @@ export function condenseLearnings(
         if (/Fixed Cards|Progressive Cards/i.test(header)) continue;
       }
 
-      // Capitals filtering
       if (caps === false && (/Capitals Conquest/i.test(header) || /Multi-Capital Defense/i.test(header) || /Doorway Capitals vs\. Pocket/i.test(header))) continue;
 
       kept.push(s);
@@ -155,7 +125,6 @@ export function condenseLearnings(
   return `${t.slice(0, head).trimEnd()}${gap}${t.slice(-tail).trimStart()}`;
 }
 
-/** Persona and Strategy of a character profile, shortened for a prompt. */
 export function profileExcerpt(markdown: string | null, max = 3500): string | null {
   if (!markdown) return null;
   const parts = markdown.split(/^(?=## )/m);
@@ -164,11 +133,8 @@ export function profileExcerpt(markdown: string | null, max = 3500): string | nu
   return text.slice(0, max);
 }
 
-// ---------- parsing ----------
-
 const lower = (s: string) => s.trim().toLowerCase();
 
-/** Resolve "[id]", a bare id or a name (any case) against a table; undefined when nothing matches. */
 function resolve(raw: unknown, table: { id: string; name: string }[]): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const bracket = /\[([^\]]+)\]/.exec(raw);
@@ -187,11 +153,6 @@ const clampNum = (v: unknown, lo: number, hi: number): number | undefined => {
 
 const clip = (v: unknown, max = MAX_TEXT) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, max) : '');
 
-/**
- * Turn a model reply into a plan, or null when it is not JSON at all. Every name or id is checked against the
- * map and the players; unknown ones become null / are dropped. Numbers are clamped. `capital` must be one of
- * the capital choices on offer.
- */
 export function parsePlanReply(raw: string, view: GameView, me: PlayerId): CommanderPlan | null {
   const obj = extractJsonObject(raw);
   if (!obj) return null;
@@ -216,7 +177,6 @@ export function parsePlanReply(raw: string, view: GameView, me: PlayerId): Comma
   const bool = (v: unknown) => (typeof v === 'boolean' ? v : v === 'true' ? true : v === 'false' ? false : undefined);
   const skipCardReason = clip(obj.skipCardReason, 200);
   let winPath = WIN_PATHS.find((w) => w === lower(typeof obj.winPath === 'string' ? obj.winPath : '')) ?? null;
-  // "hopeless" needs a player to go all-in on.
   if (winPath === 'hopeless' && !target) winPath = null;
 
   let ping: PingAction | null | undefined = undefined;
@@ -250,27 +210,24 @@ export function parsePlanReply(raw: string, view: GameView, me: PlayerId): Comma
       if (rawPing.to !== undefined && rawPing.to !== null) {
         const resTo = resolve(rawPing.to, players);
         const toPlayer = view.players.find((p) => p.id === resTo);
-        // CRITICAL RULE: NEVER send whispers to model players or Zergs!
         if (toPlayer && !isModelName(toPlayer.name) && !isZergName(toPlayer.name)) {
           pingTo = toPlayer.name;
         } else {
           pingTo = undefined;
         }
       } else {
-        pingTo = null; // all-chat
+        pingTo = null;
       }
 
-      // Safety check: a player can NEVER ask a target to attack themselves!
       if (matchedType === 'attack') {
         if (!pingTarget && pingTo) {
           pingTarget = pingTo;
-          pingTo = null; // Broadcast war declaration to all-chat
+          pingTo = null;
         } else if (pingTarget && pingTo && pingTarget.toLowerCase() === pingTo.toLowerCase()) {
-          pingTo = null; // Broadcast war declaration to all-chat
+          pingTo = null;
         }
       }
 
-      // Emotes (taunt, camaraderie, anger) or attack calls targeting a model convert to all-chat
       if (pingTo === undefined) {
         if (matchedType === 'attack' && pingTarget) {
           pingTo = null;
@@ -311,7 +268,6 @@ export function parsePlanReply(raw: string, view: GameView, me: PlayerId): Comma
     ...(bool(obj.stopAfterBonus) !== undefined ? { stopAfterBonus: bool(obj.stopAfterBonus) } : {}),
     ...(bool(obj.stopAfterRoute) !== undefined ? { stopAfterRoute: bool(obj.stopAfterRoute) } : {}),
     breakDeals: [...new Set((Array.isArray(obj.breakDeals) ? obj.breakDeals : typeof obj.breakDeals === 'string' ? [obj.breakDeals] : []).map((x) => clip(x, 20)).filter(Boolean))].slice(0, 5),
-    // Skipping the card needs a stated reason.
     skipCard: bool(obj.skipCard) === true && skipCardReason.length > 0,
     skipCardReason: bool(obj.skipCard) === true ? skipCardReason : '',
     winPath,
@@ -322,7 +278,6 @@ export function parsePlanReply(raw: string, view: GameView, me: PlayerId): Comma
   };
 }
 
-/** Living non-model players who share an immediate border with me. */
 export function getBorderNeighbors(view: GameView, me: PlayerId): { id: PlayerId; name: string }[] {
   const map = getMap(view.options.map);
   const myTerrs = new Set(map.territoryIds.filter((t) => view.territories[t]?.owner === me));
@@ -347,7 +302,6 @@ export function getContinentIncome(view: GameView, map: MapDef, playerId: Player
   return bonus;
 }
 
-/** Check whether two distinct continents share at least one adjacent border on the map. */
 export function areContinentsAdjacent(map: MapDef, c1: string, c2: string): boolean {
   if (c1 === c2) return false;
   const cont1 = map.continentById[c1];
@@ -371,13 +325,6 @@ export interface TargetContinent {
   score: number;
 }
 
-/**
- * Determine a player's primary target continent bonus on the board:
- * 1. An explicit focus continent from their plan, OR
- * 2. A continent they already hold (defending their bonus), OR
- * 3. The continent where they hold the strongest position / highest completion share.
- * Players only pursue one bonus at a time.
- */
 export function getPrimaryTargetContinent(
   view: GameView,
   map: MapDef,
@@ -447,16 +394,6 @@ export interface GoodNeighborEvaluation {
   verdict: string;
 }
 
-/**
- * Evaluate whether establishing a Good Neighbor / neutral border pact with an adjacent neighbor
- * is strategically beneficial or dangerous:
- * 1. ADJACENT TARGET BONUSES: Both players must be pursuing continent bonuses right next to each other!
- *    If their bonuses are far away or not adjacent, a neutral border makes zero strategic sense.
- * 2. Divergent routes ("conquer in opposite directions"): do they have external exits facing away from you?
- *    If they are in a cul-de-sac with nowhere else to go, they will inevitably march into you.
- * 3. Parity & bonus disparity: are you both relatively equal? Letting them hold a huge bonus while you hold little is suicide.
- * 4. Contested continent: do they occupy a territory inside a continent you are trying to secure?
- */
 export function evaluateGoodNeighbor(
   view: GameView,
   meId: PlayerId,
@@ -469,7 +406,6 @@ export function evaluateGoodNeighbor(
   const neighborPlayer = view.players.find((p) => p.id === neighborId);
   const neighborName = neighborPlayer?.name ?? neighborId;
 
-  // 1. Determine target continent bonuses: both players must be pursuing adjacent bonuses
   const myTargetCont = getPrimaryTargetContinent(view, map, meId, myFocusContinent);
   const theirTargetCont = getPrimaryTargetContinent(view, map, neighborId);
 
@@ -530,7 +466,6 @@ export function evaluateGoodNeighbor(
   let score = 50;
   const reasons: string[] = [];
 
-  // Check 1: Target Bonuses MUST be adjacent and non-conflicting
   if (!myTargetCont || !theirTargetCont) {
     score -= 100;
     reasons.push('no clear target continent bonus identified for both players');
@@ -541,7 +476,6 @@ export function evaluateGoodNeighbor(
     score -= 100;
     reasons.push(`target bonuses are not adjacent (your ${myTargetCont.name} vs ${neighborName}'s ${theirTargetCont.name})`);
   } else {
-    // They are adjacent! Does our shared border touch these target continents?
     const myTargetTerrs = new Set(map.continentById[myTargetCont.id]?.territories ?? []);
     const theirTargetTerrs = new Set(map.continentById[theirTargetCont.id]?.territories ?? []);
     const touchesTargetFrontier = myTerrs.some((t) =>
@@ -633,11 +567,8 @@ export function evaluateGoodNeighbor(
   };
 }
 
-// ---------- the commander ----------
-
 const SCHEMA = `{"winPath": "diplomacy"|"bonuses"|"cards"|"capitals"|"kills"|"hopeless", "winPlan": string, "plan": string, "focus": string|null, "target": string|null, "avoid": string[], "aggression": number, "ping": {"type":"attack"|"alliance"|"taunt"|"good_neighbor"|"agree"|"decline"|"camaraderie"|"anger", "target":string|null, "to":string|null}|null, "note": string}`;
 
-/** Optional knobs the commander may add to its JSON; each line says what it does and the default. */
 const KNOBS = [
   '- ping (object or null, e.g. {"type":"attack","target":"Tryndamere","to":"Lux"} or {"type":"alliance","to":"Ahri"} or {"type":"taunt","to":null} or {"type":"good_neighbor","to":"Leona"} or {"type":"agree","to":"Jinx"} or {"type":"decline","to":"Jinx"}): fast diplomatic ping. TYPES: "attack" (call a joint attack on a rival to break stalemates or gang up 2v1), "alliance" (propose an offensive or defensive partnership), "taunt" (psychological trash talk to mock stalled rivals, bait attacks, or express character persona), "good_neighbor" (neutral border pact: propose to adjacent border neighbors next to you to secure your shared frontier. Recipients only accept if their target continental bonus borders yours), "camaraderie"/"anger" (emotes), "agree"/"decline" (reply to incoming proposal). RULES: (1) Maximum ONCE every 4 turns, UNLESS replying directly to an incoming proposal on your next turn. (2) NEVER decline or reply to taunts/emotes. (3) "Silence is a rejection": if an offer is ignored on the next turn, it expires. (4) Set ping to null if cooldown has not elapsed or no ping needed.',
   '- placeOn (territory id or array of territory ids, e.g. ["brazil"] or ["brazil", "egypt"]): explicitly choose which of your territories receive your reinforcement troops this turn. Deploying a single spearhead is ideal for breaking fortified borders, but multi-pronged drafting across 2-3 territories is recommended when an elimination target has spread holdings requiring simultaneous attacks in 2-3 directions. Leave out to let the tactical chooser fund your campaign/front automatically.',
@@ -658,12 +589,10 @@ const KNOBS = [
   '- stopAfterRoute (true/false): stop attacking once all territories in your explicit route are conquered, rather than falling through to generic attacks. Default true. (Ignored in 1v1).',
 ];
 
-/** One seat's strategist: a single model call per own turn sets the plan the move chooser follows. */
 export class Commander {
   private gameMemory: (view: GameView) => string = () => '';
   setGameMemory(provider: (view: GameView) => string) { this.gameMemory=provider; }
   private intel: (view: GameView) => SeatIntel | undefined = () => undefined;
-  /** The seat's game memory reads (recent attackers, fog estimates) for the board facts. */
   setIntel(provider: (view: GameView) => SeatIntel) { this.intel = provider; }
   private getStall: () => number = () => 0;
   setStall(provider: () => number) { this.getStall = provider; }
@@ -681,16 +610,13 @@ export class Commander {
   private lastView: GameView | null = null;
   readonly ledger: DealLedger;
 
-  // Diplomatic ping and chat rate limiting
   private ownTurns = 0;
   private lastPingOwnTurn = -999;
   private lastPingToRecipient = new Map<string, number>();
   private lastPingTypeSentTo = new Map<string, PingType>();
   private pendingProposals = new Map<string, { from: string; type: PingType; target?: string; turnReceived: number }>();
   private activeGoodNeighbors = new Set<string>();
-  /** Joint attacks agreed with another seat: partner (lowercase) -> partner, target and last round. */
   private jointAttacks = new Map<string, { partner: string; target: string; untilRound: number }>();
-  /** Our last attack call (target name and own turn), to match an agree that answers it. */
   private lastAttackPing: { target: string; turn: number } | null = null;
 
   constructor(o: CommanderOptions) {
@@ -704,19 +630,12 @@ export class Commander {
     };
   }
 
-  /**
-   * Default suggestions from active deals: truces suggest avoiding the other party, borders suggest leaving
-   * their listed territories alone, and a started joint attack suggests its target and remaining troop commitment.
-   * The commander's explicit target, route, or focus always overrides these suggestions.
-   */
-  /** Start (or renew) a joint attack with `partner` on `target`: partners avoid each other until it ends. */
   private startJoint(partner: string, target: string) {
     const until = (this.lastView?.round ?? 0) + JOINT_ROUNDS;
     this.jointAttacks.set(partner.toLowerCase(), { partner, target, untilRound: until });
     this.o.log?.(`${this.o.seatName}: joint attack with ${partner} on ${target} until round ${until}`);
   }
 
-  /** Active joint attacks, for the prompt. */
   private jointText(): string {
     if (!this.jointAttacks.size) return 'Active joint attacks: none';
     return `Active joint attacks (partners you do not attack): ${[...this.jointAttacks.values()].map((j) => `${j.partner} vs ${j.target} until round ${j.untilRound}`).join('; ')}. A joint attack ends when its target falls, its round passes, either side attacks the other, or you set the partner as your target (that ends it on purpose).`;
@@ -736,7 +655,6 @@ export class Commander {
         const theirs = Object.entries(d.territories ?? {}).find(([who]) => who.toLowerCase() === other.toLowerCase())?.[1] ?? [];
         out.noAttack.push(...theirs);
       } else if (d.kind === 'joint_attack' && (d.startRound ?? 0) <= this.ledger.round) {
-        // Partners in an accepted joint attack do not attack each other while it runs.
         const partnerId = idOf(other);
         if (partnerId && !out.avoid.includes(partnerId)) out.avoid.push(partnerId);
         const id = d.target ? idOf(d.target) : undefined;
@@ -758,8 +676,6 @@ export class Commander {
       }
     }
     const livingCount = view.players.filter((p) => p.alive && !p.isNeutral).length;
-    // In a 3-man endgame (or fewer), neutral border pacts are dissolved to avoid total stalemate! The same happens
-    // after STALL_BREAK turns without a conquest: pacts on every border would otherwise freeze the table for good.
     if ((livingCount <= 3 || this.getStall() >= STALL_BREAK) && this.activeGoodNeighbors.size > 0) {
       this.o.log?.(`${this.o.seatName}: good neighbor pacts dissolved (${livingCount <= 3 ? '3 or fewer players left' : 'stalemate'})`);
       this.activeGoodNeighbors.clear();
@@ -782,7 +698,6 @@ export class Commander {
     return out;
   }
 
-  /** The plan the move chooser should follow now: the commander's explicit choices take priority, with active deals filling in as defaults. */
   currentPlan(): Plan | null {
     const fx = this.dealEffects();
     if (!this.plan && fx.avoid.length === 0 && fx.noAttack.length === 0 && !fx.target) return null;
@@ -817,13 +732,11 @@ export class Commander {
     };
   }
 
-  /** The ledger for prompts: the round, the seat's deals, and (without fog of war) a reality check on commitments and weak allies. */
   dealsText(view?: GameView): string {
     const check = view ? this.ledger.realityCheck(view, this.chat) : '';
     return `Current round: ${this.ledger.round}.\nYour deals:\n${this.ledger.summary()}${check ? `\n${check}` : ''}`;
   }
 
-  /** The plan in words, for the diplomat (never posted verbatim). */
   planText(view?: GameView): string | null {
     const p = this.plan;
     if (!p) return null;
@@ -839,7 +752,6 @@ export class Commander {
     return [...this.entries];
   }
 
-  /** The seat's latest notes, newest last, cut to about 1.5k characters on a line boundary. */
   logTail(max = LOG_TAIL_CHARS): string {
     let out = '';
     for (let i = this.entries.length - 1; i >= 0; i--) {
@@ -850,7 +762,6 @@ export class Commander {
     return out;
   }
 
-  /** Track who takes our territory: they hit us, so an agreement not to attack them is off. */
   observe(view: GameView) {
     const me = this.o.playerId;
     this.lastView = view;
@@ -879,17 +790,11 @@ export class Commander {
       this.seen.add(m.id);
       this.chat.push(m);
 
-      // Track incoming proposals directed to us from other players
       if (!m.spectator && m.name && m.name.toLowerCase() !== this.o.seatName.toLowerCase() && !isModelName(m.name)) {
         const parsed = parsePing(m.message, m.name, m.to !== undefined);
         if (parsed) {
           const isForMe = m.to === undefined || m.to === this.o.playerId || (m.toName && m.toName.toLowerCase() === this.o.seatName.toLowerCase());
-          // Only genuine proposals (good_neighbor, alliance, or targeted joint attack) can be replied to!
-          // NEVER treat taunts, camaraderie, anger, agree, or decline as proposals!
           if (isForMe && (parsed.type === 'good_neighbor' || parsed.type === 'alliance' || (parsed.type === 'attack' && parsed.target && parsed.target.toLowerCase() !== this.o.seatName.toLowerCase()))) {
-            // Check if WE recently sent them the exact same proposal!
-            // E.g., if we recently proposed good_neighbor to them, and they also propose good_neighbor to us:
-            // This is an automatic bilateral mutual handshake!
             const lastSentTo = this.lastPingToRecipient.get(m.name.toLowerCase());
             const lastType = this.lastPingTypeSentTo.get(m.name.toLowerCase());
             if (lastSentTo !== undefined && this.ownTurns - lastSentTo <= 2 && lastType === parsed.type) {
@@ -906,7 +811,6 @@ export class Commander {
               });
             }
           } else if (parsed.type === 'agree') {
-            // If they agreed to our recent proposal, establish active Good Neighbor pact
             const lastSentTo = this.lastPingToRecipient.get(m.name.toLowerCase());
             const lastType = this.lastPingTypeSentTo.get(m.name.toLowerCase());
             if (lastSentTo !== undefined && this.ownTurns - lastSentTo <= 2) {
@@ -916,7 +820,6 @@ export class Commander {
             } else if (parsed.target === 'good neighbor') {
               this.activeGoodNeighbors.add(m.name.toLowerCase());
             }
-            // They agreed to our recent attack call ("agree: attack X"): a joint attack on X.
             const agreedTarget = /^attack\s+(.+)$/i.exec(parsed.target ?? '')?.[1]?.trim();
             if (agreedTarget && this.lastAttackPing && this.ownTurns - this.lastAttackPing.turn <= 2 && this.lastAttackPing.target.toLowerCase() === agreedTarget.toLowerCase()) {
               this.startJoint(m.name, agreedTarget);
@@ -929,7 +832,6 @@ export class Commander {
     if (this.seen.size > 500) this.seen = new Set(this.chat.map((m) => m.id));
   }
 
-  /** Once per own turn (at the reinforce phase): ask for a plan. Resolves with the plan in force afterwards. */
   async planFor(view: GameView): Promise<Plan | null> {
     this.lastView = view;
     this.ledger.sync(view);
@@ -937,8 +839,6 @@ export class Commander {
     this.planTurn = view.turnNumber;
     this.ownTurns++;
 
-    // "Silence is a rejection": expire any proposals received before our previous turn.
-    // A player only has until their immediate next turn to reply.
     for (const [senderKey, prop] of this.pendingProposals.entries()) {
       if (this.ownTurns - prop.turnReceived > 1) {
         this.pendingProposals.delete(senderKey);
@@ -950,13 +850,11 @@ export class Commander {
     return this.currentPlan();
   }
 
-  /** Returns any pending diplomatic ping action for this turn, clearing it so it sends once. */
   popPing(): PingAction | null {
     if (!this.plan?.ping) return null;
     const p = this.plan.ping;
     this.plan.ping = null;
 
-    // Record that we sent a ping this turn
     this.lastPingOwnTurn = this.ownTurns;
     if (p.type === 'attack' && p.target) this.lastAttackPing = { target: p.target, turn: this.ownTurns };
     if (p.to) {
@@ -968,7 +866,6 @@ export class Commander {
     return p;
   }
 
-  /** At the capitals phase: pick from the legal choices. Null when the model fails (the bot's own pick is used). */
   async chooseCapital(view: GameView): Promise<string | null> {
     if (this.capitalAsked || !view.legal || view.legal.capitalChoices.length === 0) return this.plan?.capital ?? null;
     this.capitalAsked = true;
@@ -1002,18 +899,11 @@ export class Commander {
       if (d) p.note = `${p.note ? `${p.note} ` : ''}Broke ${d.id} (${this.ledger.describe(d)}).`.trim();
     }
 
-    // Setting a joint-attack partner as the target ends that joint attack on purpose.
     if (p.target) {
       const tname = view.players.find((x) => x.id === p.target)?.name?.toLowerCase();
       if (tname && this.jointAttacks.delete(tname)) this.o.log?.(`${this.o.seatName}: ended the joint attack with ${view.players.find((x) => x.id === p.target)?.name} (now targeting them)`);
     }
 
-    // Nobody is spared for free: the model's own "avoid" list keeps only players something backs (an active truce,
-    // a coalition partner, a good-neighbor pact). Live games showed models avoiding rivals every turn with no deal
-    // at all, which the move chooser treats as "never attack" and froze whole borders. Agreements made below this
-    // point (accepted pings, the Zerg rule) still add to it.
-    // Holding back can be a real decision too, when it is geographic: the plan fights on another front (its target
-    // or focus is elsewhere), so this border stays quiet on purpose. A natural enemy's border is never that.
     const backed = new Set(this.dealEffects().avoid);
     const nm = (id: string) => view.players.find((x) => x.id === id)?.name ?? id;
     const kept: string[] = [];
@@ -1031,7 +921,6 @@ export class Commander {
       this.o.log?.(`${this.o.seatName}: avoid list dropped ${dropped.map(nm).join(', ')} (no deal or pact, and no other front to fight on)`);
     }
 
-    // When Zergs are on the map, LLMs must not attack each other:
     const hasZergs = view.players.some((x) => x.alive && !x.isNeutral && isZergName(x.name));
     if (hasZergs) {
       const fellowLLMs = view.players.filter((x) => x.alive && !x.isNeutral && x.id !== this.o.playerId && !isModelName(x.name));
@@ -1043,14 +932,12 @@ export class Commander {
       }
     }
 
-    // Diplomatic ping validation and strict 4-turn rate limiting:
     const modelGavePing = !!p.ping;
     if (p.ping) {
       const pingType = p.ping.type;
       const targetName = p.ping.target?.trim() || null;
       let toName = p.ping.to?.trim() || null;
 
-      // 1. Safety check: never ask a target to attack themselves!
       if (pingType === 'attack') {
         if (!targetName && toName) {
           p.ping.target = toName;
@@ -1060,20 +947,15 @@ export class Commander {
         }
       }
 
-      // 2. Never whisper to model players (DeLOVE or Zergs)
       if (p.ping.to && isModelName(p.ping.to)) {
         if (pingType === 'attack') {
           if (!p.ping.target) p.ping.target = p.ping.to;
-          p.ping.to = null; // broadcast to all-chat
+          p.ping.to = null;
         } else {
           p.ping = null;
         }
       }
 
-      // 2b. Validate good_neighbor proposal viability:
-      // A player can request Good Neighbor from an adjacent border neighbor next to them,
-      // without knowing if the recipient wants an adjacent bonus or not (which will be denied if non-adjacent).
-      // However, we prevent requests across non-bordering rivals, in 3-man stalemates, or against attack targets/cul-de-sacs.
       if (p.ping && p.ping.type === 'good_neighbor') {
         const recipientKey = p.ping.to?.toLowerCase();
         const validId = recipientKey ? idOf(recipientKey) : undefined;
@@ -1087,7 +969,6 @@ export class Commander {
           if (!isBorderNeighbor || livingNonNeutral.length <= 3 || isTarget) {
             p.ping = null;
           } else {
-            // Cul-de-sac check: never propose to someone trapped with nowhere else to go
             const map = getMap(view.options.map);
             const theirTerrs = map.territoryIds.filter((t) => view.territories[t]?.owner === validId);
             const exitsToOthers = theirTerrs.some((t) =>
@@ -1103,9 +984,6 @@ export class Commander {
         }
       }
 
-      // 3. Validate agree / decline:
-      // A player can ONLY agree or decline if there is an active proposal from that player!
-      // This strictly prevents declining a taunt, declining an emote, or declining out of nowhere.
       if (p.ping && (p.ping.type === 'agree' || p.ping.type === 'decline')) {
         const recipientKey = p.ping.to?.toLowerCase();
         let validRecipient: string | null = null;
@@ -1116,7 +994,6 @@ export class Commander {
         }
 
         if (!validRecipient) {
-          // No active proposal exists to agree or decline!
           p.ping = null;
         } else {
           p.ping.to = validRecipient;
@@ -1126,7 +1003,6 @@ export class Commander {
             if (proposal?.type === 'good_neighbor' && validId) {
               const evalRes = evaluateGoodNeighbor(view, this.o.playerId, validId, p.focus);
               if (!evalRes.isBeneficial) {
-                // Incoming good_neighbor is an unviable trap: silence is a rejection
                 p.ping = null;
               } else {
                 p.ping.target = 'good neighbor';
@@ -1149,19 +1025,15 @@ export class Commander {
         }
       }
 
-      // 4. Rate limiting: strictly enforce once per 4 turns unless replying to an active proposal on next turn
       if (p.ping) {
         const isReply = (p.ping.type === 'agree' || p.ping.type === 'decline') &&
                         p.ping.to &&
                         this.pendingProposals.has(p.ping.to.toLowerCase());
 
         if (!isReply) {
-          // Unsolicited ping (alliance, good_neighbor, attack, taunt, camaraderie, anger)
-          // Global cooldown: maximum once every 4 of our own turns
           if (this.ownTurns - this.lastPingOwnTurn < 4) {
             p.ping = null;
           } else if (p.ping.to) {
-            // Per-recipient cooldown: silence is a rejection, wait at least 4 turns before pinging that player again
             const lastToTurn = this.lastPingToRecipient.get(p.ping.to.toLowerCase()) ?? -999;
             if (this.ownTurns - lastToTurn < 4) {
               p.ping = null;
@@ -1171,16 +1043,11 @@ export class Commander {
       }
     }
 
-    // Autonomous diplomacy. It used to run only when the model left the ping field out, but the schema asks for a
-    // ping (or null) every turn, so proposals were never answered and good-neighbor pacts never offered. It now runs
-    // whenever the model gave no usable ping, and a reply to a pending proposal (which expires after one turn) also
-    // takes the place of an unsolicited ping from the model.
     const isReplyPing = !!p.ping && (p.ping.type === 'agree' || p.ping.type === 'decline');
     if (!p.ping || (this.pendingProposals.size > 0 && !isReplyPing)) {
       const livingZergs = view.players.filter((x) => x.alive && !x.isNeutral && isZergName(x.name));
       const otherLLMs = view.players.filter((x) => x.alive && !x.isNeutral && x.id !== this.o.playerId && !isModelName(x.name));
       if (otherLLMs.length > 0) {
-        // Priority 1: If there is an unhandled proposal from an LLM, reply agree if strategically aligned!
         for (const [senderKey, prop] of this.pendingProposals.entries()) {
           const senderLLM = otherLLMs.find((x) => x.name.toLowerCase() === senderKey);
           if (senderLLM) {
@@ -1188,20 +1055,17 @@ export class Commander {
             const isTarget = p.target && (p.target.toLowerCase() === senderLLM.id.toLowerCase() || p.target.toLowerCase() === senderLLM.name.toLowerCase());
             let shouldAgree = false;
             if (livingZergs.length > 0) {
-              // Anti-Zerg absolute mandate: Always accept coalitions and truces from fellow non-Zergs!
               shouldAgree = true;
             } else if (prop.type === 'good_neighbor') {
               const evalRes = evaluateGoodNeighbor(view, this.o.playerId, senderLLM.id, p.focus);
               shouldAgree = evalRes.isBeneficial && !isTarget;
             } else if (prop.type === 'attack') {
-              // They called a joint attack! In a tournament or when facing a runaway leader, agree to coalition
-              // even if we previously targeted the sender (prisoner's dilemma breaker):
               if (prop.target) {
                 const targetP = view.players.find((x) => x.name.toLowerCase() === prop.target!.toLowerCase() || x.id === prop.target);
                 const targetArmies = targetP ? Object.values(view.territories).filter((t) => t.owner === targetP.id).reduce((s, t) => s + (t.armies ?? 0), 0) : 0;
                 const myArmies = Object.values(view.territories).filter((t) => t.owner === this.o.playerId).reduce((s, t) => s + (t.armies ?? 0), 0);
                 if (this.o.isTournament || targetArmies >= myArmies * 1.15 || targetArmies >= 25) {
-                  shouldAgree = true; // Unite against the threat/leader!
+                  shouldAgree = true;
                 } else {
                   shouldAgree = !isTarget;
                 }
@@ -1225,7 +1089,6 @@ export class Commander {
                 const targetPlayer = view.players.find((x) => x.name.toLowerCase() === prop.target!.toLowerCase() || x.id === prop.target);
                 if (targetPlayer) {
                   p.target = targetPlayer.id;
-                  // Cease hostilities against coalition partner:
                   p.avoid = p.avoid.filter((a) => a !== targetPlayer.id);
                 }
               }
@@ -1235,8 +1098,6 @@ export class Commander {
           }
         }
 
-        // Priority 2: Proactive ping, only when the model chose none. A model ping the checks above rejected stays
-        // silent (no random stand-in), and a model ping that passed keeps priority.
         const pingCooldown = livingZergs.length > 0 ? 2 : 4;
         if (!p.ping && !modelGavePing && this.ownTurns - this.lastPingOwnTurn >= pingCooldown) {
           const livingPlayers = view.players.filter((x) => x.alive && !x.isNeutral);
@@ -1244,7 +1105,6 @@ export class Commander {
           const isAggressive = /shaco|draven|jinx|tryndamere|zed|kled|aatrox|gangplank|sett/i.test(this.o.seatName);
 
           if (livingZergs.length > 0) {
-            // Anti-Zerg teamup: ALWAYS propose joint attack against the Zerg to our fellow non-Zerg!
             const targetZerg = livingZergs.find((z) => z.id === p.target) ?? livingZergs[0];
             const partnerLLM = otherLLMs[0];
             if (targetZerg && partnerLLM) {
@@ -1255,8 +1115,6 @@ export class Commander {
               };
             }
           } else if (isStalemateOr3Man) {
-            // In 3-man endgame or severe stalemate: NEVER play good neighbor with everyone!
-            // Team up 2v1 on the leader or target, or occasionally taunt to break the stalemate!
             const targetPlayer = p.target
               ? view.players.find((x) => x.id === p.target || x.name.toLowerCase() === p.target?.toLowerCase())
               : otherLLMs.slice().sort((a, b) => (b.armyCount ?? 0) - (a.armyCount ?? 0))[0];
@@ -1265,14 +1123,12 @@ export class Commander {
 
             const roll = Math.random();
             if (targetPlayer && partnerLLM && roll < 0.50) {
-              // 50% Call for joint attack on target!
               p.ping = {
                 type: 'attack',
                 target: targetPlayer.name,
                 to: partnerLLM.name,
               };
             } else if (partnerLLM && roll < 0.85) {
-              // 35% Alliance proposal to partner
               const lastTo = this.lastPingToRecipient.get(partnerLLM.name.toLowerCase()) ?? -999;
               if (this.ownTurns - lastTo >= 4) {
                 p.ping = {
@@ -1281,14 +1137,12 @@ export class Commander {
                 };
               }
             } else if (targetPlayer && roll < 0.95) {
-              // 10% Taunt to mock the target
               p.ping = {
                 type: 'taunt',
                 to: targetPlayer.name,
               };
             }
           } else {
-            // 4+ players alive: balanced diplomacy, silence by default
             const borderNeighbors = getBorderNeighbors(view, this.o.playerId);
             const nonTargetNeighbors = borderNeighbors.filter((n) => n.id !== p.target && n.name.toLowerCase() !== p.target?.toLowerCase());
 
@@ -1297,13 +1151,11 @@ export class Commander {
               return this.ownTurns - lastTo >= 4 && !this.activeGoodNeighbors.has(n.name.toLowerCase());
             });
 
-            // Priority 1: A neighbor whose target bonus is adjacent and safe
             let eligibleNeighbor = candidateNeighbors.find((n) => {
               const evalRes = evaluateGoodNeighbor(view, this.o.playerId, n.id, p.focus);
               return evalRes.isBeneficial;
             });
 
-            // Priority 2: Any safe border neighbor next to us (not cul-de-sac trap or runaway giant)
             if (!eligibleNeighbor) {
               eligibleNeighbor = candidateNeighbors.find((n) => {
                 const evalRes = evaluateGoodNeighbor(view, this.o.playerId, n.id, p.focus);
@@ -1311,7 +1163,6 @@ export class Commander {
               });
             }
 
-            // Priority 3: Any border neighbor who is not a cul-de-sac bottlenecked into us
             if (!eligibleNeighbor) {
               eligibleNeighbor = candidateNeighbors.find((n) => {
                 const evalRes = evaluateGoodNeighbor(view, this.o.playerId, n.id, p.focus);
@@ -1320,13 +1171,6 @@ export class Commander {
             }
 
             const roll = Math.random();
-            // Roll distribution:
-            // 0.00 - 0.40 (40%): Good Neighbor proposal if an eligible border neighbor exists
-            // 0.40 - 0.70 (30%): Joint attack call if target exists
-            // 0.70 - 0.85 (15%): Alliance proposal to a non-target LLM
-            // 0.85 - 0.95 (10%): Taunt (rare, only 10% or 15% if aggressive persona)
-            // 0.95 - 1.00 (5%): Camaraderie
-            // Default: silence (p.ping remains null)
             if (eligibleNeighbor && this.activeGoodNeighbors.size < 1 && roll < 0.40) {
               p.ping = {
                 type: 'good_neighbor',
@@ -1358,7 +1202,6 @@ export class Commander {
                 };
               }
             } else if (roll < (isAggressive ? 0.95 : 0.90)) {
-              // Rare taunt (only 10%, or 15% for aggressive persona)
               const rival = otherLLMs.find((x) => {
                 const lastTo = this.lastPingToRecipient.get(x.name.toLowerCase()) ?? -999;
                 return this.ownTurns - lastTo >= 4;
@@ -1399,7 +1242,6 @@ export class Commander {
     this.flush();
   }
 
-  /** Mirror the private log to scouting/<name>-<GAMEID>.md (serialised, failures only logged). */
   private flush() {
     const dir = this.o.scoutingDir;
     if (!dir) return;
@@ -1414,7 +1256,6 @@ export class Commander {
       .catch((e) => this.o.log?.(`${this.o.seatName}: could not write scouting log: ${(e as Error).message}`));
   }
 
-  /** Wait for pending log writes (tests, end of game). */
   async settled(): Promise<void> {
     await this.writing;
   }
@@ -1490,8 +1331,6 @@ export class Commander {
     const zergWarning = hasZergs
       ? `*** ZERG SWARM & BOT CONTEXT ***\nThere are Zerg bots at this table. Zergs never attack each other while non-Zergs live.\nDeLOVE models are also on the map and will attack you without mercy (DeLOVEs and Zergs are models and cannot negotiate).\nCRITICAL RULE: Fellow LLM players (${fellowLLMs.map((p) => p.name).join(', ') || 'none'}) MUST NOT attack each other while Zergs are on the map! Keep fellow LLMs in your "avoid" list.\nDeLOVEs and Zergs are hostile enemies that you should fight and defend against normally. Never whisper or ping models (DeLOVEs or Zergs).`
       : '';
-    // Text shared by every seat at this table comes first, so Ollama can reuse its cached prompt work across seats
-    // and turns; the seat's identity and anything that changes per call come after it.
     const system = [
       'You are the commander of a Risk player. You decide the seat\'s plan; a move chooser then plays it out turn by turn. Your seat name and character are given after these instructions.',
       'Advice from past games (written for agents like you). It is advice, not rules: re-evaluate it against the real board every turn, and pivot when a better path to winning opens up.',

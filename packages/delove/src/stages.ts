@@ -6,19 +6,6 @@ import type { GameOptions } from '@risk/engine';
 import { resolveAgent, type Agent } from '@risk/selfplay';
 import { capturePosition, parseTables, playPair, routedAgent, stagedAgent, STAGES, summarize, type PairResult, type Stage, type StagePosition, type StageSpec } from './stage-eval.js';
 
-/**
- * Range specialist against the base model on its own stage (docs/delove-status.md, "Range specialists: how they are
- * compared"), in parallel worker threads:
- *
- *   npm run delove:stages -- --stage close --candidate delove-close-range@1 --base delove@5 [--positions 400]
- *   npm run delove:stages -- --stage full --trio delove-long-range@1,delove-mid-range@1,delove-close-range@1 --base delove@5
- *
- * Every position is played twice (candidate on alternate alive seats, then the other ones; same seed), the candidate
- * seats played by the specialist only while the game is in its range (the base outside it). Output: one JSON line on
- * stdout, a table on stderr, with 95% intervals over positions of the candidate's and base's metric and their
- * difference. `--save-positions FILE` / `--load-positions FILE` keep a position set (local only, not for git).
- */
-
 interface Job {
   stage: Stage;
   spec: StageSpec;
@@ -105,7 +92,6 @@ async function main() {
     options,
     maxTurns,
   };
-  // Fail fast on a bad id, before any worker starts.
   for (const id of [values.base, base.capture, ...(trio ?? [values.candidate!])]) resolveAgent(id);
   const jobs: Job[] = [];
   for (let i = 0; i < n; i += chunk) {
@@ -157,7 +143,6 @@ async function main() {
 }
 
 if (!isMainThread) {
-  // Workers rebuild the stage's alive test (functions do not cross threads).
   parentPort!.on('message', (job: Job) => parentPort!.postMessage(runJob({ ...job, spec: { ...job.spec, alive: STAGES[job.stage].alive } })));
 } else {
   main().catch((err) => {

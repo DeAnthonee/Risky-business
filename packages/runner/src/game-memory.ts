@@ -19,7 +19,6 @@ export interface PlayerActivityRecord {
   cardsDrawn: number;
 }
 
-/** Estimates use only this seat's visible counts and public reinforcement income, never a spectator view. */
 export function assessLeader(view: GameView, me: string) {
   const living = view.players.filter(p => p.alive && !p.isNeutral);
   const known = living.filter(p => p.territoryCount !== null);
@@ -43,7 +42,6 @@ export function assessLeader(view: GameView, me: string) {
   return { leader, armyLeader, incomeLeader, threat, partial, needsCoalition, partners: living.filter(p=>p.id!==me && p.id!==threat?.id) };
 }
 
-/** One character's memory of one game. Private plans and other seats' hidden observations never enter it. */
 export class GameMemory {
   private gameId: string | null = null;
   private seen = new Set<number>();
@@ -53,9 +51,7 @@ export class GameMemory {
   private notices: Notice[] = [];
   private playerStats = new Map<string, PlayerActivityRecord>();
   private currentTurnPlayer: string | null = null;
-  /** Territories taken from this seat: by whom, when, and the bonus it broke. */
   private losses: { round: number; attacker: string; territory: string; brokeBonus: string | null }[] = [];
-  /** Last owner seen on each territory (and when), so fogged rivals can be placed. */
   private lastSeenOwner = new Map<string, { owner: string; round: number; armies: number }>();
   constructor(
     private me: string,
@@ -109,7 +105,6 @@ export class GameMemory {
     const est = this.getEstimatedArmies(pid, view);
     if (!p) return { estimatedArmies: est, upcomingTrade: 0, effectivePower: est };
     const upcomingTrade = this.getUpcomingTradeValue(pid, view);
-    // 5 cards = 100% forced trade; 4 cards = ~85% probability; 3 cards = ~40% probability
     const prob = p.cardCount >= 5 ? 1.0 : p.cardCount === 4 ? 0.85 : p.cardCount === 3 ? 0.40 : 0.0;
     const effectivePower = Math.round(est + prob * upcomingTrade);
     return { estimatedArmies: est, upcomingTrade, effectivePower };
@@ -145,7 +140,6 @@ export class GameMemory {
     const name=(id:string)=>view.players.find(p=>p.id===id)?.name ?? id;
     const mine=name(this.me).toLowerCase();
     const ordered=[...batches].sort((a,b)=>a.version-b.version).filter(b=>!this.seen.has(b.version));
-    // Reconstruct ownership before this event window so the first conquest breaking a held bonus is attributed correctly.
     const owners=new Map(Object.entries(view.territories).filter(([,s])=>!s.hidden).map(([id,s])=>[id,s.owner]));
     for (const batch of [...ordered].reverse()) for (const event of [...batch.events].reverse()) {
       if (event.type==='conquered') owners.set(event.to,event.previousOwner);
@@ -239,7 +233,6 @@ export class GameMemory {
     return breaches;
   }
 
-  /** Rivals that took our territory in the last `rounds` rounds (this one included), newest first. */
   recentAttackers(view: GameView, rounds = 1): NonNullable<SeatIntel['recentAttackers']> {
     const by = new Map<string, { id: string; round: number; territories: string[]; brokeBonus: string | null }>();
     for (const l of this.losses) {
@@ -254,7 +247,6 @@ export class GameMemory {
     return [...by.values()].sort((a, b) => b.round - a.round);
   }
 
-  /** Territories last seen owned by `pid` that are hidden now (newest sightings first). */
   lastSeen(pid: string, view: GameView): { territory: string; round: number; armies: number }[] {
     const out: { territory: string; round: number; armies: number }[] = [];
     for (const [t, s] of this.lastSeenOwner) {
@@ -264,7 +256,6 @@ export class GameMemory {
     return out.sort((a, b) => b.round - a.round);
   }
 
-  /** What this memory adds to the seat's own view, for the board facts and the move chooser. */
   intel(view: GameView): SeatIntel {
     return {
       recentAttackers: this.recentAttackers(view),

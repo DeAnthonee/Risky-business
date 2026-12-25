@@ -1,32 +1,18 @@
 import { getMap, type GameView, type PlayerId, type TerritoryId } from '@risk/engine';
 
-/**
- * Board reads shared by the commander's facts and the move chooser (docs: packages/runner/README.md, "Strategy
- * reads"). Pure functions of the seat's own view plus its game memory: nothing here sees what the seat cannot.
- */
-
-/** What the seat's game memory knows beyond the current view (filled by GameMemory, read by facts and chooser). */
 export interface SeatIntel {
-  /** Rivals that took one of our territories this round or last, newest first. */
   recentAttackers?: { id: PlayerId; round: number; territories: TerritoryId[]; brokeBonus: string | null }[];
-  /** Estimated total armies of a rival (public income, trades, losses), for fogged rivals. */
   estimateArmies?: (pid: PlayerId) => number;
-  /** Territories last seen owned by `pid` that are hidden now, with the round they were seen. */
   lastSeen?: (pid: PlayerId) => { territory: TerritoryId; round: number; armies: number }[];
 }
 
 export interface NaturalEnemy {
   id: PlayerId;
   name: string;
-  /** Visible foreign borders of theirs that are ours, and all their visible foreign borders. */
   ours: number;
   total: number;
 }
 
-/**
- * A rival whose every way out leads into us (at least 80% of the territories bordering theirs are ours): whatever it
- * builds ends up hitting us, so it is the enemy to break before spending troops on other fronts.
- */
 export function naturalEnemies(view: GameView, me: PlayerId): NaturalEnemy[] {
   const map = getMap(view.options.map);
   const blizzards = new Set(view.blizzards ?? []);
@@ -54,19 +40,11 @@ export interface Sweep {
   continentName: string;
   bonus: number;
   territories: TerritoryId[];
-  /** Territories on 2 armies or fewer. */
   thin: number;
-  /** Rough armies it costs to take every territory (losses plus one to occupy each). */
   cost: number;
-  /** Our armies next to the region (all but one per stack) plus two turns of income. */
   capacity: number;
 }
 
-/**
- * A region one rival holds alone (no other owner visible in it) with most of it on 1-2 armies, next to us, that we
- * can take whole within about two turns. The models tend to spread into 1-army carpets: sweeping them breaks their
- * income and grows ours.
- */
 export function sweepOpportunities(view: GameView, me: PlayerId): Sweep[] {
   const map = getMap(view.options.map);
   const blizzards = new Set(view.blizzards ?? []);
@@ -95,7 +73,6 @@ export function sweepOpportunities(view: GameView, me: PlayerId): Sweep[] {
   return out.sort((a, b) => b.bonus - a.bonus || a.cost - b.cost);
 }
 
-/** The continent holding most of `territories` (ties: the first seen), or null. */
 export function likelyRegion(view: GameView, territories: TerritoryId[]): string | null {
   const map = getMap(view.options.map);
   const counts = new Map<string, number>();
@@ -109,11 +86,6 @@ export function likelyRegion(view: GameView, territories: TerritoryId[]): string
   return best;
 }
 
-/**
- * Why holding back from `rival` can be a real decision: the seat is fighting on another front. True when the plan's
- * target is someone else, or its focus region is not `rival`'s, and `rival` is not a natural enemy (whose border is
- * the seat's only real front). Geography only: troop counts are unreliable under fog.
- */
 export function otherFront(view: GameView, me: PlayerId, rival: PlayerId, plan: { target?: PlayerId | null; focus?: string | null }): string | null {
   if (naturalEnemies(view, me).some((e) => e.id === rival)) return null;
   const name = (id: PlayerId) => view.players.find((p) => p.id === id)?.name ?? id;
@@ -136,10 +108,6 @@ export interface Pocket {
   armies: number;
 }
 
-/**
- * Small groups of enemy territories (at most 4) whose every outside neighbour is ours: pockets inside our land. Clearing
- * one is cheap, and afterwards the territories around it are interior, so their guards are free to go elsewhere.
- */
 export function pockets(view: GameView, me: PlayerId): Pocket[] {
   const map = getMap(view.options.map);
   const blizzards = new Set(view.blizzards ?? []);

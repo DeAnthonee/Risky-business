@@ -1,7 +1,6 @@
 import type { Action, GameEvent, GameOptions, GameView, NestNode } from '@risk/engine';
 import { getPlayerKey } from './session';
 
-/** Root path of the app (supports hosting under a sub-path, e.g. /risk/). */
 const loc = typeof window !== 'undefined' ? window.location : { href: 'http://localhost/', protocol: 'http:', host: 'localhost' };
 export const ROOT = new URL('.', loc.href).pathname.replace(/\/?$/, '/');
 export const API = `${ROOT}api`;
@@ -16,13 +15,11 @@ export class ApiError extends Error {
   }
 }
 
-/** The X-Player-Key header when this browser holds a player key (only on the calls that take a seat). */
 function keyed(): Record<string, string> {
   const key = getPlayerKey();
   return key ? { 'x-player-key': key } : {};
 }
 
-/** A registered player (POST /api/players, GET /api/players/me). `key` only right after issuing or rotating. */
 export interface PlayerInfo {
   playerId: string;
   name: string;
@@ -51,13 +48,10 @@ export interface GameSummary {
   joinable: boolean;
   winner: string | null;
   turnNumber: number;
-  /** Set on a tournament table. */
   tournamentId?: string;
-  /** A tournament table: which tournament, round and table (the badge). */
   tournament?: TournamentTableRef;
 }
 
-/** Which tournament table a game is (the server's TournamentTableRef). */
 export interface TournamentTableRef {
   id: string;
   name: string;
@@ -67,7 +61,6 @@ export interface TournamentTableRef {
   final: boolean;
 }
 
-/** "🏆 Cup · Round 2, table 3", or "🏆 Cup · the final". */
 export function tableBadge(t: TournamentTableRef): string {
   return `🏆 ${t.name} · ${t.final ? 'the final' : t.tables > 1 ? `Round ${t.round}, table ${t.table}` : `Round ${t.round}`}`;
 }
@@ -81,16 +74,13 @@ export interface TournamentSummary {
   maxEntrants: number;
   round: number;
   champion: string | null;
-  /** Scheduled: when it starts (ms), and why it was called off, if it was. */
   startsAt?: number;
   cancelled?: string;
   updatedAt: number;
 }
 
-/** A nested tournament's style: Classic groups, 1v1s or Zerg survival (each has its own tournament leaderboard). */
 export type TournamentStyle = 'classic' | '1v1' | 'survival' | 'mega';
 
-/** The server's next scheduled tournament (GET /api/tournaments/next); `scheduled` false = no schedule. */
 export interface NextTournament {
   scheduled: boolean;
   next: {
@@ -98,45 +88,34 @@ export interface NextTournament {
     name: string;
     startsAt: number;
     opensAt: number;
-    /** The check-in window opens; who has not checked in by the start is swapped for a Zerg. */
     checkinOpensAt?: number;
     entrants: number;
-    /** Once check-in is open: how many have checked in. */
     checkedIn?: number;
     maxEntrants: number | null;
     minEntrants: number;
-    /** House roster seats asked for this slot (part of maxEntrants). */
     roster?: number;
-    /** The schedule entry's time zone (IANA), or null for UTC. */
     tz?: string | null;
-    /** Its style and what to call it ("Classic groups", "1v1s", "Zerg survival"); absent on older servers. */
     style?: TournamentStyle;
     label?: string;
-    /** The first round's smallest table (classic and survival), or null for the default 3. */
     minTable?: number | null;
-    /** Zerg entrants added as it opens. */
     zergs?: number;
   } | null;
   running: { id: string; name: string; startsAt: number; round: number; style?: TournamentStyle; label?: string } | null;
   cancelled: { id: string; name: string; startsAt: number; reason: string } | null;
 }
 
-/** One finished game in the match history (GET /api/history): the outcome only, never a board. */
 export interface MatchSummary {
   id: string;
-  /** The room it was played in (still open for a while after the game ends). */
   room: string;
   name: string;
   map: string;
   fog: boolean;
-  /** "training": a yardstick game, ranked on the training board instead of the public leaderboard. */
   board?: 'training';
   tournamentId?: string;
   scenario: boolean;
   startedAt: number;
   endedAt: number;
   winner: { id: string; name: string };
-  /** 'standing': a nested tournament table decided on standing at its round's end (`decided`). */
   reason: 'domination' | 'capitals' | 'standing' | null;
   decided?: boolean;
   turns: number;
@@ -148,49 +127,39 @@ export type EntrantStatus = 'registered' | 'playing' | 'waiting' | 'out' | 'cham
 export interface TournamentView {
   id: string;
   name: string;
-  /** The server is in open mode (testing, no hosting codes): anyone may start it, so the host controls show for all. */
   openMode?: boolean;
-  /** The host's seat counts at create (Zergs, Delove asked for, open spots), when it was made with them. */
   requested?: { zergs: number; delove: number; open: number };
-  /** Aborted (by its host or the admin): finished with no champion. */
   aborted?: { at: number };
   status: TournamentSummary['status'];
   map: string;
   groupSize: number;
   maxEntrants: number;
   fillBots: boolean;
-  /** `dropped`: out of the tournament (disconnected); `standIn` plays its seat to the end of that table. */
   entrants: { id: string; name: string; isBot: boolean; status: EntrantStatus; dropped?: { reason: string; standIn: string } }[];
   rounds: {
     round: number;
-    /** Nested: the round's deadline, the start of its last lap (the deadline passed) and its end (ms since the epoch). */
     deadline?: number;
     lastLapAt?: number;
     endedAt?: number;
     matches: {
       gameId: string | null;
-      /** decided: a nested table stopped at its round's end and decided on standing. */
       status: 'playing' | 'finished' | 'bye' | 'abandoned' | 'decided';
       players: { entrantId: string; name: string }[];
       winner: string | null;
-      /** Nested: the table's board, its place in `nested.nodes`, and how it was decided on standing. */
       map?: string;
       node?: number;
       standing?: { order: string[]; rolls: Record<string, number[]> };
     }[];
   }[];
   champion: { entrantId: string; name: string } | null;
-  /** "knockout" (absent on older servers) or "nested" (Inception tournaments). */
   format?: 'knockout' | 'nested';
   nested?: {
     finalMap: string | null;
     territoriesPerSeat: number;
     roundMinutes: number;
-    /** Unused (a round no longer closes early on a share of tables). */
     finishShare: number;
     plan: number[][] | null;
     zergs: number;
-    /** The resolved boards (resolveNest order), once the tournament has started. */
     nodes?: NestNode[] | null;
   };
   version: number;
@@ -199,10 +168,8 @@ export interface TournamentView {
     name: string;
     status: EntrantStatus;
     match: { gameId: string; playerId: string; token: string; round: number } | null;
-    /** Scheduled tournaments: whether you have checked in (this page checks you in while it is open in the window). */
     checkedIn?: boolean;
   };
-  /** Made by the server's schedule: the start, the check-in window and, once it is open, how many checked in. */
   scheduled?: { startsAt: number; cancelled?: string; checkinMinutes?: number; checkedIn?: number; noShows?: number };
 }
 
@@ -214,7 +181,6 @@ export interface JoinResponse {
   host: string;
 }
 
-/** A quick-play ticket (POST /api/queue). */
 export interface QuickPlayTicket {
   ticket: string;
   status: 'waiting' | 'seated';
@@ -229,7 +195,6 @@ export interface QuickPlayTicket {
   seatToken?: string;
 }
 
-/** A nested tournament's breakdown before it exists (POST /api/tournaments/preview). */
 export interface TournamentPreview {
   counts: { zergs: number; delove: number; open: number };
   seats: number;
@@ -245,7 +210,6 @@ export interface TournamentPreview {
   warnings: string[];
 }
 
-/** What the create form sends (nested format, seat counts, settings, the access code when there is one). */
 export interface CreateTournamentRequest {
   format: 'nested';
   name?: string;
@@ -258,7 +222,6 @@ export interface CreateTournamentRequest {
   code?: string;
 }
 
-/** The host's live list of entrants (GET /api/tournaments/:id/entrants, host token). */
 export interface HostEntrantsView {
   status: TournamentView['status'];
   maxEntrants: number;
@@ -267,7 +230,6 @@ export interface HostEntrantsView {
   entrants: { id: string; name: string; kind: 'zerg' | 'bot' | 'delove' | 'agent' | 'human'; agent?: string; joinedAt: number }[];
 }
 
-/** The recurring tournaments' settings page (GET/PUT/DELETE /api/admin/schedule, admin token). */
 export interface ScheduleSettingsView {
   source: string | null;
   entries: Record<string, unknown>[];
@@ -286,7 +248,6 @@ export const api = {
   previewTournament: (spec: CreateTournamentRequest) => request<{ preview: TournamentPreview }>('/tournaments/preview', { method: 'POST', body: JSON.stringify(spec) }),
   createTournament: (spec: CreateTournamentRequest) => request<{ hostToken: string; tournament: TournamentView }>('/tournaments', { method: 'POST', body: JSON.stringify(spec) }),
   startTournament: (id: string, hostToken: string) => request<{ tournament: TournamentView }>(`/tournaments/${id}/start`, { method: 'POST', body: '{}' }, hostToken),
-  /** Start with a hosting code instead of the host token (the admin code starts any; the limited code its own and open-mode ones). */
   startTournamentWithCode: (id: string, code: string) => request<{ tournament: TournamentView }>(`/tournaments/${id}/start`, { method: 'POST', body: JSON.stringify({ code }) }),
   quickPlayJoin: (playerName: string, map: string, seats: number, fog: boolean) =>
     request<{ token: string; ticket: QuickPlayTicket }>('/queue', { method: 'POST', headers: keyed(), body: JSON.stringify({ playerName, map, seats, fog }) }),
@@ -314,12 +275,10 @@ export const api = {
   listTournaments: () => request<{ tournaments: TournamentSummary[] }>('/tournaments'),
   nextTournament: () => request<NextTournament>('/tournaments/next'),
   getTournament: (id: string, token?: string) => request<{ tournament: TournamentView }>(`/tournaments/${id}`, {}, token),
-  /** The setup prompt for your seat (seat code as the token; the player key goes along when this browser holds one). */
   tournamentSetup: (id: string, token: string, tz?: string) =>
     request<{ text: string; filename: string }>(`/tournaments/${id}/setup${tz ? `?tz=${encodeURIComponent(tz)}` : ''}`, { headers: keyed() }, token),
   joinTournament: (id: string, playerName: string) =>
     request<{ entrantId: string; token: string; tournament: TournamentView }>(`/tournaments/${id}/join`, { method: 'POST', headers: keyed(), body: JSON.stringify({ playerName }) }),
-  /** The seat this key coaches in a quick-play game, its view and the notes sent (401/403 when it coaches none). */
   coachState: (gameId: string, key: string) =>
     request<{ seat: string; state: GameView; notes: { text: string; at: number }[] }>(`/games/${gameId}/coach`, { headers: { 'x-player-key': key } }),
   sendCoachNote: (gameId: string, key: string, text: string) =>
@@ -339,9 +298,7 @@ export interface ChatMessage {
   name: string;
   message: string;
   at: number;
-  /** Posted by someone watching, not a seated player. */
   spectator?: boolean;
-  /** Whisper recipient: only the sender, this player and spectators receive the message. */
   to?: string;
   toName?: string;
 }
@@ -354,13 +311,9 @@ export interface StateMessage {
   host: string;
   name: string;
   you: string | null;
-  /** Git commit the server was built from; differs from the client's after a deploy. */
   commit?: string;
-  /** First state of a tournament table: which tournament, round and table. */
   tournament?: TournamentTableRef;
-  /** The reply to a subscribe carries its request id. */
   reqId?: string;
-  /** First state: true only when the server sends big-move pop-ups (RISK_REACTIONS=1; off by default). */
   reactions?: boolean;
 }
 
@@ -369,7 +322,6 @@ export interface PresenceMessage {
   online: string[];
 }
 
-/** A big move (server reactions.ts): someone took a lot from someone in one turn, with a canned line and reply. */
 export interface BigMoveMessage {
   type: 'big_move';
   gameId: string;
@@ -393,7 +345,6 @@ type Listener = {
   onStatus: (connected: boolean) => void;
 };
 
-/** Small reconnecting WebSocket client for one game. */
 export class GameSocket {
   private ws: WebSocket | null = null;
   private pending = new Map<string, { resolve: () => void; reject: (e: Error) => void }>();
@@ -405,7 +356,6 @@ export class GameSocket {
     private gameId: string,
     private token: string | undefined,
     private listener: Listener,
-    /** A seat's coach (quick play): the player key, so the socket gets that seat's view (fog applied), read-only. */
     private coachKey?: string,
   ) {
     this.connect();
@@ -424,7 +374,6 @@ export class GameSocket {
       const msg = JSON.parse(ev.data);
       switch (msg.type) {
         case 'state':
-          // A coach's socket carries the seat's view (fog applied) but is not the seat: watch it like a spectator.
           if (msg.coaching && msg.state) msg.state = { ...msg.state, you: null, legal: undefined };
           this.listener.onState(msg);
           break;
@@ -441,7 +390,6 @@ export class GameSocket {
           this.listener.onBigMove?.(msg);
           break;
         case 'closed':
-          // The room is gone for good: stop reconnecting.
           this.closed = true;
           this.listener.onClosed(msg.reason);
           this.ws?.close();
@@ -484,7 +432,6 @@ export class GameSocket {
     return this.send({ type: 'action', action });
   }
 
-  /** `name` is used only when this socket is watching rather than seated; `to` whispers to one player. */
   chat(message: string, name?: string, to?: string) {
     return this.send({ type: 'chat', message, name, to });
   }

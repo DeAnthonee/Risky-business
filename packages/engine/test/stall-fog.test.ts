@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { ADJACENCY, addPlayer, applyAction, createGame, describeOptions, legalMoves, setOptions, startGame, viewFor, type GameEvent, type GameOptions, type GameState } from '../src/index.js';
 
-/** A 3-player classic game, dealt and placed, at the first turn. */
 function game(opts: Partial<GameOptions> = {}): GameState {
   let s = createGame('stall', { autoSetup: true, maxPlayers: 3, ...opts }, 7);
   for (const id of ['a', 'b', 'c']) s = addPlayer(s, id, id.toUpperCase());
   return startGame(s).state;
 }
 
-/** The current player places everything on their first territory and ends the turn, attacking nobody. */
 function passTurn(s: GameState, events: GameEvent[] = []): GameState {
   const me = s.currentPlayer!;
   let lm = legalMoves(s, me);
@@ -23,13 +21,11 @@ function passTurn(s: GameState, events: GameEvent[] = []): GameState {
   return r.state;
 }
 
-/** A full go-around (one turn per living player). */
 function passRound(s: GameState, events: GameEvent[] = []): GameState {
   for (let i = 0; i < 3; i++) s = passTurn(s, events);
   return s;
 }
 
-/** The current player takes one territory: a 30-army stack next to a 1-army enemy, blitzed. */
 function conquer(s: GameState, events: GameEvent[] = []): GameState {
   const me = s.currentPlayer!;
   let lm = legalMoves(s, me);
@@ -56,14 +52,12 @@ describe('stall breaker: the fog lifts after N full rounds with no capture (stal
     s = passRound(s, events);
     expect(s.fogLifted).toBe(true);
     expect(events.filter((e) => e.type === 'fog_lifted')).toEqual([{ type: 'fog_lifted', rounds: 2 }]);
-    // Sticky: more rounds (and captures) never bring it back or lift it again.
     s = conquer(s, events);
     s = passTurn(s, events);
     s = passRound(s, events);
     s = passRound(s, events);
     expect(s.fogLifted).toBe(true);
     expect(events.filter((e) => e.type === 'fog_lifted')).toHaveLength(1);
-    // Every seat sees the whole board, as a spectator does.
     for (const p of ['a', 'b', 'c']) {
       const v = viewFor(s, p);
       for (const t of Object.keys(s.territories)) expect(v.territories[t].owner, `${p} ${t}`).toBe(s.territories[t].owner);
@@ -73,18 +67,17 @@ describe('stall breaker: the fog lifts after N full rounds with no capture (stal
   it('a capture resets the count: N full rounds are counted from the round after it', () => {
     let s = game({ fogOfWar: true, stallFogLift: 2 });
     const events: GameEvent[] = [];
-    s = passRound(s, events); // round 1: no capture
-    // Round 2: A captures, then B and C pass.
+    s = passRound(s, events);
     s = conquer(s, events);
     s = passTurn(s, events);
     s = passTurn(s, events);
     s = passTurn(s, events);
     expect(s.stall).toEqual({ lastCaptureRound: 2 });
-    s = passRound(s, events); // round 3: 1 full round after the capture
+    s = passRound(s, events);
     expect(s.fogLifted).toBeFalsy();
-    s = passRound(s, events); // round 4: 2
+    s = passRound(s, events);
     expect(s.fogLifted).toBe(true);
-    expect(s.stall).toEqual({ lastCaptureRound: 2, fogLiftedRound: 5 }); // when the reliever kicked in, for later steps
+    expect(s.stall).toEqual({ lastCaptureRound: 2, fogLiftedRound: 5 });
   });
 
   it('does nothing without fog, or with 0 (the default for normal games)', () => {

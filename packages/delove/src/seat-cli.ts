@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// First: sets this process's search trace file for decision notes before branch.ts loads (notes-trace.ts).
 import './notes-trace.js';
 import { fork } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -101,7 +100,6 @@ async function main() {
   const seats: { gameId: string; playerId: string; token: string; name: string; agent: Agent }[] = [];
   let gameId = values.join?.trim().toUpperCase() ?? '';
   for (let i = 0; i < agents.length; i++) {
-    // The seat's player type, for spectators only (players never see it): the Delove version it plays.
     const label = labels.get(agents[i]) ?? agents[i].id;
     const r = !gameId ? await api.createGame(names[i], 'Delove test game', options, undefined, undefined, label) : await api.joinGame(gameId, names[i], label);
     gameId = r.gameId;
@@ -144,7 +142,6 @@ function paceOf(v: string | undefined): number {
   return pace;
 }
 
-/** The players for these ids (seat-agents.ts); a bad id ends the command with its message. */
 function buildAgents(ids: string[], presetName: string | undefined): Agent[] {
   try {
     return makeAgents(ids, presetName);
@@ -159,14 +156,12 @@ interface Entrant {
   agentId: string;
 }
 
-/** A child process's job: its entrants (tokens included), sent over IPC, never on the command line. */
 interface ChildJob {
   server: string;
   tournamentId: string;
   entrants: Entrant[];
   preset?: string;
   pace: number;
-  /** Decision notes on (no --no-notes). */
   notes: boolean;
 }
 
@@ -178,7 +173,6 @@ interface ChildReport {
   wallMs: number;
 }
 
-/** --tournament: join the entrants (or reuse --tokens), spread them over --procs child processes, report latency. */
 async function tournament(values: Record<string, string | boolean | undefined>): Promise<void> {
   const id = String(values.tournament).trim().toUpperCase();
   const server = (values.server as string | undefined) ?? process.env.RISK_SERVER_URL ?? 'http://localhost:8080';
@@ -188,7 +182,7 @@ async function tournament(values: Record<string, string | boolean | undefined>):
   const ids = String(values.agents ?? 'delove-branch').split(',').map((s) => s.trim()).filter(Boolean);
   const names = values.names ? String(values.names).split(',').map((s) => s.trim()) : Array.from({ length: n }, (_, i) => `Delove ${i + 1}`);
   if (names.length !== n) fail('--names needs one name per entrant');
-  const built = buildAgents(ids, values.preset as string | undefined); // fails now on an unknown id, before anyone joins
+  const built = buildAgents(ids, values.preset as string | undefined);
   const procs = values.procs === undefined ? Math.min(6, n) : Number(values.procs);
   if (!Number.isInteger(procs) || procs < 1) fail('--procs must be a whole number of at least 1');
   const pace = paceOf(values.pace as string | undefined);
@@ -237,7 +231,6 @@ async function tournament(values: Record<string, string | boolean | undefined>):
   process.exit(0);
 }
 
-/** A child process: build the agents once, play every entrant of the job at once, send the report back. */
 async function child(): Promise<void> {
   const job = await new Promise<ChildJob>((resolve) => process.once('message', (m) => resolve(m as ChildJob)));
   const api = new HttpRiskApi(job.server);
@@ -247,7 +240,6 @@ async function child(): Promise<void> {
   const decisionsMs: number[] = [];
   const t0 = performance.now();
   const cpu0 = process.cpuUsage();
-  // Every minute, how this process keeps up so far (a run stopped early still tells it; live, an operator sees it).
   const every = Number(process.env.DELOVE_SEAT_REPORT_MS ?? 60_000);
   const timer = setInterval(() => {
     const l = latencySummary(decisionsMs);
@@ -267,7 +259,6 @@ async function child(): Promise<void> {
   process.send!(report, () => process.exit(0));
 }
 
-// A child process (forked by --tournament) gets its job over IPC; otherwise this is the command itself.
 (process.argv.includes('--child') ? child() : main()).catch((err) => {
   console.error(err instanceof Error ? err.message : err);
   process.exit(1);

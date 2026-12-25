@@ -41,7 +41,6 @@ def main() -> int:
     model = Path(args.model).resolve()
     ok = True
 
-    # 1. load
     net = load_delove(model, "cuda")
     c = net.config
     good = isinstance(net, FogInputs) and (c["f_territory"], c["f_global"]) == (F_TERRITORY + 1, F_GLOBAL + 1)
@@ -49,7 +48,6 @@ def main() -> int:
           f" features, encoder {F_TERRITORY}/{F_GLOBAL}")
     ok = ok and good
 
-    # 2. inputs: what the wrapper feeds the network, against fog.py on full boards
     sys.path.insert(0, str(DELOVE_PYTHON))
     from fog import fog_inputs
     rng = np.random.default_rng(args.seed)
@@ -70,7 +68,6 @@ def main() -> int:
           " fog_inputs(fogged=False) bit for bit")
     ok = ok and good
 
-    # 3. play: the CPU's ONNX seat against the GPU network
     out = Path(args.out).resolve()
     shutil.rmtree(out, ignore_errors=True)
     agent = model.stem

@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-// Summarise one step of a Delove cycle: the games played (generate.sh chunk results) and what branch-and-score did
-// (stats-*.json written with DELOVE_BRANCH_STATS), or, for a step played on the GPU, its gpu.json (delove_gpu.generate
-// --summary: the same per-table results and branch stats). Prints Markdown and writes <dir>/summary.json.
-//
-//   node packages/delove/scripts/summary.mjs runs/delove/c1/micro "Cycle 1, step 1: micro games"
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

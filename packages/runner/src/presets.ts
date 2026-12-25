@@ -1,7 +1,6 @@
 import { getMap, MAP_IDS, type GameOptions } from '@risk/engine';
 import type { SeatSpec } from './setup.js';
 
-/** The runner's table settings (everything except the map and the seat count). Override keys with --options. */
 export const DEFAULT_OPTIONS: Omit<GameOptions, 'map' | 'maxPlayers'> = {
   autoSetup: true,
   randomDeal: true,
@@ -17,28 +16,23 @@ export const DEFAULT_OPTIONS: Omit<GameOptions, 'map' | 'maxPlayers'> = {
   capitals: true,
   chooseCapitals: true,
   fortifyMode: 'connected',
-  // League seats think with local models: no turn timer unless --options turns it on.
   turnTimer: 'off',
   turnTimerSeconds: 15,
 };
 
-/** Most players a random lineup seats, and the fewest (when the roster and map allow). */
 export const RANDOM_MIN_PLAYERS = 5;
 export const RANDOM_MAX_PLAYERS = 10;
 
-/** How many players a map seats (from the engine's map data). */
 export function mapMaxPlayers(id: string): number {
   return getMap(id).maxPlayers;
 }
 
-/** Maps offered in the rotation: every current map that fits `seatCount`, except the tiny skirmish board. */
 export function rotationMaps(seatCount: number): GameOptions['map'][] {
   return MAP_IDS.filter((id) => id !== 'skirmish' && mapMaxPlayers(id) >= seatCount);
 }
 
 export type MapChoice = 'rotate' | 'random' | GameOptions['map'];
 
-/** Map for game number `index` (0-based): a fixed id, the next one in the rotation, or a random one from it (excluding `exclude` when possible). */
 export function pickMap(choice: MapChoice, seatCount: number, index: number, random: () => number = Math.random, exclude?: GameOptions['map']): GameOptions['map'] {
   if (choice !== 'rotate' && choice !== 'random') {
     if (!isKnownMap(choice)) throw new Error(`Unknown map "${choice}"`);
@@ -60,20 +54,13 @@ function isKnownMap(id: string): boolean {
   }
 }
 
-/** A character that can sit at a table: its id ("league/shen") and the name it plays under. */
 export interface RosterEntry {
   id: string;
   name: string;
 }
 
-/** How many seats a game gets: a fixed number or a random one (5 to 10, within the map and the roster). */
 export type PlayerCount = 'random' | number;
 
-/**
- * A random lineup: pick the map (a fixed id, the next in the rotation, or random; never skirmish or the legacy
- * europe), then the player count (fixed, or random from 5 up to min(10, the map's maxPlayers)), then that many
- * distinct characters from the roster. Seat names are the characters' display names (made unique).
- */
 export function pickLineup(o: {
   map: MapChoice;
   players: PlayerCount;
@@ -108,9 +95,7 @@ export function pickLineup(o: {
   return { map, seats };
 }
 
-/** Options for a new game: the preset, then caller overrides, with maxPlayers = seat count and the map. */
 export function gameOptions(seatCount: number, map: GameOptions['map'], overrides: Partial<GameOptions> = {}, random: () => number = Math.random, cardModes: readonly GameOptions['cardValues'][] = ['progressive', 'fixed', 'exponential']): Partial<GameOptions> {
-  // Independent 50/50 switches and equally weighted supported card modes, sampled afresh each game.
   if (!cardModes.length) throw new Error('Server advertises no supported card mode');
   if (overrides.cardValues && !cardModes.includes(overrides.cardValues)) throw new Error(`Server does not support ${overrides.cardValues} cards yet`);
   const randomized: Partial<GameOptions> = {
@@ -122,7 +107,6 @@ export function gameOptions(seatCount: number, map: GameOptions['map'], override
   return { ...DEFAULT_OPTIONS, ...randomized, maxPlayers: Math.max(2, seatCount), ...overrides, map: overrides.map ?? map };
 }
 
-/** Fisher-Yates copy. */
 export function shuffled<T>(items: readonly T[], random: () => number = Math.random): T[] {
   const a = [...items];
   for (let i = a.length - 1; i > 0; i--) {

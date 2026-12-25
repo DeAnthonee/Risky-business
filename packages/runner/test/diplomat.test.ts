@@ -110,12 +110,12 @@ describe('Diplomat', () => {
     const { d, advance } = diplomat(llm, { maxPerTurn: 2, cooldownMs: 1000 });
     const v = makeView(5);
     expect(await d.onMessages([msg('Batman', 'Ultron 1')], v)).not.toBeNull();
-    expect(await d.onMessages([msg('Batman', 'Ultron 2')], v)).toBeNull(); // cooldown
+    expect(await d.onMessages([msg('Batman', 'Ultron 2')], v)).toBeNull();
     advance(1500);
     expect(await d.onMessages([msg('Batman', 'Ultron 3')], v)).not.toBeNull();
     advance(1500);
-    expect(await d.onMessages([msg('Batman', 'Ultron 4')], v)).toBeNull(); // cap
-    expect(await d.onMessages([msg('Batman', 'Ultron 5')], makeView(6))).not.toBeNull(); // next turn
+    expect(await d.onMessages([msg('Batman', 'Ultron 4')], v)).toBeNull();
+    expect(await d.onMessages([msg('Batman', 'Ultron 5')], makeView(6))).not.toBeNull();
   });
 
   it('puts the plan and its own last five lines in the prompt, with the do-not-copy rule', async () => {
@@ -137,16 +137,16 @@ describe('Diplomat', () => {
     const last = prompts[6];
     expect(last).toContain('Zeta: Iceland waits for spring.');
     expect(last).toContain('Beta: Peru holds nine armies.');
-    expect(last).not.toContain('Alpha: Kamchatka falls first.'); // only the last five
+    expect(last).not.toContain('Alpha: Kamchatka falls first.');
   });
 
   it('stays quiet rather than repeat itself or copy another player', async () => {
     const { d } = diplomat(fakeLlm('{"say":"Hold your borders, Batman."}').llm);
     const v = makeView(2);
     expect(await d.onMessages([msg('Batman', 'Ultron, truce?')], v)).not.toBeNull();
-    expect(await d.onMessages([msg('Batman', 'Ultron, truce again?')], v)).toBeNull(); // same line as before
+    expect(await d.onMessages([msg('Batman', 'Ultron, truce again?')], v)).toBeNull();
     const copycat = diplomat(fakeLlm('{"say":"Ultron, a truce for the north?"}').llm).d;
-    expect(await copycat.onMessages([msg('Batman', 'Ultron, a truce for the north?')], v)).toBeNull(); // parrots the trigger
+    expect(await copycat.onMessages([msg('Batman', 'Ultron, a truce for the north?')], v)).toBeNull();
   });
 
   it('answers spectators once per turn', async () => {
@@ -237,7 +237,7 @@ describe('sentence-level repetition guard', () => {
     let n = 0;
     const { d } = diplomat(fakeLlmSeq(() => lines[n++]));
     const v = makeView(2);
-    expect(await d.onMessages([msg('Tony', 'Ultron, what now?'), msg('Batman', 'Everyone should march your armies through Peru')], v)).toBeNull(); // shares the run with Batman's line
+    expect(await d.onMessages([msg('Tony', 'Ultron, what now?'), msg('Batman', 'Everyone should march your armies through Peru')], v)).toBeNull();
     expect(n).toBe(1);
   });
 
@@ -248,7 +248,7 @@ describe('sentence-level repetition guard', () => {
     const v = makeView(2);
     expect(await d.onMessages([msg('Batman', 'Ultron, a')], v)).not.toBeNull();
     advance(100);
-    expect(await d.onMessages([msg('Batman', 'Ultron, b')], v)).toBeNull(); // "Hold Alaska for me" is only 4 words: Jaccard needs 4+, equal here -> repeated sentence
+    expect(await d.onMessages([msg('Batman', 'Ultron, b')], v)).toBeNull();
   });
 
   it('lets genuinely different lines through and ignores deal tags when comparing', async () => {
@@ -332,11 +332,10 @@ describe('round freshness and expired offers', () => {
     expect(hasOverbudgetTroopOffer('I will commit 20 troops against Batman', 5)).toBe(true);
     expect(hasOverbudgetTroopOffer('I can send 10 armies to attack Batman', 4)).toBe(true);
     expect(hasOverbudgetTroopOffer('I will commit 5 troops against Batman', 10)).toBe(false);
-    expect(hasOverbudgetTroopOffer('I will commit 20 troops against Batman', null)).toBe(false); // fog of war
+    expect(hasOverbudgetTroopOffer('I will commit 20 troops against Batman', null)).toBe(false);
   });
 
   it('drops chat messages where player offers more troops than their budget in non-fog games', async () => {
-    // Ultron in at(10) has 14 armies + 4 income = 18 troop budget
     const { d: overbudget } = diplomat(fakeLlm(JSON.stringify({ say: 'Batman, I will commit 40 troops against Tony.' })).llm);
     expect(await overbudget.onTurnStart(at(10))).toBeNull();
 
@@ -352,11 +351,10 @@ describe('round freshness and expired offers', () => {
     })).llm);
     const out = await d.onTurnStart(at(10));
     expect(out).not.toBeNull();
-    expect(out?.to).toBeUndefined(); // All chat!
+    expect(out?.to).toBeUndefined();
     expect(out?.message).toContain('[coalition');
     expect(out?.message).toContain('vs Batman until round 15');
 
-    // Responding to a coalition offer
     const { d: joiner } = diplomat(fakeLlm(JSON.stringify({
       say: 'I will join the coalition against Batman.',
       coalitionRespond: { coalitionId: 'TC1', answer: 'join' },
@@ -365,7 +363,7 @@ describe('round freshness and expired offers', () => {
     joiner.ledger.ingest([{ id: 100, at: 0, name: 'Tony', message: '[coalition TC1: vs Batman until round 15]' }]);
     const joinOut = await joiner.onTurnStart(at(10));
     expect(joinOut).not.toBeNull();
-    expect(joinOut?.to).toBeUndefined(); // All chat!
+    expect(joinOut?.to).toBeUndefined();
     expect(joinOut?.message).toContain('[join TC1]');
   });
 });
@@ -459,7 +457,7 @@ describe('Diplomatic silence and clean rejections', () => {
       msg('Batman', 'Then I will proceed with my own plans. If you change your mind, let me know.', { to: 'a', toName: 'Ultron' }),
     ], v);
     expect(out).toBeNull();
-    expect(calls).toHaveLength(0); // Zero LLM calls!
+    expect(calls).toHaveLength(0);
   });
 });
 

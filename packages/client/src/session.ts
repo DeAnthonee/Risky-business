@@ -20,7 +20,6 @@ export function setName(name: string) {
   try {
     localStorage.setItem(NAME_KEY, name);
   } catch {
-    /* ignore */
   }
 }
 
@@ -37,7 +36,6 @@ export function saveSession(s: Session) {
   try {
     localStorage.setItem(sessionKey(s.gameId), JSON.stringify(s));
   } catch {
-    /* ignore */
   }
 }
 
@@ -45,7 +43,6 @@ export function clearSession(gameId: string) {
   try {
     localStorage.removeItem(sessionKey(gameId));
   } catch {
-    /* ignore */
   }
 }
 
@@ -72,7 +69,6 @@ export function setTournamentInUrl(id: string | null) {
   window.history.replaceState({}, '', u.toString());
 }
 
-/** The host token of a tournament created on this browser (it starts the tournament); private, never shown to others. */
 const hostKey = (id: string) => `risk.tournament-host.${id.toUpperCase()}`;
 export function getHostToken(id: string): string | null {
   try {
@@ -85,11 +81,9 @@ export function saveHostToken(id: string, token: string) {
   try {
     localStorage.setItem(hostKey(id), token);
   } catch {
-    /* ignore */
   }
 }
 
-/** ?host=1: the Create tournament form. */
 export function hostFormFromUrl(): boolean {
   return new URL(window.location.href).searchParams.get('host') === '1';
 }
@@ -100,10 +94,6 @@ export function setHostFormInUrl(on: boolean) {
   window.history.replaceState({}, '', u.toString());
 }
 
-/**
- * Your player key on this browser (risk.playerKey): sent as X-Player-Key when you take a seat, so you play as your
- * registered player. Kept in localStorage, which any script on the page can read (hardening #12): "Forget" removes it.
- */
 const PLAYER_KEY = 'risk.playerKey';
 export function getPlayerKey(): string | null {
   try {
@@ -117,12 +107,9 @@ export function savePlayerKey(key: string | null) {
     if (key) localStorage.setItem(PLAYER_KEY, key);
     else localStorage.removeItem(PLAYER_KEY);
   } catch {
-    /* ignore */
   }
 }
 
-/** ?player=1: the player key page. */
-/** The recurring tournaments' settings page (?admin=schedule). */
 export function scheduleSettingsFromUrl(): boolean {
   return new URL(window.location.href).searchParams.get('admin') === 'schedule';
 }
@@ -143,7 +130,6 @@ export function setPlayerPageInUrl(on: boolean) {
   window.history.replaceState({}, '', u.toString());
 }
 
-/** Your entrant token for a tournament on this browser. */
 const entrantKey = (id: string) => `risk.tournament.${id.toUpperCase()}`;
 export function getEntrantToken(id: string): string | null {
   try {
@@ -157,7 +143,6 @@ export function saveEntrantToken(id: string, token: string | null) {
     if (token) localStorage.setItem(entrantKey(id), token);
     else localStorage.removeItem(entrantKey(id));
   } catch {
-    /* ignore */
   }
 }
 

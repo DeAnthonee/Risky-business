@@ -13,12 +13,10 @@ describe('uniqueBoardNames', () => {
     const name = (key: string) => rows.find((r) => r.key === key)!.name;
     expect(name('league/darius')).toBe('Darius');
     expect(name('player:darius2')).toBe('Darius2');
-    // "darius2" is taken (case-insensitive), so the next one skips to 3.
     expect(name('bot:darius')).toBe('darius3');
     expect(name('player:darius')).toBe('Darius4');
     expect(name('league/ahri')).toBe('Ahri');
     expect(new Set(rows.map((r) => r.name.toLowerCase())).size).toBe(rows.length);
-    // Ranks and points are untouched.
     expect(rows.map((r) => [r.key, r.rank, r.points])).toEqual(rankLeaderboard(results).map((r) => [r.key, r.rank, r.points]));
   });
 });

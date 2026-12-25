@@ -34,7 +34,6 @@ interface Job {
 const here = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_POOL = join(here, '..', 'configs', 'abtest-pool-2.json');
 
-/** A candidate given as a path to a .onnx file plays as its file name; every worker registers it the same way. */
 function registerModelFromEnv(): void {
   const path = process.env.DELOVE_ABTEST_MODEL;
   if (path) registerAgent(netAgent(basename(path, '.onnx'), path));
@@ -68,7 +67,6 @@ async function main() {
   const { pool, hash } = loadPool(values.pool ?? DEFAULT_POOL);
   const base = values.base ?? pool.base;
   if (candidate === base) throw new Error(`the candidate is the base (${base})`);
-  // Fail before playing anything on an id that does not load (the field included).
   for (const id of new Set([candidate, base, ...pool.tables.flatMap((t) => t.field.filter((f) => f !== '$base'))])) resolveAgent(id);
   const only = values.tables ? new Set(values.tables.split(',')) : null;
   const scale = Number(values.scale ?? 1);
@@ -100,7 +98,6 @@ async function main() {
       w.postMessage({ job, candidate, base, pool });
     });
   try {
-    // Rounds: play every queued job; then, while the test is undecided, queue more chunks per open deciding table.
     for (;;) {
       await Promise.all(
         threads.map(async (w) => {
@@ -116,7 +113,6 @@ async function main() {
       const open = decider(pool).filter((ti) => queued[ti] < maxDeals);
       log(`pooled test: ${sprt.status} (mean ${sprt.mean}, LLR ${sprt.llr} in [${sprt.lower}, ${sprt.upper}])`);
       if (sprt.status !== 'continue' || !open.length) break;
-      // Enough new chunks per table to keep every worker busy.
       const more = chunk * Math.max(1, Math.ceil(workers / open.length));
       for (const ti of open) plan(ti, Math.min(maxDeals, queued[ti] + more));
     }

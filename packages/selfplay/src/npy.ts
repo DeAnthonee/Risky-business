@@ -1,10 +1,5 @@
 import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
 
-/**
- * Minimal NumPy .npy (format 1.0) writer and reader, so the trainer loads exported datasets with `np.load` (and
- * mmap_mode='r' for big ones) without any conversion step. Rows are streamed; the shape is patched into the header
- * on close, which is why the header has a fixed, generous size.
- */
 export type Dtype = '<f4' | '<i4' | '<i8';
 
 const HEADER_BYTES = 256;
@@ -20,7 +15,6 @@ export class NpyWriter {
   constructor(
     private path: string,
     private dtype: Dtype,
-    /** Shape of one row (empty for a 1-D array). */
     private rowShape: number[],
   ) {
     this.fd = openSync(path, 'w');
@@ -31,7 +25,6 @@ export class NpyWriter {
     return this.rows;
   }
 
-  /** Append whole rows (values.length must be a multiple of the row size). */
   append(values: Float32Array | Int32Array | BigInt64Array): void {
     const rowSize = this.rowShape.reduce((a, b) => a * b, 1);
     if (values.length % rowSize !== 0) throw new Error(`${this.path}: ${values.length} values is not a whole number of rows of ${rowSize}`);
@@ -72,7 +65,6 @@ function header(dtype: Dtype, shape: number[]): Buffer {
   return buf;
 }
 
-/** Read a .npy file written by NpyWriter (or numpy, for these dtypes, C order). For tests and small checks. */
 export function readNpy(path: string): { dtype: Dtype; shape: number[]; data: Float32Array | Int32Array | BigInt64Array } {
   const buf = readFileSync(path);
   if (buf.toString('latin1', 0, 6) !== '\x93NUMPY') throw new Error(`${path}: not a .npy file`);

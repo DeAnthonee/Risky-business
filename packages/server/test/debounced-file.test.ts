@@ -24,7 +24,6 @@ describe('DebouncedFile', () => {
       out.request(() => `{"n":${n}}`);
       vi.advanceTimersByTime(100);
     }
-    // 50 requests over 5 s: still only the first write plus at most the one the gap allows.
     expect(out.writes).toBeLessThanOrEqual(2);
     vi.advanceTimersByTime(5000);
     expect(out.writes).toBe(2);
@@ -37,7 +36,6 @@ describe('DebouncedFile', () => {
       out.request(() => JSON.stringify({ t }));
       vi.advanceTimersByTime(250);
     }
-    // One minute of requests every 250 ms (240 of them): about 12 writes, never more than one per 5 s.
     expect(out.writes).toBeLessThanOrEqual(13);
     expect(out.writes).toBeGreaterThanOrEqual(10);
   });
@@ -67,7 +65,6 @@ describe('DebouncedFile', () => {
     expect(out.dirty).toBe(false);
     expect(readFileSync(file, 'utf8')).toBe('{"v":2}');
     expect(readdirSync(dir)).toEqual(['d.json']);
-    // The timer the request armed does not write again.
     vi.advanceTimersByTime(10_000);
     expect(out.writes).toBe(2);
   });
@@ -102,12 +99,10 @@ describe('Store snapshots', () => {
     const dir = tmpDir();
     const store = new Store(join(dir, 'games.json'));
     const games = (store as any).gamesOut as DebouncedFile;
-    // A new table every 300 ms for a minute (each one changes the snapshot and asks for a save).
     for (let i = 0; i < 200; i++) {
       store.create(`Table ${i}`, { maxPlayers: 2 }, 'Host');
       vi.advanceTimersByTime(300);
     }
-    // Bounded by one write per 5 s, not one per 500 ms (which would be 100+).
     expect(games.writes).toBeGreaterThanOrEqual(5);
     expect(games.writes).toBeLessThanOrEqual(14);
     store.save();
@@ -132,7 +127,6 @@ describe('the Delove pool poll', () => {
       requests.report(s % 3, 0);
       vi.advanceTimersByTime(1000);
     }
-    // 60 polls with a changing free count: one heartbeat write a minute (it used to be 60).
     expect(out.writes).toBeLessThanOrEqual(2);
     requests.report(7, 1);
     requests.flush();

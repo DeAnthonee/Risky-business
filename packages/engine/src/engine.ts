@@ -30,10 +30,6 @@ import { checkIce, validateIceOptions } from './ice.js';
 export const PLAYER_COLORS = ['#e63946', '#2a9d8f', '#457bd9', '#f4a261', '#9b5de5', '#f9c74f', '#06d6a0', '#ff70a6', '#b5651d', '#00b4d8'];
 export const NEUTRAL_COLOR = '#8d8d8d';
 
-/**
- * Seat colour number `i`: the ten PLAYER_COLORS, then (a 100-seat mega table) colours spread round the hue wheel by the
- * golden angle, lightness alternating, so no two of a hundred seats share one. Presentation only: no rule reads it.
- */
 export function seatColor(i: number): string {
   if (i < PLAYER_COLORS.length) return PLAYER_COLORS[i];
   const h = (i * 137.508) % 360;
@@ -48,7 +44,6 @@ export function seatColor(i: number): string {
 }
 export const NEUTRAL_ID = 'neutral';
 
-/** Starting armies per player for a player count on a map (classic table for the classic map). */
 export function startingArmies(playerCount: number, mapId: string = 'classic'): number {
   return getMap(mapId).startingArmies(playerCount);
 }
@@ -56,10 +51,6 @@ export function startingArmies(playerCount: number, mapId: string = 'classic'): 
 function mapOf(state: GameState): MapDef {
   return getMap(state.options.map);
 }
-
-// ------------------------------------------------------------------
-// Game creation / lobby
-// ------------------------------------------------------------------
 
 export function createGame(id: string, options: Partial<GameOptions> = {}, seed?: number): GameState {
   const opts: GameOptions = { ...DEFAULT_OPTIONS, ...options };
@@ -119,7 +110,6 @@ export function setOptions(state: GameState, options: Partial<GameOptions>): Gam
   if (state.phase !== 'lobby') throw new RuleError('Options can only be changed in the lobby');
   const next = clone(state);
   next.options = { ...next.options, ...options };
-  // Switching maps: clamp maxPlayers to the new map's limit rather than rejecting.
   if (options.map && options.map !== state.options.map && options.maxPlayers === undefined) {
     next.options.maxPlayers = Math.min(next.options.maxPlayers, getMap(options.map).maxPlayers);
   }
@@ -176,7 +166,6 @@ export function renamePlayer(state: GameState, id: PlayerId, name: string): Game
   return next;
 }
 
-/** Hand a seat to a built-in bot (isBot) or to a person or agent. The neutral army cannot be handed over. */
 export function setPlayerBot(state: GameState, id: PlayerId, isBot: boolean): GameState {
   const p = state.players.find((x) => x.id === id);
   if (!p) throw new RuleError('Unknown player');
@@ -197,10 +186,6 @@ export function removePlayer(state: GameState, id: PlayerId): GameState {
   return next;
 }
 
-// ------------------------------------------------------------------
-// Start
-// ------------------------------------------------------------------
-
 export function startGame(state: GameState): ActionResult {
   if (state.phase !== 'lobby') throw new RuleError('Game already started');
   const humansAndBots = state.players.filter((p) => !p.isNeutral);
@@ -213,7 +198,6 @@ export function startGame(state: GameState): ActionResult {
   const events: GameEvent[] = [];
   const armies = map.startingArmies(humansAndBots.length);
 
-  // Two-player games use a neutral third army (classic rules); larger games get one when the neutrals option is on.
   const neutralTerritories = humansAndBots.length === 2 ? 0 : Math.min(next.options.neutrals ?? 0, map.territoryIds.length - humansAndBots.length);
   if (humansAndBots.length === 2 || neutralTerritories > 0) {
     next.players.push({
@@ -230,7 +214,6 @@ export function startGame(state: GameState): ActionResult {
     });
   }
 
-  // Randomise turn order (classic: highest roll goes first).
   const order = shuffle(
     rng,
     next.players.filter((p) => !p.isNeutral).map((p) => p.id),
@@ -246,13 +229,11 @@ export function startGame(state: GameState): ActionResult {
   next.deck = shuffle(rng, buildDeck(map));
   next.discard = [];
 
-  // Blizzards: block some territories for the whole game before anything is dealt.
   next.blizzards = pickBlizzards(map, next.options.blizzards, rng);
   for (const t of next.blizzards) next.territories[t] = { owner: null, armies: 0 };
   if (next.blizzards.length) events.push({ type: 'blizzards', territories: [...next.blizzards] });
   const playable = map.territoryIds.filter((t) => !next.blizzards.includes(t));
 
-  // Neutral territories (3+ players): set aside at random from the open territories before the deal, each with a fixed garrison.
   let dealable = playable;
   if (neutralTerritories > 0) {
     const picked = shuffle(rng, playable).slice(0, Math.min(neutralTerritories, playable.length - humansAndBots.length));
@@ -260,7 +241,6 @@ export function startGame(state: GameState): ActionResult {
     dealable = playable.filter((t) => !picked.includes(t));
   }
 
-  // Deal territories round-robin in turn order (neutral included for 2p).
   const dealOrder = [...order, ...(neutralTerritories > 0 ? [] : next.players.filter((p) => p.isNeutral).map((p) => p.id))];
   const randomDeal = next.options.randomDeal || next.options.autoSetup;
   if (randomDeal) {
@@ -271,11 +251,9 @@ export function startGame(state: GameState): ActionResult {
       playerOf(next, owner).armiesToPlace -= 1;
     });
   } else {
-    // Claiming phase: nobody owns anything yet; players claim one per setup turn.
     for (const t of dealable) next.territories[t] = { owner: null, armies: 0 };
   }
 
-  // Neutral player: auto-distribute all remaining armies evenly.
   const neutral = next.players.find((p) => p.isNeutral);
   if (neutral && randomDeal) {
     distributeEvenly(next, neutral, rng);
@@ -285,7 +263,6 @@ export function startGame(state: GameState): ActionResult {
   events.push({ type: 'game_started', players: next.players.map((p) => p.id), turnOrder: order });
 
   if (next.options.autoSetup) {
-    // Skip the placement phase: every player's starting armies land on random territories they own.
     for (const p of next.players) if (!p.isNeutral) distributeRandomly(next, p, rng);
     saveRng(next, rng);
     next.version++;
@@ -299,12 +276,10 @@ export function startGame(state: GameState): ActionResult {
   next.version++;
   events.push({ type: 'phase', phase: 'setup', player: next.currentPlayer });
 
-  // If nobody has anything to place (impossible with classic numbers, but keep safe) start turn 1.
   if (next.players.every((p) => p.armiesToPlace === 0)) beginFirstTurn(next, events);
   return { state: next, events };
 }
 
-/** Drop each remaining army on a uniformly random territory the player owns. */
 function distributeRandomly(state: GameState, player: Player, rng: Rng): void {
   const owned = mapOf(state).territoryIds.filter((t) => state.territories[t].owner === player.id);
   if (owned.length === 0) {
@@ -330,10 +305,6 @@ function distributeEvenly(state: GameState, player: Player, rng: Rng): void {
     i++;
   }
 }
-
-// ------------------------------------------------------------------
-// Action dispatch
-// ------------------------------------------------------------------
 
 export function applyAction(state: GameState, playerId: PlayerId, action: Action): ActionResult {
   if (state.phase === 'lobby') throw new RuleError('Game has not started');
@@ -381,15 +352,6 @@ export function applyAction(state: GameState, playerId: PlayerId, action: Action
   return { state: next, events };
 }
 
-// ------------------------------------------------------------------
-// Helpers
-// ------------------------------------------------------------------
-
-/**
- * Deep copy of a game state. States are plain JSON data, so a direct copy gives the same result as structuredClone
- * at a fraction of the cost (the clone was most of the time of a simulated move). The fields known to hold nested
- * data are copied by shape; any other object-valued field (added later, or in an old save) is deep-copied generically.
- */
 function clone(state: GameState): GameState {
   const next = { ...state };
   for (const k in next) {
@@ -397,7 +359,6 @@ function clone(state: GameState): GameState {
     if (typeof v === 'object' && v !== null && k !== 'territories' && k !== 'players' && k !== 'deck' && k !== 'discard')
       (next as unknown as Record<string, unknown>)[k] = copyPlain(v);
   }
-  // Territories and cards hold only primitives (see TerritoryState and Card), so a spread copies them fully.
   const territories: Record<TerritoryId, TerritoryState> = {};
   for (const t in state.territories) territories[t] = { ...state.territories[t] };
   next.territories = territories;
@@ -455,12 +416,10 @@ export function armiesOf(state: GameState, id: PlayerId): number {
   return territoriesOf(state, id).reduce((n, t) => n + state.territories[t].armies, 0);
 }
 
-/** True if the territory is an impassable blizzard (blizzards option). */
 export function isBlizzard(state: Pick<GameState, 'blizzards'>, t: TerritoryId): boolean {
   return (state.blizzards ?? []).includes(t);
 }
 
-/** A player controls a continent when they own every non-blizzard territory in it. */
 export function controlsContinent(state: Pick<GameState, 'territories' | 'blizzards'>, territories: TerritoryId[], id: PlayerId): boolean {
   const open = territories.filter((t) => !isBlizzard(state, t));
   return open.length > 0 && open.every((t) => state.territories[t].owner === id);
@@ -470,16 +429,10 @@ function unclaimedTerritories(state: GameState): TerritoryId[] {
   return mapOf(state).territoryIds.filter((t) => state.territories[t].owner === null && !isBlizzard(state, t));
 }
 
-/** Most blizzards a map allows: 8, or a sixth of its territories on bigger maps. */
 export function maxBlizzards(map: MapDef): number {
   return Math.max(8, Math.floor(map.territoryIds.length / 6));
 }
 
-/**
- * Pick `count` random blizzard territories. A territory is only frozen if the open territories stay one
- * connected network and every continent keeps at least two open territories, so the game stays winnable
- * and every continent bonus stays reachable.
- */
 export function pickBlizzards(map: MapDef, count: number, rng: Rng): TerritoryId[] {
   if (count <= 0) return [];
   const chosen = new Set<TerritoryId>();
@@ -511,7 +464,6 @@ export function continentsOf(state: GameState, id: PlayerId) {
   return mapOf(state).continents.filter((c) => controlsContinent(state, c.territories, id));
 }
 
-/** The layered bonus zones (Mega Earth) a player holds, by the same rule as a continent (blizzards left out). */
 export function zonesOf(state: GameState, id: PlayerId) {
   return mapOf(state).zones.filter((z) => controlsContinent(state, z.territories, id));
 }
@@ -524,7 +476,6 @@ export function reinforcementsFor(state: GameState, id: PlayerId): Reinforcement
   const owned = territoriesOf(state, id).length;
   const fromTerritories = Math.max(3, Math.floor(owned / 3));
   const continents = continentsOf(state, id).map((c) => ({ id: c.id, bonus: c.bonus }));
-  // Zones stack: a micro zone, its section, its region and its continent each pay.
   const zones = mapOf(state).zones.length ? zonesOf(state, id).map((z) => ({ id: z.id, bonus: z.bonus })) : null;
   const capitals = state.options.capitals ? capitalsHeldBy(state, id).length : 0;
   const fromCapitals = capitals * CAPITAL_BONUS;
@@ -532,11 +483,8 @@ export function reinforcementsFor(state: GameState, id: PlayerId): Reinforcement
   return { territories: owned, fromTerritories, continents, ...(zones ? { zones } : {}), capitals, fromCapitals, total };
 }
 
-/** Does the player have to trade cards right now before doing anything else? */
 export function mustTrade(state: GameState, id: PlayerId): boolean {
   const p = playerOf(state, id);
-  // 5 or more cards forces a trade: at the start of a turn, and straight after taking an eliminated
-  // player's cards (cards are only drawn at the end of a turn, so mid-turn this only happens on a kill).
   if (state.phase === 'reinforce' || state.phase === 'attack') return p.cards.length >= FORCED_TRADE_CARDS;
   return false;
 }
@@ -545,7 +493,6 @@ function requireTerritory(state: GameState, id: string): void {
   if (!mapOf(state).isTerritory(id)) throw new RuleError(`Unknown territory ${id}`);
 }
 
-/** Territories reachable from `from` through territories owned by `owner` (excluding from). */
 export function connectedTerritories(state: GameState, owner: PlayerId, from: TerritoryId): Set<TerritoryId> {
   const adjacency = mapOf(state).adjacency;
   const seen = new Set<TerritoryId>([from]);
@@ -562,10 +509,6 @@ export function connectedTerritories(state: GameState, owner: PlayerId, from: Te
   seen.delete(from);
   return seen;
 }
-
-// ------------------------------------------------------------------
-// Setup + reinforce: place
-// ------------------------------------------------------------------
 
 function doPlace(state: GameState, playerId: PlayerId, action: PlaceAction, events: GameEvent[]): void {
   const player = playerOf(state, playerId);
@@ -589,14 +532,12 @@ function doPlace(state: GameState, playerId: PlayerId, action: PlaceAction, even
     const limit = Math.min(player.armiesToPlace, state.options.setupBatch);
     const unclaimed = unclaimedTerritories(state);
     if (unclaimed.length > 0) {
-      // Claiming phase: exactly one army on one unclaimed territory.
       if (entries.length !== 1 || total !== 1) throw new RuleError('Claim exactly one unclaimed territory with one army');
       const [t] = entries[0];
       if (state.territories[t].owner !== null) throw new RuleError(`${t} is already claimed`);
       state.territories[t] = { owner: playerId, armies: 1 };
       player.armiesToPlace -= 1;
       events.push({ type: 'placed', player: playerId, territory: t, armies: 1 });
-      // Neutral in claim mode: nothing (2p claim mode gives the neutral no territories; its armies are dropped).
       advanceSetup(state, events);
       return;
     }
@@ -624,7 +565,6 @@ function doPlace(state: GameState, playerId: PlayerId, action: PlaceAction, even
 
 function advanceSetup(state: GameState, events: GameEvent[]): void {
   const order = state.turnOrder;
-  // Neutral armies for claim mode: once all territories are claimed, drop neutral's leftover armies evenly.
   const neutral = state.players.find((p) => p.isNeutral);
   if (neutral && neutral.armiesToPlace > 0 && unclaimedTerritories(state).length === 0) {
     const rng = rngOf(state);
@@ -635,7 +575,6 @@ function advanceSetup(state: GameState, events: GameEvent[]): void {
     beginFirstTurn(state, events);
     return;
   }
-  // Next living player in order who still has armies to place.
   const idx = order.indexOf(state.currentPlayer!);
   for (let i = 1; i <= order.length; i++) {
     const cand = order[(idx + i) % order.length];
@@ -652,7 +591,6 @@ function beginFirstTurn(state: GameState, events: GameEvent[]): void {
   state.round = 1;
   if (state.options.capitals && Object.keys(state.capitals).length === 0) {
     if (state.options.chooseCapitals) {
-      // Players pick their own capitals, in turn order, before anyone takes a turn.
       const picker = nextCapitalPicker(state);
       if (picker) {
         state.phase = 'capitals';
@@ -668,7 +606,6 @@ function beginFirstTurn(state: GameState, events: GameEvent[]): void {
   beginTurn(state, first, events);
 }
 
-/** Next player (in turn order) who still has to choose a capital, if any. */
 function nextCapitalPicker(state: GameState): PlayerId | undefined {
   return state.turnOrder.find((id) => {
     const p = playerOf(state, id);
@@ -694,7 +631,6 @@ function doChooseCapital(state: GameState, playerId: PlayerId, territory: Territ
   beginFirstTurn(state, events);
 }
 
-/** Each player's capital: their most heavily garrisoned territory after setup (ties: first by map order). */
 function assignCapitals(state: GameState, events: GameEvent[]): void {
   for (const p of state.players) {
     if (p.isNeutral || !p.alive || state.capitals[p.id]) continue;
@@ -718,7 +654,6 @@ function beginTurn(state: GameState, playerId: PlayerId, events: GameEvent[]): v
   state.fortifiedThisTurn = false;
   player.conqueredThisTurn = false;
   const reinforcements = reinforcementsFor(state, playerId);
-  // Round 1: going later is a disadvantage, so the Nth player in turn order gets at least N armies.
   if (state.round === 1 && state.options.firstRoundBonus) {
     const position = state.turnOrder.indexOf(playerId) + 1;
     if (position > reinforcements.total) {
@@ -731,10 +666,6 @@ function beginTurn(state: GameState, playerId: PlayerId, events: GameEvent[]): v
   events.push({ type: 'phase', phase: 'reinforce', player: playerId });
   autoTrade(state, playerId, events);
 }
-
-// ------------------------------------------------------------------
-// Cards
-// ------------------------------------------------------------------
 
 function doTrade(state: GameState, playerId: PlayerId, action: TradeAction, events: GameEvent[]): void {
   const player = playerOf(state, playerId);
@@ -755,7 +686,6 @@ function doTrade(state: GameState, playerId: PlayerId, action: TradeAction, even
   tradeSet(state, playerId, cards, events, false);
 }
 
-/** Trade three cards (already checked to be a valid set the player holds) for armies. */
 function tradeSet(state: GameState, playerId: PlayerId, cards: Card[], events: GameEvent[], auto: boolean): void {
   const player = playerOf(state, playerId);
   const armies = setValue(cards, state.options.cardValues ?? 'progressive', state.tradeCount, player.tradesMade ?? 0);
@@ -765,7 +695,6 @@ function tradeSet(state: GameState, playerId: PlayerId, cards: Card[], events: G
   state.discard.push(...cards);
   player.armiesToPlace += armies;
 
-  // Bonus: if any traded card shows a territory you own, +2 armies there (once per trade).
   let bonusTerritory: TerritoryId | null = null;
   for (const c of cards) {
     if (c.territory && state.territories[c.territory].owner === playerId) {
@@ -781,10 +710,6 @@ function tradeSet(state: GameState, playerId: PlayerId, cards: Card[], events: G
   events.push({ type: 'traded', player: playerId, cardIds: ids, cards: cards.map((c) => ({ ...c })), armies, bonusTerritory, ...(auto ? { auto: true } : {}) });
 }
 
-/**
- * The set the game trades for a player automatically: the most armies first, then one that shows a
- * territory they own (+2 there), then the one that spends the fewest wilds (so they keep their flexibility).
- */
 export function bestSet(state: GameState, playerId: PlayerId): Card[] | null {
   const player = playerOf(state, playerId);
   let best: { cards: Card[]; score: number[] } | null = null;
@@ -800,15 +725,11 @@ export function bestSet(state: GameState, playerId: PlayerId): Card[] | null {
   return best?.cards ?? null;
 }
 
-/**
- * Holding 5 or more cards (at the start of a turn, or after taking an eliminated player's hand) trades
- * sets in automatically until the player is back under the limit. The armies join armiesToPlace.
- */
 function autoTrade(state: GameState, playerId: PlayerId, events: GameEvent[]): void {
   const player = playerOf(state, playerId);
   while (player.cards.length >= FORCED_TRADE_CARDS) {
     const set = bestSet(state, playerId);
-    if (!set) break; // cannot happen with 5+ cards, but never loop forever
+    if (!set) break;
     tradeSet(state, playerId, set, events, true);
   }
 }
@@ -826,16 +747,10 @@ function drawCard(state: GameState, player: Player, events: GameEvent[]): void {
   events.push({ type: 'card_drawn', player: player.id });
 }
 
-// ------------------------------------------------------------------
-// Attack
-// ------------------------------------------------------------------
-
-/** Most dice a territory may defend with: 2, or 3 for a capital (Capital Conquest, as in RISK: Global Domination). */
 export function defenseDiceLimit(state: GameState, territory: TerritoryId): number {
   return state.options.capitals && Object.values(state.capitals).includes(territory) ? CAPITAL_DEFENSE_DICE : 2;
 }
 
-/** How many full blitzes a balanced blitz rolls before playing out the middle one. Odd, so there is a median. */
 export const BALANCED_BLITZ_RUNS = 5;
 
 interface Roll {
@@ -851,11 +766,9 @@ interface BattleRun {
   balanced?: boolean;
 }
 
-/** Roll one attack (or a whole blitz) on copies of the army counts. */
 function rollBattle(rng: Rng, fromArmies: number, toArmies: number, defenseLimit: number, dice: number | undefined, blitz: boolean, stopAt = 1): BattleRun {
   const rolls: Roll[] = [];
   for (;;) {
-    // Never roll more dice than the stack can lose without dropping below stopAt (see blitzAttackDice in odds.ts).
     const maxDice = Math.min(3, fromArmies - 1, fromArmies - stopAt);
     if (maxDice < 1) break;
     const aDiceCount = Math.min(dice ?? 3, maxDice);
@@ -876,10 +789,6 @@ function rollBattle(rng: Rng, fromArmies: number, toArmies: number, defenseLimit
   return { rolls, fromArmies, toArmies };
 }
 
-/**
- * The middle run by how well it went for the attacker: a conquest beats a failed attack, a conquest with
- * more armies left beats one with fewer, and a failed attack that left fewer defenders beats one that left more.
- */
 function medianRun(runs: BattleRun[]): BattleRun {
   const score = (r: BattleRun) => (r.toArmies === 0 ? 1_000_000 + r.fromArmies : -r.toArmies);
   const sorted = [...runs].sort((a, b) => score(a) - score(b));
@@ -917,8 +826,6 @@ function doAttack(state: GameState, playerId: PlayerId, action: AttackAction, ev
   const defenderId = to.owner!;
   const defenseLimit = defenseDiceLimit(state, action.to);
   const roll = () => rollBattle(rng, from.armies, to.armies, defenseLimit, action.dice, blitz, stopAt);
-  // Balanced blitz: roll the whole blitz BALANCED_BLITZ_RUNS times with real dice and play out the median
-  // run, so blitzes land close to the odds (fewer freak wins and collapses). Single rolls stay fully random.
   const result = blitz && state.options.balancedBlitz ? medianRun(Array.from({ length: BALANCED_BLITZ_RUNS }, roll)) : roll();
   saveRng(state, rng);
   let lastAttackerDice = 0;
@@ -943,7 +850,6 @@ function doAttack(state: GameState, playerId: PlayerId, action: AttackAction, ev
   }
 
   if (to.armies === 0) {
-    // Conquered.
     to.owner = playerId;
     player.conqueredThisTurn = true;
     events.push({ type: 'conquered', player: playerId, from: action.from, to: action.to, previousOwner: defenderId });
@@ -952,13 +858,11 @@ function doAttack(state: GameState, playerId: PlayerId, action: AttackAction, ev
     const maxArmies = from.armies - 1;
     state.pendingConquest = { from: action.from, to: action.to, minArmies: Math.max(1, minArmies), maxArmies };
 
-    // Capital Conquest: a captured capital is just a (valuable) territory; its old holder plays on.
     const defender = playerOf(state, defenderId);
     if (state.options.capitals && Object.values(state.capitals).includes(action.to)) {
       events.push({ type: 'capital_captured', player: playerId, territory: action.to, previousOwner: defenderId });
     }
 
-    // Elimination check.
     if (territoriesOf(state, defenderId).length === 0) {
       defender.alive = false;
       defender.eliminatedBy = playerId;
@@ -971,7 +875,6 @@ function doAttack(state: GameState, playerId: PlayerId, action: AttackAction, ev
       }
     }
 
-    // Auto-occupy if requested.
     if (action.occupy !== undefined) {
       const n =
         action.occupy === 'min'
@@ -1000,7 +903,6 @@ function doOccupy(state: GameState, playerId: PlayerId, armies: number, events: 
 function checkVictory(state: GameState, playerId: PlayerId, events: GameEvent[]): void {
   const alive = state.players.filter((p) => p.alive && !p.isNeutral);
   if (alive.length === 1) return finishGame(state, alive[0].id, 'domination', events);
-  // Capital Conquest: holding every capital (including those of eliminated players) wins outright.
   const capitals = Object.values(state.capitals);
   if (state.options.capitals && capitals.length > 1 && capitals.every((t) => state.territories[t]?.owner === playerId)) {
     finishGame(state, playerId, 'capitals', events);
@@ -1024,10 +926,6 @@ function doEndAttack(state: GameState, playerId: PlayerId, events: GameEvent[]):
   state.phase = 'fortify';
   events.push({ type: 'phase', phase: 'fortify', player: playerId });
 }
-
-// ------------------------------------------------------------------
-// Fortify + end turn
-// ------------------------------------------------------------------
 
 function doFortify(state: GameState, playerId: PlayerId, action: FortifyAction, events: GameEvent[]): void {
   if (state.phase !== 'fortify' && state.phase !== 'attack') throw new RuleError('Cannot fortify now');
@@ -1067,7 +965,6 @@ function doEndTurn(state: GameState, playerId: PlayerId, events: GameEvent[]): v
   nextTurn(state, playerId, events);
 }
 
-/** The closing ice froze out the player on turn mid-turn (ice.ts advanceIce): the next living player's turn begins. Mutates `state`. */
 export function passTurnFrom(state: GameState, fromPlayer: PlayerId, events: GameEvent[]): void {
   state.pendingConquest = null;
   nextTurn(state, fromPlayer, events);
@@ -1086,13 +983,11 @@ function nextTurn(state: GameState, fromPlayer: PlayerId, events: GameEvent[]): 
         checkIce(state, events);
         if (state.phase === 'finished') return;
       }
-      // The closing ice may have knocked out the next player: the next one still alive plays.
       const next = playerOf(state, cand).alive ? cand : [...order.slice(j), ...order.slice(0, j)].find((id) => playerOf(state, id).alive)!;
       beginTurn(state, next, events);
       return;
     }
   }
-  // Should be unreachable (victory is detected on elimination).
   checkVictory(state, fromPlayer, events);
 }
 
@@ -1102,8 +997,6 @@ function surrender(state: GameState, playerId: PlayerId): ActionResult {
   const player = playerOf(next, playerId);
   if (!player.alive) throw new RuleError('Already eliminated');
   player.alive = false;
-  // Surrendered territories become neutral-ish: keep ownership label but player is dead. For simplicity,
-  // hand them to a neutral player so the map stays playable.
   let neutral = next.players.find((p) => p.isNeutral);
   if (!neutral) {
     neutral = {
@@ -1148,17 +1041,12 @@ function surrender(state: GameState, playerId: PlayerId): ActionResult {
   return { state: next, events };
 }
 
-// ------------------------------------------------------------------
-// Legal move helper (used by UI, bots and MCP)
-// ------------------------------------------------------------------
-
 export interface LegalMoves {
   phase: GameState['phase'];
   yourTurn: boolean;
   mustTrade: boolean;
   armiesToPlace: number;
   canPlaceOn: TerritoryId[];
-  /** Max armies placeable this action (setup batch limit or armies to place). */
   placeLimit: number;
   tradeableSets: number[][];
   attacks: { from: TerritoryId; to: TerritoryId; maxDice: number }[];
@@ -1166,7 +1054,6 @@ export interface LegalMoves {
   canEndAttack: boolean;
   fortifies: { from: TerritoryId; to: TerritoryId; maxArmies: number }[];
   canEndTurn: boolean;
-  /** Capitals phase: territories you may choose as your capital. */
   capitalChoices: TerritoryId[];
 }
 
@@ -1268,7 +1155,6 @@ function fortifyOptions(state: GameState, playerId: PlayerId, owned: TerritoryId
   return out;
 }
 
-/** Territory indexes and index adjacency per map, for searches that run many times per position. */
 const indexedMaps = new WeakMap<MapDef, { index: Map<TerritoryId, number>; adj: number[][] }>();
 
 function indexedMap(map: MapDef) {
@@ -1281,10 +1167,6 @@ function indexedMap(map: MapDef) {
   return m;
 }
 
-/**
- * connectedTerritories for every source of one player in one position: owners are read once, and each search visits
- * territories in exactly the same order as connectedTerritories, so the targets come out in the same order.
- */
 class ConnectedSearch {
   private readonly ids: TerritoryId[];
   private readonly index: Map<TerritoryId, number>;

@@ -8,35 +8,22 @@ export interface PlayOptions {
   api: RiskApi;
   model: ChatModel;
   gameId: string;
-  /** This seat's player token (from create_game / join_game). */
   token: string;
-  /** Seat name, used when there is no character. */
   seatName: string;
-  /** Character id to play as, e.g. "marvel/ultron". Without one the model plays the general player. */
   character?: string;
-  /** Characters write key, so the diary and relationships can be saved after the game. */
   charactersKey?: string;
-  /** Stop after this many of our own turns and leave (surrender). Unlimited by default. */
   maxTurns?: number;
-  /** Model calls allowed per turn; after that the heuristic's first option is played (default 40). */
   maxCallsPerTurn?: number;
-  /** Post the model's "say" lines to the table chat (default true; at most one per turn). */
   chat?: boolean;
-  /** Write a diary entry and relationship notes when the game ends (default true, needs a character and the key). */
   reflect?: boolean;
   log?: (line: string) => void;
-  /** How long to keep retrying a game server that is down (network error or 5xx) before giving up (default 5 minutes). */
   retryForMs?: number;
-  /** Waits between those retries (injectable for tests). */
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** Model failures in a row (timeout, error, unusable answer) after which the rest of the turn plays option 1. */
 const MAX_MODEL_FAILURES = 3;
-/** Refused moves in a row on one turn after which the player stops trying and waits for the game to move on. */
 const MAX_REFUSALS = 3;
 
-/** A server error worth waiting out (it restarts on every deploy: connection refused, a proxy's 502); never a 4xx. */
 export function isTransient(err: unknown): boolean {
   return err instanceof RiskHttpError ? err.status >= 500 : err instanceof TypeError;
 }
@@ -45,7 +32,6 @@ const gameGone = (err: unknown) => err instanceof RiskHttpError && err.status ==
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Runs a game server call, retrying transient failures with backoff (1s, 2s, 4s ... capped at 30s). */
 export async function retryServer<T>(
   call: () => Promise<T>,
   o: { retryForMs?: number; sleep?: (ms: number) => Promise<void>; log?: (line: string) => void } = {},
@@ -72,19 +58,11 @@ export interface GameSummary {
   turns: number;
   decisions: number;
   modelCalls: number;
-  /** Decisions where the model's answer was unusable or failed, so option 1 was played. */
   fallbacks: number;
   diaryEntry: number | null;
   relationshipsUpdated: number;
 }
 
-/**
- * Plays one seat to the end of the game: wait for the turn, ask the model to pick among the legal options,
- * act, repeat; then, as the character, write what happened into its diary and relationships.
- * Every failure of the model (timeout, junk reply, error) falls back to the heuristic's first option, so the
- * table never waits on a broken model. A game server that is down for a while (a deploy) is waited out; a game
- * that is gone (404) ends the loop as abandoned.
- */
 export async function playGame(o: PlayOptions): Promise<GameSummary> {
   const { api, model, gameId, token } = o;
   const log = o.log ?? (() => {});
@@ -118,8 +96,6 @@ export async function playGame(o: PlayOptions): Promise<GameSummary> {
         view = w.state;
         continue;
       }
-      // A turn whose moves keep being refused is left to the game (its turn timer) instead of retried forever.
-      // (wait returns at once while it is our turn, so poll instead.)
       if (refusals.count >= MAX_REFUSALS && refusals.turn === view.turnNumber) {
         await (o.sleep ?? pause)(30_000);
         view = (await retry(() => api.getGame(gameId, token))).state;
@@ -141,7 +117,6 @@ export async function playGame(o: PlayOptions): Promise<GameSummary> {
         serverFailures = 0;
       } catch (err) {
         if (!isTransient(err) || ++serverFailures > 8) throw err;
-        // A move sent while the server went down may or may not have landed: read the game again and decide again.
         log(`game server failed during the turn (${errText(err)}): reading the game again`);
         await (o.sleep ?? pause)(Math.min(1000 * 2 ** (serverFailures - 1), 30_000));
         view = (await retry(() => api.getGame(gameId, token))).state;
@@ -181,7 +156,6 @@ async function playTurn(
   let calls = 0;
   let failures = 0;
   await readChat();
-  /** Sends a move; false when the server refused it (4xx). A gone game or a server that is down throws. */
   const send = async (action: Action, label: string) => {
     try {
       view = (await api.act(gameId, token, action)).state;
@@ -222,7 +196,6 @@ async function playTurn(
       continue;
     }
     if (!(await send(option.action, option.label))) {
-      // The options come from the engine's legal moves, so this should not happen; recover with the default.
       const fallback = refusals.count < MAX_REFUSALS ? decision.options.find((x, i) => i !== index && x.action) : undefined;
       if (fallback?.action) stats.fallbacks++;
       if (!fallback?.action || !(await send(fallback.action, fallback.label))) {
@@ -254,7 +227,6 @@ async function reflect(o: PlayOptions, ctx: PlayerContext, view: GameView, outco
   } catch (err) {
     log(`model failed to write the diary: ${err instanceof Error ? err.message : String(err)}`);
   }
-  // A diary entry is written even when the model's reflection is unusable: the record still counts the game.
   const entry = await o.api.addDiaryEntry(
     ctx.characterId,
     {

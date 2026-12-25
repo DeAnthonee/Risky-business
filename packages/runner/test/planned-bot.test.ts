@@ -4,7 +4,6 @@ import { choosePlannedAction, cleanPlan, isLegalAction, winChance, type Plan } f
 import { DEFAULT_OPTIONS } from '../src/presets.js';
 import { playHeadless, seeded } from './headless.js';
 
-/** A plan that is sometimes sensible, sometimes full of bad ids, wrong types and extreme numbers. */
 function randomPlan(view: GameView, random: () => number): Plan | null {
   const r = random();
   if (r < 0.2) return null;
@@ -44,7 +43,6 @@ describe('planned bot, headless six-player games with the default preset', () =>
           plan: seed % 4 === 0 ? () => null : (_s, view, rnd) => randomPlan(view, rnd),
           maxTurns: 1500,
         });
-        // playHeadless throws on any rule error; also nothing the view's legal list forbids.
         expect(r.illegal).toEqual([]);
         if (r.state.phase === 'finished') finished++;
       }
@@ -73,7 +71,6 @@ describe('planned bot, headless six-player games with the default preset', () =>
     expect(choices).toContain((a as Extract<Action, { type: 'choose_capital' }>).territory);
     const wanted = choices[choices.length - 1];
     expect(choosePlannedAction(view, me, { capital: wanted }, seeded(1))).toEqual({ type: 'choose_capital', territory: wanted });
-    // A capital that is not on offer is ignored.
     const other = choosePlannedAction(view, me, { capital: 'nowhere' }, seeded(1)) as Extract<Action, { type: 'choose_capital' }>;
     expect(choices).toContain(other.territory);
   });
@@ -90,7 +87,6 @@ describe('planned bot, headless six-player games with the default preset', () =>
       const avoid = view.players.filter((p) => p.id !== me).map((p) => p.id);
       if (state.phase === 'attack' && view.legal!.attacks.length > 0 && !view.legal!.pendingConquest) {
         const a = choosePlannedAction(view, me, { avoid }, rnd);
-        // Everyone is avoided: only a game-winning attack is allowed (not possible this early).
         expect(a?.type).not.toBe('attack');
         checked++;
       }
@@ -187,6 +183,6 @@ describe('winChance', () => {
     expect(winChance(10, 3, 2, false)).toBeGreaterThan(0.9);
     expect(winChance(10, 3, 3, false)).toBeLessThan(winChance(10, 3, 2, false));
     expect(winChance(2, 10, 2, false)).toBeLessThan(0.05);
-    expect(winChance(1000, 900, 2, false)).toBeGreaterThan(0.5); // scaled, does not blow up
+    expect(winChance(1000, 900, 2, false)).toBeGreaterThan(0.5);
   });
 });

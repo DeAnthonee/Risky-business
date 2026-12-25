@@ -1,10 +1,3 @@
-// CPU baseline for bench.py: the TypeScript self-play (npm run delove -- play, no logging) in N parallel processes.
-//
-//   node packages/delove-gpu/bench_cpu.mjs --agents delove-teacher@1,delove-teacher@1 --games 200 --procs 1
-//   node packages/delove-gpu/bench_cpu.mjs --agents random@1,random@1 --games 20 --procs 20
-//
-// Each process plays --games games (disjoint --start ranges, same --seed); prints games/s and engine decisions/s over
-// the wall time of the whole run. (Engine decisions count a fortify once; the GPU counts its two steps.)
 import { spawn } from 'node:child_process';
 import { parseArgs } from 'node:util';
 import { fileURLToPath } from 'node:url';

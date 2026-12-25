@@ -24,13 +24,11 @@ async function server(file: string | null) {
   return { store, risk, base, call };
 }
 
-/** A knockout of 4 people at tables of 2, played out by forfeits: round 1 then a final. Returns ids by name. */
 async function playKnockout(call: Awaited<ReturnType<typeof server>>['call']) {
   const id = (await call('/admin/tournaments', post({ name: 'Board Cup', groupSize: 2, fillBots: false }), ADMIN)).body.tournament.id;
   const entrants: Record<string, string> = {};
   for (const n of ['Ann', 'Bob', 'Cat', 'Dan']) entrants[n] = (await call(`/tournaments/${id}/join`, post({ playerName: n }))).body.entrantId;
   let t = (await call(`/admin/tournaments/${id}/start`, post(), ADMIN)).body.tournament;
-  // Round 1: the first seat of each table forfeits.
   for (const m of t.rounds[0].matches) await call(`/admin/tournaments/${id}/forfeit`, post({ entrantId: m.players[0].entrantId }), ADMIN);
   t = (await call(`/tournaments/${id}`)).body.tournament;
   expect(t.rounds).toHaveLength(2);
@@ -43,14 +41,12 @@ async function playKnockout(call: Awaited<ReturnType<typeof server>>['call']) {
 
 describe('tournament scoring (owner decisions 18 and 20)', () => {
   it('placement: 3 per round survived, final places 2 apart, the champion +6', () => {
-    // 100 seats, L = 3, final of 10 (the worked example).
     expect(placementPoints(3, 3, { place: 1, of: 10 }, true)).toBe(30);
     expect(placementPoints(3, 3, { place: 2, of: 10 }, false)).toBe(22);
     expect(placementPoints(3, 3, { place: 5, of: 10 }, false)).toBe(16);
     expect(placementPoints(3, 3, { place: 10, of: 10 }, false)).toBe(6);
     expect(placementPoints(3, 2, null, false)).toBe(3);
     expect(placementPoints(3, 1, null, false)).toBe(0);
-    // A one-round event: L = 1.
     expect(placementPoints(1, 1, { place: 1, of: 6 }, true)).toBe(16);
     expect(placementPoints(1, 1, { place: 6, of: 6 }, false)).toBe(0);
   });
@@ -73,9 +69,7 @@ describe('tournament scoring (owner decisions 18 and 20)', () => {
     };
     const r = scoreTournament(bracket, 1)!;
     const by = Object.fromEntries(r.entrants.map((e) => [e.name, e]));
-    // A: 3×1 + 2×1 + 6 = 11 placement, 2 tables × 2, 3 kills.
     expect(by.PA).toMatchObject({ placementPoints: 11, tablesWon: 2, tablePoints: 4, kills: 3, points: 18, champion: true, final: { place: 1, of: 2 } });
-    // D: final 2nd of 2 = 3; a decided table win = +1.
     expect(by.PD).toMatchObject({ placementPoints: 3, tablesWon: 1, tablePoints: 1, kills: 0, points: 4, final: { place: 2, of: 2 } });
     expect(by.PB).toMatchObject({ placementPoints: 0, points: 0, round: 1, final: null });
     expect(by.PF).toMatchObject({ key: 'player:pf', points: 1, kills: 1 });
@@ -100,13 +94,10 @@ describe('tournament scoring (owner decisions 18 and 20)', () => {
       champion: 'z',
     };
     const r = scoreTournament(bracket, 1)!;
-    // Everyone is scored, flagged.
     expect(r.entrants.map((e) => [e.name, e.bot, e.kind])).toEqual([['Bot 1', false, undefined], ['Zerg 1', false, undefined], ['Zerg 2', true, 'zerg'], ['Bot 2', true, 'bot']]);
     expect(r.entrants.find((e) => e.name === 'Zerg 2')).toMatchObject({ champion: true, tablesWon: 1, kills: 1 });
-    // The people keep their real places in the final (the Zerg won it): 2nd and 3rd of 4.
     expect(r.entrants.find((e) => e.name === 'Bot 1')!.final).toEqual({ place: 2, of: 4 });
     expect(rankTournaments([r]).map((x) => x.name)).toEqual(['Bot 1', 'Zerg 1']);
-    // Results saved before the flag existed: a bot key is a bot.
     const old = { ...r, entrants: r.entrants.map(({ bot: _b, kind: _k, ...e }) => e) } as unknown as typeof r;
     expect(rankTournaments([old]).map((x) => x.name)).toEqual(['Bot 1', 'Zerg 1']);
   });
@@ -135,17 +126,13 @@ describe('the tournament leaderboard', () => {
       expect(board.rankings).toHaveLength(4);
       const champion = t.champion.name.toLowerCase();
       expect(board.rankings[0]).toMatchObject({ key: `player:${champion}`, championships: 1, finals: 1, tablesWon: 2, bestFinish: 'champion' });
-      // Champion of a 2-round knockout with finals of 2: 3 + 2 + 6 = 11, plus 2 tables = 15 (forfeits credit no kills).
       expect(board.rankings[0].points).toBe(15);
       const runnerUp = final.players.find((p: any) => p.name !== t.champion.name);
       expect(board.rankings[1]).toMatchObject({ name: runnerUp.name, points: 3 + 2, bestFinish: '2nd in the final' });
       expect(board.rankings.slice(2).map((r: any) => r.points)).toEqual([0, 0]);
-      // The tables never count on the public board.
       expect((await call('/rankings')).body.rankings).toEqual([]);
       expect(store.rankings.rows()).toEqual([]);
-      // One result per tournament, even if it is read again.
       expect(store.tournamentBoard.record(store.tournaments.get(id)!)).toBe(false);
-      // Profiles.
       const p = (await call(`/rankings/profile?key=${encodeURIComponent(`player:${champion}`)}&board=tournament`)).body;
       expect(p).toMatchObject({ board: 'tournament', stats: { rank: 1, championships: 1, results: [{ tournamentId: id, finish: 'champion', points: 15 }] } });
       expect((await call('/rankings?board=nope')).status).toBe(400);
@@ -194,7 +181,6 @@ describe('the tournament leaderboard', () => {
     const dir = mkdtempSync(join(tmpdir(), 'risk-tboard-'));
     const file = join(dir, 'games.json');
     try {
-      // A tournament saved before the board existed: finished, but its tables have no scores.
       const now = Date.now();
       const old = {
         id: 'TOLD33', name: 'Old', status: 'finished', options: { map: 'skirmish' }, groupSize: 2, maxEntrants: 64, fillBots: false,

@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# The training pod (RunPod's PyTorch image with the network volume at /workspace): set up the repo at the uploaded
-# commit and the training PC's PyTorch, then run cloud/trainer.py (merge the cycle's arrays on the volume, unpack the
-# datasets, train.py, export_onnx.py). remote.py train uploads JOB (default /root/job) and starts this with nohup:
-#
-#   JOB/src.tar      git archive of the commit to run (train.py, export_onnx.py, merge.py, trainer.py)
-#   JOB/models/      the init model's .pt only (private: deleted when the run ends)
-#   JOB/job.json     {"torch": "2.11.0+cu128", ...: see cloud/trainer.py}
-#
-# JOB/status: setup, then trainer.py's (preparing, training, packing, done) or "failed: setup: <why>" (remote.py
-# replaces the pod) or "failed: <why>" (it does not: the data or the training failed).
 set -uo pipefail
 job=${1:-/root/job}
 repo=/root/repo

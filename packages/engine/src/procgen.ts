@@ -1,42 +1,18 @@
-/**
- * Procedural boards: a seeded, deterministic generator for small hex boards, used for nested ("Inception")
- * tournaments and anywhere a fresh board is wanted. A generated board has no JSON in the repo: its id carries
- * the generator version and every input (`gen1-s<seed>-p<seats>-t<territories>[-r<regions>][-c<passes>]`), and
- * getMap (maps.ts) builds it on first use. The same id gives the same board on every machine and in every browser,
- * so saved games and records keep loading (README hard rules 7, 9 and 10).
- *
- * gen1 is frozen: any change to its output is a new version (gen2, ...), and gen1 stays as it is. The golden
- * hashes in packages/engine/test/procgen.test.ts fail on any change to a gen1 board.
- *
- * Determinism: only createRng/nextInt from rng.ts, integer arithmetic and fixed iteration orders. No Math.random,
- * no clocks, and no Math.sin/cos/sqrt/exp (not guaranteed bit-identical across JS engines). Every coordinate is an
- * integer. This file is not mirrored by the GPU mirror (packages/delove-gpu), so it can change without a re-verify;
- * only gen1's output must not.
- */
 import { createRng, nextInt, type Rng } from './rng.js';
 import { RuleError } from './types.js';
 import type { ContinentDef, MapDef, SeaLink, TerritoryDef } from './maps.js';
 
-/** A generated board's id, e.g. 'gen1-s42-p4-t20'. */
 export type GenMapId = `gen${number}-${string}`;
 
-/** Every input of a gen1 board. */
 export interface GenSpec {
-  /** Generator version. */
   v: 1;
-  /** Any 32-bit unsigned integer. */
   seed: number;
-  /** Players the board is made for (its maxPlayers): 2-10. */
   seats: number;
-  /** Territory count: max(8, 3 * seats) up to 120. */
   territories: number;
-  /** Regions (bonus areas): 2 up to territories / 3. Default: defaultRegions(territories). */
   regions: number;
-  /** Land passes between each pair of linked regions: 1 or 2. Default 1. */
   passes: number;
 }
 
-/** The board as maps.ts wraps it (the same shape as packages/engine/src/generated/*.json). */
 export interface GeneratedMap {
   id: GenMapId;
   name: string;
@@ -48,7 +24,6 @@ export interface GeneratedMap {
   seaLinks: SeaLink[];
 }
 
-/** Board size per seat (owner, 2026-10-27, up from 5): default 8 territories per player, 4 to 10 allowed. */
 export const DEFAULT_TERRITORIES_PER_SEAT = 8;
 export const TERRITORIES_PER_SEAT_RANGE = { min: 4, max: 10 } as const;
 export const GEN_SEATS_RANGE = { min: 2, max: 10 } as const;
@@ -58,7 +33,6 @@ export function minTerritories(seats: number): number {
   return Math.max(8, 3 * seats);
 }
 
-/** About one region per 5 territories, at least 2. */
 export function defaultRegions(territories: number): number {
   return Math.max(2, Math.floor((territories + 2) / 5));
 }
@@ -67,10 +41,6 @@ export function maxRegions(territories: number): number {
   return Math.floor(territories / 3);
 }
 
-/**
- * The spec for a board with `seats` players, sized `territoriesPerSeat` territories per player (default 8).
- * The id stores the resulting territory count, so changing the default later never changes a saved board.
- */
 export function genSpecFor(opts: { seed: number; seats: number; territoriesPerSeat?: number; regions?: number; passes?: number }): GenSpec {
   const tps = opts.territoriesPerSeat ?? DEFAULT_TERRITORIES_PER_SEAT;
   if (!Number.isInteger(tps) || tps < TERRITORIES_PER_SEAT_RANGE.min || tps > TERRITORIES_PER_SEAT_RANGE.max)
@@ -81,7 +51,6 @@ export function genSpecFor(opts: { seed: number; seats: number; territoriesPerSe
   return spec;
 }
 
-/** The id of a board: `genSpecFor` + `formatGenId`. */
 export function genMapId(opts: Parameters<typeof genSpecFor>[0]): GenMapId {
   return formatGenId(genSpecFor(opts));
 }
@@ -99,7 +68,6 @@ function checkSpec(s: GenSpec): void {
   if (problems.length) throw new RuleError(`Invalid generated board: ${problems.slice(-3).join('; ')}`);
 }
 
-/** Canonical id: regions and passes are written only when they differ from their defaults. */
 export function formatGenId(s: GenSpec): GenMapId {
   checkSpec(s);
   let id = `gen${s.v}-s${s.seed}-p${s.seats}-t${s.territories}`;
@@ -110,12 +78,10 @@ export function formatGenId(s: GenSpec): GenMapId {
 
 const GEN_ID = /^gen(\d+)-s(0|[1-9]\d{0,9})-p([1-9]\d?)-t([1-9]\d{0,2})(?:-r([1-9]\d?))?(?:-c([1-9]))?$/;
 
-/** True when `id` looks like a generated board's id (cheap: no generation, no range checks). */
 export function looksLikeGenId(id: unknown): id is GenMapId {
   return typeof id === 'string' && id.startsWith('gen') && GEN_ID.test(id);
 }
 
-/** Parse a generated board's id. Throws RuleError when it is malformed, out of range or not canonical. */
 export function parseGenId(id: string): GenSpec {
   const m = GEN_ID.exec(id);
   if (!m) throw new RuleError(`Unknown map "${id}"`);
@@ -134,10 +100,6 @@ export function parseGenId(id: string): GenSpec {
   return spec;
 }
 
-// ---- hex grid --------------------------------------------------------------------------------------------------
-// Pointy-top hexes in "odd-r" offset coordinates: odd rows are shifted half a cell right. A cell is 36 wide and
-// 40 tall, rows are 30 apart; every vertex is on an integer point. Edge d of a cell runs from vertex d to d+1
-// (clockwise from the top), and its neighbour across edge d is NB_*[d].
 const CELL_W = 36;
 const HALF_W = 18;
 const ROW_H = 30;
@@ -145,14 +107,12 @@ const MARGIN = 24;
 const VERT: ReadonlyArray<readonly [number, number]> = [[0, -20], [18, -10], [18, 10], [0, 20], [-18, 10], [-18, -10]];
 const NB_EVEN: ReadonlyArray<readonly [number, number]> = [[0, -1], [1, 0], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
 const NB_ODD: ReadonlyArray<readonly [number, number]> = [[1, -1], [1, 0], [1, 1], [0, 1], [-1, 0], [0, -1]];
-/** Land cells per territory, before the channels between regions are cut. */
 const CELLS_PER_TERRITORY = 10;
 const MAX_ATTEMPTS = 60;
 
 interface Grid {
   cols: number;
   rows: number;
-  /** Neighbour cell index across each edge, or -1 off the grid. */
   nb: Int32Array;
   cx: Int32Array;
   cy: Int32Array;
@@ -184,7 +144,6 @@ function isqrt(n: number): number {
   return x;
 }
 
-/** 32-bit integer mix of a seed with a salt (for retries and sub-streams). */
 function mix(a: number, b: number): number {
   let h = (a ^ Math.imul(b + 0x9e3779b9, 0x85ebca6b)) >>> 0;
   h = Math.imul(h ^ (h >>> 16), 0x7feb352d) >>> 0;
@@ -192,7 +151,6 @@ function mix(a: number, b: number): number {
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-/** Cells reachable from `start` through cells where `inside(i)` holds, in BFS order, with distances. */
 function bfs(g: Grid, starts: number[], inside: (i: number) => boolean): Int32Array {
   const dist = new Int32Array(g.cols * g.rows).fill(-1);
   const queue: number[] = [];
@@ -213,7 +171,6 @@ function bfs(g: Grid, starts: number[], inside: (i: number) => boolean): Int32Ar
   return dist;
 }
 
-/** `k` seed cells among `cells` by farthest-point sampling over BFS distance inside `inside`. */
 function spreadSeeds(g: Grid, rng: Rng, cells: number[], k: number, inside: (i: number) => boolean): number[] {
   const seeds = [cells[nextInt(rng, cells.length)]];
   while (seeds.length < k) {
@@ -226,10 +183,6 @@ function spreadSeeds(g: Grid, rng: Rng, cells: number[], k: number, inside: (i: 
   return seeds;
 }
 
-/**
- * Grow one label per seed over the cells where `inside` holds, always growing the label furthest below its
- * target (sizes compared by cross-multiplication), by a random frontier cell. Returns the label per cell (-1 = none).
- */
 function grow(g: Grid, rng: Rng, seeds: number[], targets: number[], inside: (i: number) => boolean): Int32Array {
   const label = new Int32Array(g.cols * g.rows).fill(-1);
   const size = seeds.map(() => 1);
@@ -252,7 +205,6 @@ function grow(g: Grid, rng: Rng, seeds: number[], targets: number[], inside: (i:
     }
     if (pick < 0) return label;
     const f = frontier[pick];
-    // A random live frontier cell: swap it to the end and take it.
     let at = nextInt(rng, f.length);
     while (label[f[at]] >= 0) {
       f[at] = f[f.length - 1];
@@ -270,8 +222,6 @@ function grow(g: Grid, rng: Rng, seeds: number[], targets: number[], inside: (i:
   }
 }
 
-// ---- names ------------------------------------------------------------------------------------------------------
-// Original names from short syllable lists (real-sounding place names are fine; no franchise names).
 const PREFIXES = ['Ash', 'Bram', 'Cal', 'Dun', 'Ell', 'Fen', 'Gar', 'Hal', 'Ist', 'Kel', 'Lun', 'Mar', 'Nor', 'Oss', 'Pell', 'Quen', 'Ros', 'Sel', 'Tor', 'Vel', 'Wen', 'Yar', 'Brack', 'Cor'];
 const SUFFIXES = ['brook', 'by', 'dale', 'den', 'fell', 'ford', 'gate', 'holm', 'hurst', 'mere', 'moor', 'ness', 'ridge', 'stead', 'thorpe', 'wick', 'wold', 'worth', 'combe', 'haven'];
 const REGION_ROOTS = ['Amber', 'Briar', 'Cinder', 'Dusk', 'Ember', 'Frost', 'Gold', 'Iron', 'Mist', 'Raven', 'Salt', 'Stone', 'Thorn', 'Willow', 'Wolf', 'Copper', 'Heron', 'Bracken', 'Hollow', 'Lantern', 'Pine', 'Rook', 'Sorrel', 'Tallow', 'Umber', 'Vesper', 'Wren', 'Yew', 'Alder', 'Bell', 'Cobalt', 'Drift', 'Elder', 'Flint', 'Gorse', 'Hazel', 'Juniper', 'Larch', 'Moss', 'Nettle'];
@@ -288,12 +238,7 @@ function pickDistinct(rng: Rng, n: number, count: number): number[] {
   return out;
 }
 
-// ---- geometry -----------------------------------------------------------------------------------------------------
-
-/** SVG path of the union of the cells where `inside` holds: one closed ring per boundary, clockwise. */
 function tracePath(g: Grid, cells: number[], inside: (i: number) => boolean): { path: string; minX: number; minY: number; maxX: number; maxY: number } {
-  // Every boundary edge, keyed by its start vertex. A hex vertex touches three cells, so for any union of cells
-  // each boundary vertex has exactly one outgoing boundary edge: the rings never branch.
   const next = new Map<number, number>();
   const key = (x: number, y: number) => x * 65536 + y;
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -327,14 +272,10 @@ function tracePath(g: Grid, cells: number[], inside: (i: number) => boolean): { 
   return { path, minX, minY, maxX, maxY };
 }
 
-/** Suggested region bonus, as build-map.mjs prints it: max(1, round(size / 3 + entries * 0.6)), in integers. */
 export function suggestBonus(size: number, entries: number): number {
   return Math.max(1, Math.floor((10 * size + 18 * entries + 15) / 30));
 }
 
-// ---- the generator ------------------------------------------------------------------------------------------------
-
-/** Build a gen1 board. Throws RuleError for a bad spec, or if no attempt passes the quality checks. */
 export function generateMap(spec: GenSpec): GeneratedMap {
   checkSpec(spec);
   const problems: string[] = [];
@@ -346,7 +287,6 @@ export function generateMap(spec: GenSpec): GeneratedMap {
   throw new RuleError(`Could not generate ${formatGenId(spec)}: ${problems.slice(-3).join('; ')}`);
 }
 
-/** Generate the board for a gen id (parse + generate). */
 export function generateFromId(id: string): GeneratedMap {
   return generateMap(parseGenId(id));
 }
@@ -354,7 +294,6 @@ export function generateFromId(id: string): GeneratedMap {
 function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
   const T = spec.territories;
   const K = spec.regions;
-  // ---- 1. grid and land: a blob grown from the middle, about half the grid ----
   const landTarget = Math.floor((T * CELLS_PER_TERRITORY * 13) / 10);
   const area = landTarget * 2;
   const cols = Math.max(8, isqrt(Math.floor((area * 115) / 100)) + 2);
@@ -391,7 +330,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
     addFrontier(start);
     let count = 1;
     while (count < landTarget && frontier.length) {
-      // The roundest of three random frontier cells: a blob with a bumpy coast.
       let at = nextInt(rng, frontier.length);
       for (let t = 0; t < 2; t++) {
         const other = nextInt(rng, frontier.length);
@@ -404,7 +342,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
       count++;
       addFrontier(cell);
     }
-    // Smooth: fill inlets and one-cell lakes, drop spits.
     for (let pass = 0; pass < 2; pass++) {
       const snap = land.slice();
       for (let i = 0; i < n; i++) {
@@ -423,7 +360,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
   const landCells: number[] = [];
   for (let i = 0; i < n; i++) if (land[i]) landCells.push(i);
 
-  // ---- 2. regions ----
   const isLand = (i: number) => land[i] === 1;
   const regionSeeds = spreadSeeds(g, rng, landCells, K, isLand);
   if (regionSeeds.length < K) return 'too few region seeds';
@@ -433,7 +369,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
   const regionCells: number[][] = Array.from({ length: K }, () => []);
   for (const i of landCells) regionCells[region[i]].push(i);
 
-  // Region contacts on the uncut land: pairs [a, b] (a < b) with their border cell pairs.
   const contacts = new Map<number, Array<[number, number]>>();
   for (const i of landCells)
     for (let d = 0; d < 6; d++) {
@@ -445,7 +380,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
     }
   const pairs = [...contacts.keys()].filter((k) => contacts.get(k)!.length >= 3).sort((a, b) => a - b);
 
-  // ---- 3. which neighbouring regions stay linked: a random spanning tree, then extra links up to 3 per region ----
   const order = pairs.slice();
   for (let i = order.length - 1; i > 0; i--) {
     const j = nextInt(rng, i + 1);
@@ -466,7 +400,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
     } else rest.push(k);
   }
   if (new Set(Array.from({ length: K }, (_, i) => find(i))).size > 1) return 'regions not connected';
-  // Regions left with one link get a second where they can; then any pair where both have room.
   for (const wantLeaf of [true, false])
     for (const k of rest.slice()) {
       const a = Math.floor(k / K), b = k % K;
@@ -480,17 +413,11 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
     }
   linked.sort((a, b) => a - b);
 
-  // ---- 4. cut a one-cell channel along every region border, keeping land bridges ("passes") for linked pairs ----
-  // A region with a single neighbour gets two passes to it, so it still has two entries.
   const regionSize = regionCells.map((c) => c.length);
-  // The side of each pair that turns to water: the bigger region (ties: the higher index), unless only the other
-  // side has a cell that can be a pass.
   const cutOf = new Map<number, number>();
   const cutSide = (a: number, b: number) => cutOf.get(a * K + b) ?? (regionSize[a] > regionSize[b] ? a : b);
   const keep = new Uint8Array(n);
   const linkedSet = new Set(linked);
-  // Pass cells on `side` toward `other`: touching only these two regions, with a neighbour of its own region that
-  // does not touch the other one (so the pass stays joined to its region after the cut).
   const passCells = (k: number, side: number, other: number) => {
     const cand: number[] = [];
     for (const [i, j] of contacts.get(k)!) {
@@ -525,7 +452,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
     }
     if (!cand.length) return 'no pass cell';
     const want = Math.max(spec.passes, degree[a] === 1 || degree[b] === 1 ? 2 : 1);
-    // Spread the passes along the border: sort the candidates across the line between the regions' seeds.
     const sa = regionSeeds[a], sb = regionSeeds[b];
     const px = -(g.cy[sb] - g.cy[sa]), py = g.cx[sb] - g.cx[sa];
     cand.sort((x, y) => g.cx[x] * px + g.cy[x] * py - (g.cx[y] * px + g.cy[y] * py) || x - y);
@@ -537,7 +463,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
     for (let d = 0; d < 6; d++) {
       const j = g.nb[i * 6 + d];
       if (j < 0 || !land[j] || region[j] === region[i]) continue;
-      // Every border is cut on its pair's cut side (linked or not); only the pass cells stay.
       if (cutSide(Math.min(region[i], region[j]), Math.max(region[i], region[j])) === region[i]) {
         cut[i] = 1;
         break;
@@ -545,8 +470,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
     }
   }
   for (const i of landCells) if (cut[i]) land[i] = 0;
-  // Trim the one-cell spurs the cut leaves (cells with at most one land neighbour), then each region keeps its
-  // largest piece; slivers become water.
   for (let changed = true; changed; ) {
     changed = false;
     for (const i of landCells) {
@@ -565,7 +488,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
   for (let r = 0; r < K; r++) keepLargest(g, land, (i) => land[i] === 1 && region[i] === r);
   const cells: number[] = [];
   for (let i = 0; i < n; i++) if (land[i]) cells.push(i);
-  // No contact may remain between unlinked regions.
   for (const i of cells)
     for (let d = 0; d < 6; d++) {
       const j = g.nb[i * 6 + d];
@@ -573,7 +495,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
         return 'unlinked regions touch';
     }
 
-  // ---- 5. territories: shared out by region size, grown inside each region ----
   const rc: number[][] = Array.from({ length: K }, () => []);
   for (const i of cells) rc[region[i]].push(i);
   const total = cells.length;
@@ -599,17 +520,14 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
   for (const i of cells) tCells[terr[i]].push(i);
   if (tCells.some((c) => c.length < 4)) return 'a territory under 4 cells';
 
-  // ---- 6. adjacency ----
   const adj = Array.from({ length: T }, () => new Set<number>());
   for (const i of cells)
     for (let d = 0; d < 6; d++) {
       const j = g.nb[i * 6 + d];
       if (j >= 0 && land[j] && terr[j] !== terr[i]) adj[terr[i]].add(terr[j]);
     }
-  // A few dead ends are fine (one per 15 territories); a board full of them is not.
   if (adj.some((s) => s.size < 1) || adj.filter((s) => s.size < 2).length > Math.floor(T / 15)) return 'too many dead-end territories';
   const tRegion = tCells.map((c) => region[c[0]]);
-  // Entry territories per region: 1-3 for a region of up to 5 territories, up to 5 for a bigger one.
   const entries = new Array(K).fill(0);
   for (let t = 0; t < T; t++) if ([...adj[t]].some((u) => tRegion[u] !== tRegion[t])) entries[tRegion[t]]++;
   for (let r = 0; r < K; r++) {
@@ -618,8 +536,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
   }
   if (!connected(T, adj)) return 'board not connected';
 
-  // ---- 7. ids, names, geometry ----
-  // Regions in reading order of their first cell; territories by region, then reading order of their first cell.
   const regionOrder = Array.from({ length: K }, (_, r) => r).sort((a, b) => rc[a][0] - rc[b][0]);
   const regionRank = new Array(K);
   regionOrder.forEach((r, i) => (regionRank[r] = i));
@@ -642,7 +558,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
     const own = tCells[t];
     const inside = (i: number) => land[i] === 1 && terr[i] === t;
     const shape = tracePath(g, own, inside);
-    // Badge anchor: the most enclosed cell, then the one nearest the cells' centroid.
     let sx = 0, sy = 0;
     for (const i of own) {
       sx += g.cx[i];
@@ -708,7 +623,6 @@ function attemptBoard(spec: GenSpec, rng: Rng): GeneratedMap | string {
   };
 }
 
-/** Keep only the largest connected piece of the cells where `inside` holds; the rest of them become water. */
 function keepLargest(g: Grid, land: Uint8Array, inside: (i: number) => boolean): void {
   const n = g.cols * g.rows;
   const comp = new Int32Array(n).fill(-1);
@@ -748,12 +662,6 @@ function connected(T: number, adj: Set<number>[]): boolean {
   return count === T;
 }
 
-/**
- * A region label position over open water near the region: the client draws it upper-case, centred, about 9.5
- * units per character and 12 tall. The box must clear every land cell and badge, stay inside the board and not
- * overlap the labels already `placed` (each [x, y, half width], appended to). Returns null when nothing fits (the
- * client then places it above the region's badges).
- */
 function placeLabel(
   g: Grid,
   land: Uint8Array,
@@ -783,8 +691,6 @@ function placeLabel(
     for (const [px, py, pw] of placed) if (Math.abs(px - x) < halfW + pw + 8 && Math.abs(py - y) < 2 * halfH + 6) clear = false;
     for (let j = 0; j < n && clear; j++) {
       if (!land[j]) continue;
-      // A land hex (radius 20) overlaps the box when its centre is within the box grown by the hex's size.
-      // Plus a few units of open water around the text.
       if (Math.abs(g.cx[j] - x) < halfW + 24 && Math.abs(g.cy[j] - y) < halfH + 26) clear = false;
     }
     for (const [ax, ay] of anchors) if (Math.abs(ax - x) < halfW + 24 && Math.abs(ay - y) < halfH + 24) clear = false;
@@ -797,13 +703,6 @@ function placeLabel(
   return best;
 }
 
-// ---- start spots ----------------------------------------------------------------------------------------------------
-
-/**
- * `n` start territories on any board, one per region in n different regions, spread as far apart as possible
- * (max-min BFS distance over the adjacency, then the smallest spread of nearest-spot distances). Deterministic for
- * a given board and seed. Used for the portals of a nested board (a winner of each child table starts there).
- */
 export function pickStartSpots(map: MapDef, n: number, seed = 0): string[] {
   const ids = map.territoryIds;
   if (n < 1 || n > map.continents.length) throw new RuleError(`${map.name} has ${map.continents.length} regions; cannot pick ${n} start spots in different regions`);

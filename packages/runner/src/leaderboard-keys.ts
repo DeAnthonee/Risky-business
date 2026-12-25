@@ -1,9 +1,3 @@
-/**
- * Leaderboard keys for the runner's own LEADERBOARD.md: versioned seat names (Ronny@13, Delove@3) and unranked aliases
- * (player:jinx) merge into one entry per character. Runner-only on purpose: the engine's ranking.ts is mirrored by
- * Delove's GPU trainer and decides the live site's leaderboard, so it is not changed for this.
- */
-
 export const CANONICAL_LEAGUE_CHARACTERS: Record<string, string> = {
   jinx: 'Jinx',
   shaco: 'Shaco',
@@ -17,7 +11,6 @@ export const CANONICAL_LEAGUE_CHARACTERS: Record<string, string> = {
   ahri: 'Ahri',
 };
 
-/** Named DeLOVE seats that keep one leaderboard entry across model versions. */
 const MODEL_SEATS = ['Delove', 'Ronny', 'Joey', 'Hans', 'Demonte', 'Dejean', 'Demario', 'Kai', 'Lauren', 'Diane', 'Jason'];
 
 export function normalizeLeaderboardKey(raw: string): { key: string; name: string; playerId: string } {

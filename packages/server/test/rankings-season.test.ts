@@ -3,7 +3,6 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// Lets one test make the archive rename fail.
 const fail = { rename: false };
 vi.mock('node:fs', async (orig) => {
   const fs = await orig<typeof import('node:fs')>();

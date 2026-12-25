@@ -1,5 +1,3 @@
-// Tests for scripts/fold-logs.mjs: run with `node --test scripts/` (part of `npm test` as `npm run logs:test`).
-
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";

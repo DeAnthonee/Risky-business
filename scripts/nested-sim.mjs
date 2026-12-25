@@ -1,24 +1,4 @@
 #!/usr/bin/env node
-/**
- * A whole nested ("Inception") tournament without the website: plan, boards, every table played by server bots, the
- * round ends (every table finished, or the deadline and a last lap to the end of each table's go-around of turns), tables decided on standing, winners on their portals, the champion. Reads the built server and engine
- * (run `npm run build` first); never selfplay or Delove. Nothing is written to the repo.
- *
- * Headless (default): one process, no network, a fake clock that jumps to a round's deadline when no table can move,
- * and the bots driven step by step (round-robin over the tables). With the same --seed the run is the same: the same
- * plan, boards, tables, standings and champion (Math.random is replaced by a seeded generator for the run).
- *
- *   npm run nested:sim -- --seats 100 [--seed 7] [--final world] [--tps 5] [--runs 2]
- *
- * Live (--live): a real server on 127.0.0.1 (port 0) with real timers, bots at --delay ms per move, and --spectators
- * fake WebSocket spectators on every table. It reports event-loop lag (p50/p99/max), commits/s, spectator messages/s,
- * snapshot save time and heap every 10 s, for --minutes, then exits. This is the load check before a live 100-seat run.
- *
- *   npm run nested:sim -- --live --seats 100 --delay 300 --spectators 20 --minutes 3
- *
- * Seats are server bots for now: the 20-Delove + 80-Zerg event seats Zerg entrants once those land (#182), and Delove
- * joins from the training PC over /api.
- */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -39,7 +19,6 @@ const finalMap = opt('final', undefined);
 const tps = Number(opt('tps', 5));
 const live = flag('live');
 
-/** mulberry32: the run's Math.random, so game seeds and bot choices repeat with --seed. */
 function seededRandom(s) {
   let state = s >>> 0;
   return () => {
@@ -53,7 +32,6 @@ function seededRandom(s) {
 const load = (p) => import(pathToFileURL(join(root, p)).href);
 const { Store } = await load('packages/server/dist/store.js');
 
-/** Entrants: "Delove n" stand-ins (a fifth) and "Zerg n" (the rest), all server bots for now. */
 function addEntrants(t) {
   const delove = Math.round(seats / 5);
   for (let i = 1; i <= seats; i++) t.entrants.push({ id: `e_sim${i}`, name: i <= delove ? `Delove ${i}` : `Zerg ${i - delove}`, isBot: true, joinedAt: 0 });
@@ -69,9 +47,6 @@ function planLine(t) {
   }).join(' > ');
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// headless
-
 class FakeClock {
   t = 1_700_000_000_000;
   timers = [];
@@ -84,7 +59,6 @@ class FakeClock {
   clearTimeout = (h) => {
     this.timers = this.timers.filter((x) => x !== h);
   };
-  /** Jump to the next timer and fire it. */
   next() {
     const h = this.timers.sort((a, b) => a.at - b.at)[0];
     if (!h) return false;
@@ -102,7 +76,6 @@ function headless(run) {
   const store = new Store(null, {}, { clock });
   const started = Date.now();
   try {
-    // Bots never move by their own timer here (the loop below moves them); 2 s is the longest pace allowed.
     const t = store.tournaments.create(spec({ botDelayMs: 2000 }));
     addEntrants(t);
     store.tournaments.start(t.id);
@@ -128,7 +101,6 @@ function headless(run) {
         }
         if (t.rounds.length !== roundAt || t.status !== 'running') break;
       }
-      // Nobody can move (or a table loops forever): the clock runs to the round's deadline.
       if ((!moved || roundSteps > STEP_CAP) && t.status === 'running' && !clock.next()) throw new Error('stuck: no move and no deadline');
     }
     const wall = Date.now() - started;
@@ -150,14 +122,10 @@ function headless(run) {
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------
-// live
-
 async function liveRun() {
   const { createRiskServer } = await load('packages/server/dist/app.js');
   const dir = mkdtempSync(join(tmpdir(), 'risk-nested-sim-'));
   const store = new Store(join(dir, 'games.json'));
-  // Snapshot cost: time every whole-store save.
   const saves = [];
   const save = store.save.bind(store);
   store.save = () => {
@@ -176,7 +144,6 @@ async function liveRun() {
   try {
     await liveTournament(store, risk, () => commits, saves);
   } finally {
-    // The temp data dir goes even when the run fails.
     await risk.shutdown('sim').catch(() => {});
     rmSync(dir, { recursive: true, force: true });
   }

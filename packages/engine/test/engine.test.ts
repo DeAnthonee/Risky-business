@@ -129,13 +129,11 @@ describe('setup', () => {
     expect(held).toHaveLength(10);
     for (const t of held) expect(state.territories[t].armies).toBe(3);
     expect(neutral.armiesToPlace).toBe(0);
-    // The other 32 territories are dealt 8 each and players keep the classic 30 starting armies.
     for (const p of state.players.filter((x) => !x.isNeutral)) {
       expect(territoriesOf(state, p.id)).toHaveLength(8);
       expect(p.armiesToPlace).toBe(30 - 8);
     }
     expect(TERRITORY_IDS.every((t) => state.territories[t].owner !== null)).toBe(true);
-    // Setup finishes and Neutral never gets a turn.
     let s = finishSetup(state);
     for (let i = 0; i < 8; i++) {
       expect(s.currentPlayer).not.toBe(NEUTRAL_ID);
@@ -148,7 +146,7 @@ describe('setup', () => {
   it('neutral territories: off by default, ignored for 2 players, validated, work in claim mode', () => {
     expect(setup(3).state.players.some((p) => p.isNeutral)).toBe(false);
     const two = setup(2, { neutrals: 10 }).state;
-    expect(territoriesOf(two, NEUTRAL_ID)).toHaveLength(14); // classic 2-player Neutral, unchanged
+    expect(territoriesOf(two, NEUTRAL_ID)).toHaveLength(14);
     expect(() => createGame('x', { neutrals: 15 })).toThrow(RuleError);
     expect(() => createGame('x', { neutralArmies: 0 })).toThrow(RuleError);
     expect(setOptions(createGame('x', { map: 'world', neutrals: 24 }), { map: 'classic' }).options.neutrals).toBe(14);
@@ -177,7 +175,7 @@ describe('setup', () => {
     expect(state.currentPlayer).toBe(state.turnOrder[0]);
     expect(state.turnNumber).toBe(1);
     const total = TERRITORY_IDS.reduce((n, t) => n + state.territories[t].armies, 0);
-    expect(total).toBe(35 * 3); // every starting army is on the board
+    expect(total).toBe(35 * 3);
   });
   it('autoSetup skips placement and starts turn 1 with all armies on the board', () => {
     const { state, events } = setup(4, { autoSetup: true }, 11);
@@ -188,10 +186,9 @@ describe('setup', () => {
     const onBoard = TERRITORY_IDS.reduce((n, t) => n + state.territories[t].armies, 0);
     const current = state.players.find((p) => p.id === state.currentPlayer)!;
     expect(onBoard).toBe(30 * 4);
-    expect(current.armiesToPlace).toBeGreaterThan(0); // turn-1 reinforcements, not setup armies
+    expect(current.armiesToPlace).toBeGreaterThan(0);
     for (const p of state.players) if (p.id !== current.id) expect(p.armiesToPlace).toBe(0);
-    // 2 players: the neutral army is placed too
-    const two = setup(2, { autoSetup: true, randomDeal: false }, 5).state; // implies random deal
+    const two = setup(2, { autoSetup: true, randomDeal: false }, 5).state;
     expect(two.phase).toBe('reinforce');
     expect(TERRITORY_IDS.reduce((n, t) => n + two.territories[t].armies, 0)).toBe(40 * 3);
   });
@@ -231,11 +228,9 @@ describe('turn flow', () => {
   it('attacks resolve with dice, conquest requires occupy, card drawn at end of turn', () => {
     let state = finishSetup(setup(3, { setupBatch: 40 }).state);
     const me = state.currentPlayer!;
-    // find an owned territory with an enemy neighbour
     const lmBefore = legalMoves(state, me);
     const from = lmBefore.canPlaceOn[0];
     state = applyAction(state, me, { type: 'place', placements: { [from]: state.players.find((x) => x.id === me)!.armiesToPlace } }).state;
-    // make a strong attacker deterministically
     state.territories[from].armies = 50;
     const to = ADJACENCY[from].find((n) => state.territories[n].owner !== me)!;
     const res = applyAction(state, me, { type: 'attack', from, to, blitz: true });
@@ -295,7 +290,7 @@ describe('turn flow', () => {
     const next = state.turnOrder[(state.turnOrder.indexOf(me) + 1) % state.turnOrder.length];
     const nextP = state.players.find((x) => x.id === next)!;
     nextP.cards = state.deck.splice(0, 5);
-    expect(legalMoves(state, next).mustTrade).toBe(false); // not their turn yet
+    expect(legalMoves(state, next).mustTrade).toBe(false);
     state = applyAction(state, me, { type: 'place', placements: { [territoriesOf(state, me)[0]]: state.players.find((x) => x.id === me)!.armiesToPlace } }).state;
     const res = applyAction(state, me, { type: 'end_turn' });
     expect(res.state.currentPlayer).toBe(next);
@@ -338,14 +333,12 @@ describe('turn flow', () => {
     const me = state.currentPlayer!;
     const p = state.players.find((x) => x.id === me)!;
     const pick = (kind: string) => state.deck.splice(state.deck.findIndex((c) => c.kind === kind), 1)[0];
-    // Sets on offer: 3 infantry (4), infantry+cavalry+artillery (10), and several with the wild.
     p.cards = [pick('infantry'), pick('infantry'), pick('infantry'), pick('cavalry'), pick('artillery'), pick('wild')];
     const set = bestSet(state, me)!;
     expect(set.map((c) => c.kind).sort()).toEqual(['artillery', 'cavalry', 'infantry']);
   });
 
   it('balanced blitz plays out the median of several real blitzes: fewer upsets, single rolls untouched', () => {
-    // 12 attackers against 6 defenders, over many seeds, with and without balanced blitz.
     const trial = (balanced: boolean, seed: number, blitz = true, attackers = 12, defenders = 6) => {
       let state = finishSetup(setup(3, { setupBatch: 40, balancedBlitz: balanced }, seed).state);
       const me = state.currentPlayer!;
@@ -367,7 +360,6 @@ describe('turn flow', () => {
       if (b.events.some((e) => e.type === 'conquered')) balancedWins++;
       const battles = b.events.filter((e) => e.type === 'battle') as Extract<GameEvent, { type: 'battle' }>[];
       expect(battles.every((e) => e.balanced)).toBe(true);
-      // The played-out run is a real, consistent sequence of rolls.
       let a = 12;
       let d = 6;
       for (const e of battles) {
@@ -383,11 +375,9 @@ describe('turn flow', () => {
       }
       expect(d === 0 || a === 1).toBe(true);
     }
-    // 12 v 6 wins about 90% of the time on pure luck; the median of 5 almost always does.
     expect(randomWins / runs).toBeGreaterThan(0.8);
     expect(randomWins / runs).toBeLessThan(0.97);
     expect(balancedWins / runs).toBeGreaterThan(randomWins / runs + 0.04);
-    // And a long shot (5 v 6, about 25% on luck) comes off less often.
     let longShotRandom = 0;
     let longShotBalanced = 0;
     for (let seed = 1; seed <= runs; seed++) {
@@ -395,14 +385,11 @@ describe('turn flow', () => {
       if (trial(true, seed, true, 5, 6).events.some((e) => e.type === 'conquered')) longShotBalanced++;
     }
     expect(longShotBalanced).toBeLessThan(longShotRandom);
-    // A single roll is never balanced, even with the setting on.
     expect(trial(true, 7, false).events.some((e) => e.type === 'battle' && e.balanced)).toBe(false);
-    // Same seed, same outcome.
     expect(trial(true, 9).events).toEqual(trial(true, 9).events);
   });
 
   it('dice ties go to the defender', () => {
-    // Force a 3v2 battle and check every comparison: equal dice cost the attacker.
     let state = finishSetup(setup(3, { setupBatch: 40 }).state);
     const me = state.currentPlayer!;
     const from = legalMoves(state, me).canPlaceOn[0];
@@ -483,7 +470,6 @@ describe('turn flow', () => {
     state = applyAction(state, me, { type: 'place', placements: { [territoriesOf(state, me)[0]]: meP.armiesToPlace } }).state;
     const res = applyAction(state, me, { type: 'attack', from, to: cap, blitz: true, occupy: 'min' });
     expect(res.events.some((e) => e.type === 'capital_captured')).toBe(true);
-    // The rival keeps everything else and stays in the game.
     expect(res.events.some((e) => e.type === 'eliminated')).toBe(false);
     expect(territoriesOf(res.state, rival)).toHaveLength(rivalTerritories - 1);
     expect(res.state.players.find((x) => x.id === rival)!.alive).toBe(true);
@@ -497,14 +483,12 @@ describe('turn flow', () => {
     const meP = state.players.find((x) => x.id === me)!;
     state = applyAction(state, me, { type: 'place', placements: { [territoriesOf(state, me)[0]]: meP.armiesToPlace } }).state;
     const others = state.turnOrder.filter((id) => id !== me);
-    // Give me every capital but one; that last one belongs to a rival and sits next to my stack.
     const [last, ...rest] = others;
     for (const id of rest) state.territories[state.capitals[id]] = { owner: me, armies: 3 };
     const target = state.capitals[last];
     const from = ADJACENCY[target].find((t) => !Object.values(state.capitals).includes(t))!;
     state.territories[from] = { owner: me, armies: 60 };
     state.territories[target].armies = 1;
-    // Mark one rival eliminated: its capital (already mine) still counts.
     const gone = rest[0];
     for (const t of territoriesOf(state, gone)) state.territories[t] = { owner: me, armies: 1 };
     state.players.find((p) => p.id === gone)!.alive = false;
@@ -513,7 +497,6 @@ describe('turn flow', () => {
     expect(res.state.phase).toBe('finished');
     expect(res.state.winner).toBe(me);
     expect(res.events.find((e) => e.type === 'game_over')).toMatchObject({ winner: me, reason: 'capitals' });
-    // The other players are still alive: this is a capitals win, not a domination win.
     expect(res.state.players.filter((p) => p.alive && p.id !== me).length).toBeGreaterThan(0);
   });
 
@@ -528,14 +511,12 @@ describe('turn flow', () => {
       expect(s0.blizzards).toHaveLength(7);
       expect(events.some((e) => e.type === 'blizzards')).toBe(true);
       for (const t of s0.blizzards) expect(s0.territories[t]).toEqual({ owner: null, armies: 0 });
-      // Open territories form one network, and every continent keeps at least two open territories.
       const open = TERRITORY_IDS.filter((t) => !s0.blizzards.includes(t));
       const seen = new Set([open[0]]);
       const queue = [open[0]];
       while (queue.length) for (const n of ADJACENCY[queue.pop()!]) if (!s0.blizzards.includes(n) && !seen.has(n)) (seen.add(n), queue.push(n));
       expect(seen.size).toBe(open.length);
       for (const c of CONTINENTS) expect(c.territories.filter((t) => !s0.blizzards.includes(t)).length).toBeGreaterThanOrEqual(2);
-      // Every open territory was dealt.
       for (const t of open) expect(s0.territories[t].owner).not.toBeNull();
     }
 
@@ -580,13 +561,11 @@ describe('turn flow', () => {
     expect(capBattle.type === 'battle' && capBattle.defenderDice).toHaveLength(3);
     expect(capBattle.type === 'battle' && capBattle.attackerLosses + capBattle.defenderLosses).toBe(3);
 
-    // A non-capital rival territory still defends with 2.
     const plain = ADJACENCY[from].find((t) => t !== cap && !Object.values(state.capitals).includes(t))!;
     state.territories[plain] = { owner: rival, armies: 5 };
     const plainBattle = applyAction(state, me, { type: 'attack', from, to: plain }).events.find((e) => e.type === 'battle')!;
     expect(plainBattle.type === 'battle' && plainBattle.defenderDice).toHaveLength(2);
 
-    // Without the capitals option there is no bonus at all.
     const off = { ...state, options: { ...state.options, capitals: false } };
     const offBattle = applyAction(off, me, { type: 'attack', from, to: cap }).events.find((e) => e.type === 'battle')!;
     expect(offBattle.type === 'battle' && offBattle.defenderDice).toHaveLength(2);
@@ -596,16 +575,13 @@ describe('turn flow', () => {
     let state = finishSetup(setup(2, { setupBatch: 40 }).state);
     const me = state.currentPlayer!;
     const enemy = state.turnOrder.find((id) => id !== me)!;
-    // Hand the enemy a single territory; give neutral the rest of theirs.
     const enemyTerrs = territoriesOf(state, enemy);
     for (const t of enemyTerrs.slice(1)) state.territories[t].owner = NEUTRAL_ID;
     const last = enemyTerrs[0];
     state.territories[last].armies = 1;
     state.players.find((x) => x.id === enemy)!.cards = state.deck.splice(0, 2);
-    // Make a neighbour mine with lots of armies
     const from = ADJACENCY[last][0];
     state.territories[from] = { owner: me, armies: 40 };
-    // Place reinforcements first
     state = applyAction(state, me, { type: 'place', placements: { [from]: state.players.find((x) => x.id === me)!.armiesToPlace } }).state;
     const res = applyAction(state, me, { type: 'attack', from, to: last, blitz: true, occupy: 'min' });
     expect(res.events.some((e) => e.type === 'eliminated')).toBe(true);
@@ -619,7 +595,6 @@ describe('turn flow', () => {
     const me = state.currentPlayer!;
     const victim = state.turnOrder.find((id) => id !== me)!;
     const third = state.turnOrder.find((id) => id !== me && id !== victim)!;
-    // The victim is down to one territory with 2 cards; I already hold 3 (no set among them).
     const victimTerrs = territoriesOf(state, victim);
     for (const t of victimTerrs.slice(1)) state.territories[t].owner = third;
     const last = victimTerrs[0];
@@ -632,13 +607,12 @@ describe('turn flow', () => {
     const from = ADJACENCY[last][0];
     state.territories[from] = { owner: me, armies: 40 };
     state = applyAction(state, me, { type: 'place', placements: { [from]: meP.armiesToPlace } }).state;
-    expect(legalMoves(state, me).mustTrade).toBe(false); // 3 cards: no forced trade yet
+    expect(legalMoves(state, me).mustTrade).toBe(false);
 
     const res = applyAction(state, me, { type: 'attack', from, to: last, blitz: true, occupy: 'min' });
     state = res.state;
     const traded = res.events.find((e) => e.type === 'traded') as Extract<GameEvent, { type: 'traded' }>;
     expect(traded?.auto).toBe(true);
-    // The trade comes after the cards are taken.
     expect(res.events.findIndex((e) => e.type === 'traded')).toBeGreaterThan(res.events.findIndex((e) => e.type === 'cards_taken'));
     const after = state.players.find((x) => x.id === me)!;
     expect(after.cards).toHaveLength(2);
@@ -646,7 +620,6 @@ describe('turn flow', () => {
     expect(state.phase).toBe('attack');
     expect(legalMoves(state, me).mustTrade).toBe(false);
 
-    // Place the armies, and the attack phase carries on.
     state = applyAction(state, me, { type: 'place', placements: { [from]: after.armiesToPlace } }).state;
     expect(legalMoves(state, me).canEndTurn).toBe(true);
   });
@@ -662,7 +635,6 @@ describe('turn flow', () => {
     expect(v.players[1].cardCount).toBe(2);
     expect((v as any).deck).toBeUndefined();
     expect(v.legal!.yourTurn).toBe(state.players[0].id === me);
-    // spectators see every hand
     const sv = viewFor(state, null);
     expect(sv.players[0].cards).toHaveLength(2);
     expect(sv.players[1].cards).toHaveLength(2);
@@ -694,7 +666,7 @@ describe('maps', () => {
     world: { territories: 74, regions: 14, maxPlayers: 10 },
     world_large: { territories: 104, regions: 20, maxPlayers: 10 },
     europe: { territories: 44, regions: 8, maxPlayers: 8 },
-    europe_advanced: { territories: 99, regions: 14, maxPlayers: 6 }, // legacy, saved games only
+    europe_advanced: { territories: 99, regions: 14, maxPlayers: 6 },
     greater_europe: { territories: 116, regions: 15, maxPlayers: 10 },
     europe_classic: { territories: 84, regions: 14, maxPlayers: 6 },
     usa: { territories: 45, regions: 8, maxPlayers: 10 },
@@ -704,13 +676,12 @@ describe('maps', () => {
     bohemia: { territories: 42, regions: 8, maxPlayers: 6 },
     nine_realms: { territories: 58, regions: 9, maxPlayers: 8 },
     hexworld: { territories: 80, regions: 14, maxPlayers: 10 },
-    mega_earth: { territories: 671, regions: 14, maxPlayers: 100 }, // tournament board: the mega tournament only
+    mega_earth: { territories: 671, regions: 14, maxPlayers: 100 },
   };
 
   it('every map is well formed', async () => {
     const { MAPS, MAP_IDS, TOURNAMENT_MAP_IDS } = await import('../src/index.js');
     expect(MAP_IDS).toEqual(['classic', 'world', 'world_large', 'europe', 'greater_europe', 'europe_classic', 'usa', 'asia', 'fantasy', 'skirmish', 'bohemia', 'nine_realms', 'hexworld']);
-    // every registered board is offered, legacy or a tournament board, only one of them
     expect([...MAP_IDS, ...LEGACY_MAP_IDS, ...TOURNAMENT_MAP_IDS].sort()).toEqual(Object.keys(MAPS).sort());
     for (const id of [...MAP_IDS, ...LEGACY_MAP_IDS, ...TOURNAMENT_MAP_IDS]) {
       const m = MAPS[id];
@@ -718,15 +689,12 @@ describe('maps', () => {
       expect(m.continents.length).toBe(EXPECTED[id].regions);
       expect(m.maxPlayers).toBe(EXPECTED[id].maxPlayers);
       expect(new Set(m.territoryIds).size).toBe(m.territoryIds.length);
-      // every territory sits in exactly one region, and every region has a positive bonus
       for (const t of m.territoryIds) expect(m.continents.filter((c) => c.territories.includes(t))).toHaveLength(1);
       for (const c of m.continents) {
         expect(c.territories.length).toBeGreaterThan(0);
         expect(c.bonus).toBeGreaterThanOrEqual(1);
       }
-      // no duplicate edges
       expect(new Set(m.edges.map(([a, b]) => [a, b].sort().join('|'))).size).toBe(m.edges.length);
-      // every territory has a shape and an anchor inside the viewBox
       for (const t of m.territories) {
         expect(t.path.length).toBeGreaterThan(10);
         expect(t.x).toBeGreaterThanOrEqual(0);
@@ -735,10 +703,8 @@ describe('maps', () => {
         expect(t.y).toBeLessThanOrEqual(m.viewBox[1]);
         expect(m.continentById[t.continent]).toBeDefined();
       }
-      // continents partition the territories
       const all = m.continents.flatMap((c) => c.territories).sort();
       expect(all).toEqual([...m.territoryIds].sort());
-      // adjacency symmetric, no self loops, graph connected
       for (const t of m.territoryIds) {
         expect(m.adjacency[t].length).toBeGreaterThan(0);
         for (const n of m.adjacency[t]) {
@@ -752,8 +718,6 @@ describe('maps', () => {
       expect(seen.size).toBe(m.territoryIds.length);
       for (const l of m.seaLinks) expect(m.isAdjacent(l.a, l.b)).toBe(true);
       if (id === 'classic' || id === 'world' || id === 'world_large') expect(m.seaLinks.some((l) => l.wrap)).toBe(true);
-      // starting armies: defined for every legal player count, enough to give each owned territory
-      // an army (two-player games deal a third of the map to the Neutral), never more for more players
       let previous = Infinity;
       for (let n = 2; n <= m.maxPlayers; n++) {
         const armies = m.startingArmies(n);
@@ -826,7 +790,6 @@ describe('maps', () => {
       for (const t of m.territoryIds) expect(state.territories[t].owner).not.toBeNull();
       const lm = legalMoves(state, state.currentPlayer!);
       expect(lm.canPlaceOn.length).toBeGreaterThan(0);
-      // two-player game with the classic Neutral
       let two = createGame(`${id}2`, { map: id, maxPlayers: 2 }, 5);
       two = addPlayer(addPlayer(two, 'a', 'A'), 'b', 'B');
       const started = startGame(two).state;
@@ -876,7 +839,6 @@ describe('maps', () => {
 
 describe('Europe Advanced map (europe_classic)', () => {
   const m = MAPS.europe_classic;
-  // name: [territories, bonus], as on the reference board
   const REGIONS: Record<string, [string, number, number]> = {
     iceland: ['Iceland', 3, 2],
     british_empire: ['British Empire', 4, 3],
@@ -988,7 +950,6 @@ describe('Greater Europe map (greater_europe)', () => {
     expect(m.maxPlayers).toBe(10);
     for (let n = 2; n <= 10; n++) {
       expect(m.startingArmies(n)).toBe(classicScaledArmies(116, n));
-      // at least 1.5 armies per territory a player is dealt (a third goes to the Neutral with 2 players)
       expect(m.startingArmies(n)).toBeGreaterThanOrEqual(1.5 * Math.ceil(116 / (n === 2 ? 3 : n)));
     }
     expect(() => m.startingArmies(11)).toThrow(RuleError);
@@ -1024,16 +985,16 @@ describe('Greater Europe map (greater_europe)', () => {
     expect(seen.size).toBe(116);
     const sea = (a: string, b: string) => m.seaLinks.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a));
     for (const [a, b] of [
-      ['southern_england', 'ile_de_france'], // the Channel
-      ['ireland', 'wales'], // Irish Sea
+      ['southern_england', 'ile_de_france'],
+      ['ireland', 'wales'],
       ['iceland', 'scotland'],
-      ['denmark', 'gotaland'], // the Sound
+      ['denmark', 'gotaland'],
       ['finland', 'estonia'],
-      ['andalusia', 'fez'], // Gibraltar
+      ['andalusia', 'fez'],
       ['sicily', 'tunisia'],
       ['corsica', 'sardinia'],
-      ['thrace', 'bithynia'], // the Bosporus
-      ['crimea', 'kuban'], // Kerch Strait
+      ['thrace', 'bithynia'],
+      ['crimea', 'kuban'],
     ])
       expect(sea(a, b), `${a}~${b}`).toBe(true);
     expect(m.seaLinks.some((l) => l.wrap)).toBe(false);
@@ -1091,7 +1052,6 @@ describe('legacy board europe_advanced (99 territories)', () => {
     expect(s.options.maxPlayers).toBe(4);
     expect(() => setOptions(s, parseOptions({ maxPlayers: 7 }))).toThrow(/maxPlayers must be between 2 and 6/);
     expect(describeOptions(s.options)[0]).toMatch(/^Map: Europe \(legacy, 99\): 99 territories, 2-6 players \(legacy board/);
-    // and can move to a current board
     s = setOptions(s, parseOptions({ map: 'greater_europe' }));
     expect(Object.keys(s.territories)).toHaveLength(116);
     for (const id of ['a', 'b', 'c']) s = addPlayer(s, id, id.toUpperCase());
@@ -1128,7 +1088,6 @@ describe('fantasy map (Realms of Halvaren)', () => {
       expect(c.bonus).toBeLessThanOrEqual(7);
       expect(c.outline.length).toBeGreaterThan(10);
     }
-    // The lawless wasteland is the biggest prize.
     expect(Math.max(...m.continents.map((c) => c.bonus))).toBe(m.continentById.grimward.bonus);
   });
 
@@ -1150,7 +1109,6 @@ describe('fantasy map (Realms of Halvaren)', () => {
       expect(m.isAdjacent(l.a, l.b)).toBe(true);
       expect(l.wrap).toBe(false);
     }
-    // every region is reachable from outside (no sealed-off region)
     for (const c of m.continents) expect(c.territories.some((t) => m.adjacency[t].some((n) => m.territoryById[n].continent !== c.id))).toBe(true);
   });
 
@@ -1160,7 +1118,6 @@ describe('fantasy map (Realms of Halvaren)', () => {
       const armies = m.startingArmies(n);
       expect(armies).toBe(expected[n]);
       expect(armies).toBe(startingArmies(n, 'fantasy'));
-      // enough to cover every territory a player is dealt (2 players share with the Neutral)
       expect(armies).toBeGreaterThanOrEqual(Math.ceil(87 / Math.max(3, n)));
       if (n > 2) expect(armies).toBeLessThanOrEqual(m.startingArmies(n - 1));
     }
@@ -1217,13 +1174,11 @@ describe('skirmish map (Four Crowns)', () => {
       expect(entries).toHaveLength(3);
       const out = entries.map((t) => m.adjacency[t].filter((n) => m.territoryById[n].continent !== k).map((n) => m.territoryById[n].continent));
       expect(out.flat().sort()).toEqual(['heartland', 'waystones', 'waystones']);
-      // the interior borders all three entry territories, so nothing in a kingdom is cut off
       const inner = m.continentById[k].territories.find((t) => !entries.includes(t))!;
       expect(m.adjacency[inner].sort()).toEqual(entries.slice().sort());
     }
     expect(m.continentById.heartland.bonus).toBe(4);
     expect(m.continentById.waystones.bonus).toBe(3);
-    // each Waystone isle links exactly two neighbouring kingdoms
     for (const isle of m.continentById.waystones.territories) {
       expect(m.adjacency[isle]).toHaveLength(2);
       const ks = m.adjacency[isle].map((n) => m.territoryById[n].continent);
@@ -1286,7 +1241,6 @@ describe('bohemia map (Bohemia)', () => {
       rataje: ['orchard_hills', 'southern_hills', 'vineyards'],
     };
     for (const [c, ids] of Object.entries(gates)) expect(entries(c).sort()).toEqual(ids);
-    // regions never share a land border: every link between two regions is one of the 14 drawn crossings
     const crossings = m.territoryIds.flatMap((t) => m.adjacency[t].filter((n) => t < n && cont(n) !== cont(t)).map((n) => `${t}|${n}`));
     const drawn = new Set(m.seaLinks.map((l) => [l.a, l.b].sort().join('|')));
     expect(crossings).toHaveLength(14);
@@ -1328,7 +1282,7 @@ describe('nine_realms map (The Nine Realms)', () => {
     expect(m.continents.map((c) => c.id)).toEqual(['hoarlands', 'cloudvale', 'fordlands', 'rustcrag', 'goldfells', 'throneland', 'galewatch', 'verdance', 'sunmarches']);
     expect(m.continents.map((c) => c.bonus)).toEqual([6, 4, 5, 2, 3, 3, 3, 5, 3]);
     expect(m.maxPlayers).toBe(8);
-    expect(m.viewBox[1]).toBeGreaterThan(m.viewBox[0]); // a tall board
+    expect(m.viewBox[1]).toBeGreaterThan(m.viewBox[0]);
   });
 
   it('joins neighbouring regions only at their passes: one link per pair of regions', () => {
@@ -1390,7 +1344,6 @@ describe('hexworld map (Hex Earth)', () => {
     expect(entries('southern_africa')).toEqual(['congo_basin', 'mozambique', 'zambia']);
     expect(entries('europe')).toEqual(['balkans', 'eastern_europe', 'fennoscandia', 'iberia', 'iceland', 'italy']);
     expect(entries('middle_east')).toEqual(['arabia', 'caucasus', 'levant', 'persia', 'turkey']);
-    // Panama joins the Americas by land; the Red Sea, the Black Sea and the Caspian stay water.
     expect(m.adjacency.isthmus).toEqual(expect.arrayContaining(['mexico', 'colombia']));
     expect(m.adjacency.caucasus).not.toContain('kazakhstan');
     expect(m.adjacency.arabia).not.toContain('sudan');
@@ -1417,7 +1370,6 @@ describe('hexworld map (Hex Earth)', () => {
       s = startGame(s).state;
       const me = s.currentPlayer!;
       const other = s.players.find((p) => p.id !== me)!.id;
-      // Give `me` exactly this region (and nothing else), the opponent everything else.
       for (const t of m.territoryIds) s.territories[t] = { ...s.territories[t], owner: c.territories.includes(t) ? me : other };
       const r = reinforcementsFor(s, me);
       expect([c.id, r.continents]).toEqual([c.id, [{ id: c.id, bonus: c.bonus }]]);
@@ -1465,22 +1417,17 @@ describe('hexworld map (Hex Earth)', () => {
 describe('game settings catalogue', () => {
   it('has a spec for every option and parses untrusted input strictly', async () => {
     const { OPTION_KEYS, OPTION_SPECS, DEFAULT_OPTIONS, parseOptions, describeOptions, optionCatalogue, optionLimits } = await import('../src/index.js');
-    // Every option has a default, except the optional ones absent by default so games without them stay unchanged.
     expect([...OPTION_KEYS].sort()).toEqual([...Object.keys(DEFAULT_OPTIONS), 'stallFogLift', 'stallStorm', 'stallEnd', 'closingIce', 'iceStartMinutes', 'iceEveryRounds', 'iceEveryMinutes', 'iceRingsPerStep', 'iceSafeRings'].sort());
-    // The catalogue shows an optional setting's real default (closing ice off, the ice's numbers), not 0.
     const cat = optionCatalogue().options;
     expect(Object.fromEntries(cat.filter((o) => o.key.startsWith('ice') || o.key === 'closingIce').map((o) => [o.key, o.default]))).toEqual({ closingIce: false, iceStartMinutes: 15, iceEveryRounds: 1, iceEveryMinutes: 0, iceRingsPerStep: 1, iceSafeRings: 6 });
     for (const k of OPTION_KEYS) expect(OPTION_SPECS[k].description.length).toBeGreaterThan(20);
-    // coercion of form/query style values
     expect(parseOptions({ fogOfWar: 'true', capitals: 1, blizzards: '3', map: 'world' })).toEqual({ fogOfWar: true, capitals: true, blizzards: 3, map: 'world' });
     expect(parseOptions(undefined)).toEqual({});
-    // typos and wrong types are errors, never silently dropped
     expect(() => parseOptions({ fog_of_war: true })).toThrow(/unknown setting "fog_of_war"/);
     expect(() => parseOptions({ fogOfWar: 'yes' })).toThrow(/fogOfWar must be true or false/);
     expect(() => parseOptions({ map: 'mars' })).toThrow(/map must be one of/);
     expect(() => parseOptions({ blizzards: 1.5 })).toThrow(/whole number/);
     expect(() => parseOptions({ neutrals: -1 })).toThrow(/at least 0/);
-    // per-map limits and a human summary that mentions every setting
     expect(optionLimits('world').maxPlayers.max).toBe(10);
     expect(optionLimits('classic').maxPlayers.max).toBe(6);
     const lines = describeOptions({ ...DEFAULT_OPTIONS, fogOfWar: true, capitals: true, neutrals: 4, blizzards: 2, autoSetup: true });
@@ -1522,16 +1469,14 @@ describe('blizzards never trap territories or split the map', () => {
       for (let seed = 1; seed <= 400; seed++) {
         const blocked = new Set(pickBlizzards(map, maxBlizzards(map), createRng(seed)));
         const open = map.territoryIds.filter((t) => !blocked.has(t));
-        // No open territory is walled in by blizzards...
         for (const t of open) expect(map.adjacency[t].some((n) => !blocked.has(n)), `${id} seed ${seed}: ${t} is walled in`).toBe(true);
-        // ...and the open territories form one network (no side of the map cut off from the other).
         const seen = new Set([open[0]]);
         const queue = [open[0]];
         while (queue.length) for (const n of map.adjacency[queue.pop()!]) if (!blocked.has(n) && !seen.has(n)) (seen.add(n), queue.push(n));
         expect(seen.size, `${id} seed ${seed}: map split by blizzards`).toBe(open.length);
       }
     }
-  }, 30_000); // 400 seeds on every map: about 5 s alone, slower on a busy machine
+  }, 30_000);
 });
 
 describe('round-1 late-turn bonus', () => {
@@ -1548,9 +1493,7 @@ describe('round-1 late-turn bonus', () => {
       state = applyAction(state, pid, { type: 'place', placements: { [territoriesOf(state, pid)[0]]: p.armiesToPlace } }).state;
       state = applyAction(state, pid, { type: 'end_turn' }).state;
     }
-    // 7 territories each, no continents at random: 3, 3, 3, 4, 5, 6.
     expect(got.slice(3)).toEqual([4, 5, 6].map((n, k) => Math.max(n, got[3 + k])));
-    // Round 2: back to normal reinforcements.
     const p = state.players.find((x) => x.id === state.currentPlayer)!;
     expect(state.round).toBe(2);
     expect(p.armiesToPlace).toBe(viewFor(state, null).players.find((x) => x.id === p.id)!.income!.total);
@@ -1582,7 +1525,6 @@ describe('chosen capitals', () => {
       expect(() => applyAction(state, pid, { type: 'end_turn' })).toThrow(RuleError);
       const enemy = TERRITORY_IDS.find((t) => state.territories[t].owner !== pid)!;
       expect(() => applyAction(state, pid, { type: 'choose_capital', territory: enemy })).toThrow(RuleError);
-      // Pick the weakest territory to show the +2.
       const pick = [...lm.capitalChoices].sort((a, b) => state.territories[a].armies - state.territories[b].armies)[0];
       const before = state.territories[pick].armies;
       const res = applyAction(state, pid, { type: 'choose_capital', territory: pick });
@@ -1591,7 +1533,6 @@ describe('chosen capitals', () => {
       expect(res.state.capitals[pid]).toBe(pick);
       state = res.state;
     }
-    // Everyone picked: turn 1 starts with the first player reinforcing.
     expect(state.phase).toBe('reinforce');
     expect(state.currentPlayer).toBe(order[0]);
     expect(Object.keys(state.capitals)).toHaveLength(3);
@@ -1601,7 +1542,6 @@ describe('chosen capitals', () => {
     const state = setup(3, { capitals: true, chooseCapitals: true, autoSetup: true, fogOfWar: true }).state;
     const pid = state.currentPlayer!;
     const others = state.turnOrder.filter((id) => id !== pid);
-    // A territory at least one rival cannot see, so the fog actually has something to hide.
     const hiddenFrom = (t: string) => others.filter((o) => !visibleTerritories(state.territories, o, MAPS.classic).has(t));
     const pick = legalMoves(state, pid).capitalChoices.find((t) => hiddenFrom(t).length > 0)!;
     expect(pick).toBeDefined();
@@ -1668,7 +1608,6 @@ describe('rules text', () => {
   it('lists the same starting armies as the engine for every scaled map', async () => {
     const { RULES_TEXT } = await import('../src/rules.js');
     const labels: Record<string, string> = { world: 'World', world_large: 'Grand World', europe: 'Europe', greater_europe: 'Greater Europe', europe_classic: 'Europe Advanced', usa: 'USA', asia: 'Asia', fantasy: 'Realms of Halvaren', skirmish: 'Four Crowns', bohemia: 'Bohemia', nine_realms: 'The Nine Realms', hexworld: 'Hex Earth' };
-    // every offered board except classic (whose fixed table is listed separately) is covered
     expect(Object.keys(labels).sort()).toEqual(MAP_IDS.filter((id) => id !== 'classic').sort());
     const section = RULES_TEXT.slice(RULES_TEXT.indexOf('PLAYERS & STARTING ARMIES'), RULES_TEXT.indexOf('SETUP'));
     for (const [id, label] of Object.entries(labels)) {
@@ -1698,7 +1637,7 @@ describe('fog of war hides everything a player cannot see', () => {
       if (allVisible) continue;
       expect(pv.armyCount).toBeNull();
       expect(pv.territoryCount).toBeNull();
-      expect(pv.cardCount).toBe(state.players.find((p) => p.id === o)!.cards.length); // card counts stay public
+      expect(pv.cardCount).toBe(state.players.find((p) => p.id === o)!.cards.length);
       expect(pv.income).toEqual({
         territories: 0,
         fromTerritories: 0,
@@ -1710,13 +1649,11 @@ describe('fog of war hides everything a player cannot see', () => {
       });
       expect(pv.cards).toBeNull();
     }
-    // Spectators see everything.
     const spec = viewFor(state, null);
     for (const p of spec.players.filter((x) => !x.isNeutral)) {
       expect(p.armyCount).not.toBeNull();
       expect(p.territoryCount).not.toBeNull();
     }
-    // A continent only shows an owner if the viewer can see all of it.
     for (const [cid, owner] of Object.entries(v.continentOwners)) {
       if (!owner || owner === me) continue;
       const c = CONTINENTS.find((x) => x.id === cid)!;
@@ -1727,7 +1664,6 @@ describe('fog of war hides everything a player cannot see', () => {
   it('shows another player\'s numbers once every territory they hold is visible', () => {
     const state = finishSetup(setup(3, { setupBatch: 40, fogOfWar: true }).state);
     const [me, other] = state.turnOrder;
-    // Shrink `other` to one territory next to mine.
     const mineT = territoriesOf(state, me)[0];
     const target = ADJACENCY[mineT][0];
     for (const t of territoriesOf(state, other)) state.territories[t].owner = me;
@@ -1748,13 +1684,11 @@ describe('fog of war hides everything a player cannot see', () => {
       { type: 'card_drawn', player: me },
     ];
     const out = redactEvents(state, me, events);
-    // With 4 players on 42 territories, `other` always holds something `me` cannot see.
     expect(territoriesOf(state, other).some((t) => viewFor(state, me).territories[t].hidden)).toBe(true);
     expect(out[0]).toMatchObject({ type: 'turn_started', player: other, reinforcements: { hidden: true, total: 3, territories: 0, continents: [] } });
-    expect(out[1]).toEqual(events[1]); // card draws are public, like card counts
+    expect(out[1]).toEqual(events[1]);
     expect(out[2]).toEqual({ type: 'fogged', kind: 'traded' });
     expect(out[3]).toEqual(events[3]);
-    // Spectators get everything as is.
     expect(redactEvents(state, null, events)).toEqual(events);
   });
 
@@ -1764,11 +1698,9 @@ describe('fog of war hides everything a player cannot see', () => {
     expect(state.currentPlayer).toBe(first);
     const hiddenFromMe = (t: string) => viewFor(state, me).territories[t].hidden;
     expect(territoriesOf(state, first).some(hiddenFromMe)).toBe(true);
-    // `first` is reinforcing: their armies to place equal their (hidden) income.
     expect(state.players.find((p) => p.id === first)!.armiesToPlace).toBeGreaterThan(0);
     expect(viewFor(state, me).players.find((p) => p.id === first)!.armiesToPlace).toBe(0);
     expect(viewFor(state, null).players.find((p) => p.id === first)!.armiesToPlace).toBeGreaterThan(0);
-    // A pending occupy between two territories `me` cannot see.
     const to = territoriesOf(state, first).find(hiddenFromMe)!;
     const from = ADJACENCY[to].find(hiddenFromMe) ?? to;
     state.pendingConquest = { from, to, minArmies: 3, maxArmies: 29 };
@@ -1794,7 +1726,6 @@ describe('fog of war hides everything a player cannot see', () => {
 });
 
 describe('blitz with stopAt, and blitz odds', () => {
-  // A board where `me` attacks one enemy neighbour with chosen army counts.
   const board = (seed: number, attackers: number, defenders: number, options: Record<string, unknown> = {}) => {
     let state = finishSetup(setup(3, { setupBatch: 40, ...options }, seed).state);
     const me = state.currentPlayer!;
@@ -1814,7 +1745,6 @@ describe('blitz with stopAt, and blitz odds', () => {
       const battles = r.events.filter((e) => e.type === 'battle') as Extract<GameEvent, { type: 'battle' }>[];
       for (const e of battles) {
         expect(e.fromArmies).toBeGreaterThanOrEqual(12);
-        // Never more dice than it can lose without going below stopAt.
         expect(e.attackerDice.length).toBeLessThanOrEqual(e.fromArmies + e.attackerLosses - 12);
       }
       if (!r.events.some((e) => e.type === 'conquered')) {
@@ -1822,7 +1752,7 @@ describe('blitz with stopAt, and blitz odds', () => {
         stopped++;
       }
     }
-    expect(stopped).toBeGreaterThan(150); // 8 armies against 30 rarely wins
+    expect(stopped).toBeGreaterThan(150);
   });
 
   it('occupy "max" with stopAt moves in only what is above stopAt', () => {
@@ -1842,17 +1772,14 @@ describe('blitz with stopAt, and blitz odds', () => {
   });
 
   it('computes exact odds that match known values and the engine dice', () => {
-    expect(blitzOdds(2, 1, 2).win).toBeCloseTo(15 / 36, 10); // one die against one
-    expect(blitzOdds(4, 2, 2).win).toBeCloseTo(0.656, 3); // the classic 3 vs 2 table
-    // A capital defends with 3 dice, which is worse for the attacker.
+    expect(blitzOdds(2, 1, 2).win).toBeCloseTo(15 / 36, 10);
+    expect(blitzOdds(4, 2, 2).win).toBeCloseTo(0.656, 3);
     expect(blitzOdds(10, 5, 3).win).toBeLessThan(blitzOdds(10, 5, 2).win);
-    // Committing less lowers the chance; balanced pushes likely wins up and unlikely ones down.
     const all = blitzOdds(20, 8, 2);
     const part = blitzOdds(20, 8, 2, 10);
     expect(part.win).toBeLessThan(all.win);
     expect(all.balancedWin).toBeGreaterThan(all.win);
     expect(blitzOdds(6, 8, 2).balancedWin).toBeLessThan(blitzOdds(6, 8, 2).win);
-    // The engine's own dice agree with the computed chance (random and balanced), stopAt included.
     for (const [balanced, stopAt] of [[false, 1], [false, 6], [true, 6]] as const) {
       let wins = 0;
       const runs = 400;
@@ -1870,9 +1797,7 @@ describe('blitz with stopAt, and blitz odds', () => {
     expect(blitzOdds(30, 8, 2, 30 - n).win).toBeGreaterThanOrEqual(0.9);
     expect(blitzOdds(30, 8, 2, 30 - (n - 1)).win).toBeLessThan(0.9);
     expect(commitForOdds(5, 40, 2, 0.5)).toBeNull();
-    // Committing N armies fights exactly like an all-in blitz from N + 1.
     expect(blitzOdds(25, 12, 2, 15)).toEqual(blitzOdds(11, 12, 2, 1));
-    // Huge late-game stacks stay fast: estimated on a scaled-down battle and flagged as approximate.
     const t0 = Date.now();
     const huge = blitzOdds(3000, 3000, 2);
     commitForOdds(3000, 3000, 2, 0.9);

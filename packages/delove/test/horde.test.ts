@@ -93,7 +93,6 @@ describe('horde-aware rollouts (horde-branch)', () => {
       else {
         zergPicks++;
         if (i0 !== 0) offBase++;
-        // A Zerg's pick is never an attack on a fellow Zerg (once the prey is gone the weaker Zergs surrender instead).
         const c = cands[i0];
         if (c[0] === 'attack') expect(['z1', 'z2']).not.toContain(s.territories[getMap('skirmish').territoryIds[c[2]]].owner);
       }
@@ -107,7 +106,6 @@ describe('horde-aware rollouts (horde-branch)', () => {
       s = applyAction(s, me, action).state;
     }
     expect(zergPicks).toBeGreaterThan(0);
-    // The horde bot really decides: its picks differ from the base pick (always 0) much of the time.
     expect(offBase).toBeGreaterThan(zergPicks / 4);
   });
 });

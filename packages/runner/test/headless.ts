@@ -17,14 +17,12 @@ export const seeded = (seed: number) => {
   return () => nextFloat(rng);
 };
 
-/** Play one headless game on the engine: planned-bot seats choose from their own (fogged) view. */
 export function playHeadless(opts: {
   seed: number;
   map: GameOptions['map'];
   seats: SeatKind[];
   plan?: (seat: number, view: ReturnType<typeof viewFor>, random: () => number) => Plan | null;
   maxTurns?: number;
-  /** Called with every planned-bot action before it is applied. */
   onAction?: (seat: number, action: Action, state: GameState) => void;
   options?: Partial<GameOptions>;
 }): HeadlessResult {

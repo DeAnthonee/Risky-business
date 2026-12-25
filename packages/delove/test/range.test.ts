@@ -12,13 +12,11 @@ describe('Delove Range (range specialists routed by players alive)', () => {
   it('routes by players still alive: long for 4+, mid for 3, close for 2', () => {
     const seen = new Map<number, Set<Range>>();
     const spy = stepAgent('spy@1', (ctx) => {
-      // An independent count (real seats from the seating, not rangeOf's own filter).
       const alive = ctx.state.players.filter((p) => p.alive && ctx.state.turnOrder.includes(p.id)).length;
       const r = rangeOf(ctx.state);
       seen.set(alive, (seen.get(alive) ?? new Set()).add(r));
       return 0;
     });
-    // risky@1 knocks players out, so one 6-player game passes through every range.
     for (const seed of [1, 2, 3]) playGame({ seed, seats: [{ agent: spy }, ...Array.from({ length: 5 }, () => ({ agent: riskyBot }))], maxTurns: 400 });
     for (const [alive, ranges] of seen) {
       expect([...ranges]).toEqual([alive <= 2 ? 'close' : alive === 3 ? 'mid' : 'long']);
@@ -56,10 +54,8 @@ describe('Delove Range (range specialists routed by players alive)', () => {
     const ids = discoverNetAgents(dir).map((a) => a.id);
     expect(ids).toContain('delove-range@1');
     expect(ids).toContain('delove-long@1');
-    // A route to a missing model is skipped rather than failing every game later.
     writeFileSync(join(dir, 'delove-range@2.json'), JSON.stringify({ close: 'nope', mid: 'delove-mid@1', long: 'delove-long@1' }));
     expect(discoverNetAgents(dir).map((a) => a.id)).not.toContain('delove-range@2');
-    // A broken routes file is skipped with a warning; the other players still load.
     writeFileSync(join(dir, 'delove-range@3.json'), '{ not json');
     const after = discoverNetAgents(dir).map((a) => a.id);
     expect(after).toContain('delove-range@1');

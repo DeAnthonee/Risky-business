@@ -30,7 +30,6 @@ import {
 
 const hash = (m: GeneratedMap) => createHash('sha256').update(JSON.stringify(m)).digest('hex').slice(0, 16);
 
-/** Every territory is reachable from the first through `inside`. */
 function reachable(map: MapDef, ids: string[]): boolean {
   const inside = new Set(ids);
   const seen = new Set([ids[0]]);
@@ -70,7 +69,6 @@ describe('generated board ids', () => {
   it('rejects malformed, out-of-range and non-canonical ids', () => {
     for (const bad of ['gen1-s42-p4', 'gen2-s1-p4-t20', 'gen1-s-1-p4-t20', 'gen1-s042-p4-t20', 'gen1-s1-p11-t50', 'gen1-s1-p1-t20', 'gen1-s1-p4-t200', 'gen1-s1-p4-t11', 'gen1-s1-p4-t20-r9', 'gen1-s1-p4-t20-c3', 'gen1-s4294967296-p4-t20'])
       expect(() => parseGenId(bad), bad).toThrow(RuleError);
-    // Defaults are never written out: 'r4' is the default for 20 territories.
     expect(() => parseGenId('gen1-s1-p4-t20-r4')).toThrow(/not canonical.*gen1-s1-p4-t20"/);
     expect(isMapId('gen1-s1-p4-t20')).toBe(true);
     expect(isMapId('gen1-s1-p4-t20-r4')).toBe(false);
@@ -89,8 +87,6 @@ describe('generated boards', () => {
     expect(getMap('gen1-s5-p6-t30').territories).toEqual(a.territories);
   });
 
-  // gen1 must never change: a board saved in a game has to come back exactly. If one of these fails, the change
-  // belongs in a new generator version (gen2), not in gen1.
   it('match the golden hashes of gen1', () => {
     const golden: Record<string, string> = {
       'gen1-s1-p3-t15': '20ca16dea0ab5c2b',
@@ -143,21 +139,17 @@ describe('generated boards', () => {
         expect(new Set(map.territories.map((t) => t.name)).size).toBe(T);
         expect(map.continents).toHaveLength(defaultRegions(T));
         expect(map.startingArmies(seats)).toBeGreaterThanOrEqual(Math.ceil((T / seats) * 1.5));
-        // Edges: no duplicates, no self-links, both ends exist.
         expect(new Set(map.edges.map(([a, b]) => `${a}|${b}`)).size).toBe(map.edges.length);
         for (const [a, b] of map.edges) expect(a < b && map.isTerritory(a) && map.isTerritory(b)).toBe(true);
-        // Connected, and every region connected inside itself.
         expect(reachable(map, map.territoryIds)).toBe(true);
         for (const c of map.continents) {
           expect(c.territories.length).toBeGreaterThanOrEqual(2);
           expect(reachable(map, c.territories), `${id} ${c.id}`).toBe(true);
-          // Chokepoints: 1-3 entry territories for a region of up to 5, up to 5 for a bigger one.
           const entries = c.territories.filter((t) => map.adjacency[t].some((u) => map.territoryById[u].continent !== c.id)).length;
           expect(entries, `${id} ${c.id}`).toBeGreaterThanOrEqual(1);
           expect(entries, `${id} ${c.id}`).toBeLessThanOrEqual(c.territories.length <= 5 ? 3 : 5);
           expect(Math.abs(c.bonus - suggestBonus(c.territories.length, entries)), `${id} ${c.id}`).toBeLessThanOrEqual(1);
         }
-        // Few dead ends, and badges far enough apart for the client's rings (radius 19).
         expect(map.territoryIds.filter((t) => map.adjacency[t].length < 2).length).toBeLessThanOrEqual(Math.floor(T / 15));
         for (const a of map.territories)
           for (const b of map.territories) if (a.id < b.id) expect((a.x - b.x) ** 2 + (a.y - b.y) ** 2).toBeGreaterThanOrEqual(24 * 24);
@@ -201,7 +193,6 @@ describe('start spots', () => {
       expect(spots).toHaveLength(n);
       expect(new Set(spots.map((t) => map.territoryById[t].continent)).size).toBe(n);
       expect(pickStartSpots(map, n, 1)).toEqual(spots);
-      // Nobody starts next to another spot.
       for (const a of spots) for (const b of spots) if (a !== b) expect(map.isAdjacent(a, b), `${map.id} ${a} ${b}`).toBe(false);
     }
     expect(() => pickStartSpots(MAPS.classic, 7)).toThrow(RuleError);

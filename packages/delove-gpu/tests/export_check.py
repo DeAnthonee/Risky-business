@@ -1,13 +1,3 @@
-"""Check the GPU training-array writer (delove_gpu/generate.py Recorder) against `npm run delove -- export`.
-
-Replays a decision log on the GPU with the logged choices and writes AGENT's decisions with the same Recorder the GPU
-generator uses, then compares every array with export's arrays of the same log, bit for bit: territory, global and
-candidate features (float32 bits), candidate order (the GPU's actions.ts order must be the logged candidate list,
-fortify destinations included), cand_from / cand_to / cand_offset, choice, z, seat, and the game grouping.
-
-    npm run delove -- export --log runs/gpu-verify/branch3/c2t --out runs/gpu-verify/branch3-export-c2t --only-agents delove-branch@1
-    python tests/export_check.py runs/gpu-verify/branch3/c2t runs/gpu-verify/branch3-export-c2t --agent delove-branch@1
-"""
 from __future__ import annotations
 
 import argparse
@@ -77,7 +67,7 @@ def main():
         if rows:
             rec.add(enc, terr, glob, torch.tensor(rows, device=e.dev), ordered, cnt, chosen.to(e.dev), uid, e.cur, keys)
         e.step(action.to(e.dev))
-    for b in range(B):  # the GPU's own outcome of each replayed game (z, leaderboard points)
+    for b in range(B):
         rec.finish_game(b, game_outcome(e, b))
     rec.close([args.log])
 

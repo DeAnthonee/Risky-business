@@ -17,18 +17,6 @@ import {
 import { candidates, gameSeed, makeTraits, mixSeed, seededRandom, type Agent } from '@risk/selfplay';
 import { alivePlayers, rangeOf, type Range } from './net-agent.js';
 
-/**
- * The yardstick for the range specialists (docs/delove-status.md, "Range specialists: how they are compared"): fixed,
- * seeded start positions per stage, a specialist against the base model from those positions in mirrored pairs (both
- * seat orders, same position and seed), scored by that range's own goal, with 95% intervals over positions.
- *
- * Stages: `long` (turn 1 of a 6-10 player table: every seat alive), `mid` (the first turn with exactly 3 players
- * alive), `close` (the first turn with exactly 2 alive, plus fresh duels), and `full` (whole games from the deal, for
- * the routed trio against the single best model). Positions are reached by a fixed capture player (default Jacob
- * Sensei, which never stalls), so the set depends only on the seed, the tables and the settings, never on the models
- * being compared.
- */
-
 export type Stage = Range | 'full';
 export type Metric = 'points' | 'top3' | 'top2' | 'win';
 
@@ -38,19 +26,11 @@ export interface Table {
 }
 
 export interface StageSpec {
-  /** Players alive (not counting the neutral) at the captured turn start; null = the deal itself (no capture). */
   alive: ((n: number) => boolean) | null;
-  /**
-   * Smallest share of the alive players' armies the weakest alive player must hold at the captured position, so the
-   * set is not mostly decided games (a duel at 95/5 is won by whoever sits in the big seat). 0 = no filter.
-   */
   balance: number;
-  /** The range the specialist plays in; outside it the base model plays the candidate's seats. null = always. */
   range: Range | null;
   tables: Table[];
-  /** The first metric decides; the others are reported. */
   metrics: Metric[];
-  /** Default number of positions (two games each). */
   positions: number;
 }
 
@@ -63,7 +43,6 @@ const tables = (s: string): Table[] =>
 export const STAGES: Record<Stage, StageSpec> = {
   long: { alive: (n) => n >= 4, balance: 0, range: 'long', tables: tables('classic:6,world:6,asia:8,world:10'), metrics: ['points', 'top3'], positions: 200 },
   mid: { alive: (n) => n === 3, balance: 0.12, range: 'mid', tables: tables('classic:4,world:4,classic:5,world:6'), metrics: ['top2', 'points'], positions: 300 },
-  // 400 positions = 800 mirrored games: the size of a 2-player promotion call (docs/delove-status.md, section 10).
   close: { alive: (n) => n === 2, balance: 0.2, range: 'close', tables: tables('classic:2,classic:4,world:4,world:5'), metrics: ['win', 'points'], positions: 400 },
   full: { alive: null, balance: 0, range: null, tables: tables('classic:2,classic:4,classic:6,world:6,world:10'), metrics: ['points', 'win'], positions: 200 },
 };
@@ -72,21 +51,17 @@ export function parseTables(s: string): Table[] {
   return tables(s);
 }
 
-/** A game position: a started game's state and the players already out, in elimination order. Plain JSON. */
 export interface Position {
   state: GameState;
   eliminationOrder: string[];
 }
 
-/** What a stage game reports (the subset of the self-play GameResult the yardstick scores). */
 export interface StageGame {
-  /** Winning seat, or null at the turn limit or when stopped. */
   winner: number | null;
   turns: number;
   placement: number[];
   kills: number[];
   points: number[];
-  /** Set when `stopWhen` stopped the game: the position it stopped at. */
   final?: Position;
 }
 
@@ -94,22 +69,13 @@ export interface StageGameConfig {
   seed: number;
   agents: Agent[];
   options?: Partial<GameOptions>;
-  /** Continue from this position instead of a new deal (its players must be s0..s<n-1>). */
   start?: Position;
-  /** Stop before any decision where this returns true. */
   stopWhen?: (state: GameState) => boolean;
   maxTurns?: number;
 }
 
-/** Hard stop against an agent that never ends its turn (as in self-play's playGame). */
 const MAX_DECISIONS_PER_TURN = 2000;
 
-/**
- * Play a game headless from a new deal or from a position, optionally stopping at a position. The same loop as
- * self-play's `playGame` (illegal moves surrender the seat, a turn-limit game scores last place for every seat, agents'
- * randomness seeded per seat from `seed`), kept here because `packages/selfplay/src/game.ts` is in the GPU mirror's
- * fingerprint (`packages/delove-gpu`), where any edit means an hour-long re-verify.
- */
 export function playStageGame(cfg: StageGameConfig): StageGame {
   const n = cfg.agents.length;
   const ids = cfg.agents.map((_, i) => `s${i}`);
@@ -159,33 +125,23 @@ export function playStageGame(cfg: StageGameConfig): StageGame {
   return { winner, turns: state.turnNumber, placement, kills, points };
 }
 
-/** A start position: the table it is on, the seed of its pair of games and, unless it is the deal, the state. */
 export interface StagePosition {
   index: number;
   table: Table;
   seed: number;
-  /** Absent for `full` (the games start from the deal). */
   start?: Position;
 }
 
-/** Candidate seat play: the specialist inside its range, the base model outside it (so only the stage is judged). */
 export function stagedAgent(id: string, specialist: Agent, base: Agent, range: Range): Agent {
   return { id, choose: (ctx) => (rangeOf(ctx.state) === range ? specialist : base).choose(ctx) };
 }
 
-/** The routed trio as one player: Long Range at 4+ alive, Mid Range at 3, Close Range at 2 (any player versions). */
 export function routedAgent(id: string, routes: Record<Range, Agent>): Agent {
   return { id, choose: (ctx) => routes[rangeOf(ctx.state)].choose(ctx) };
 }
 
 const MAX_ATTEMPTS = 200;
 
-/**
- * Position `index` of a stage: table index % tables, then capture games seeded from (seed, index, attempt) played by
- * `capture` in every seat until the first turn start (first reinforce decision) whose alive count fits the stage.
- * Attempts that skip the stage (two players out in one turn), hit the turn limit or fail the stage's balance test
- * move on to the next attempt.
- */
 export function capturePosition(stage: StageSpec, index: number, seed: number, capture: Agent, options: Partial<GameOptions>, maxTurns = 500): StagePosition {
   const table = stage.tables[index % stage.tables.length];
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
@@ -204,13 +160,11 @@ export function capturePosition(stage: StageSpec, index: number, seed: number, c
         return turnStart && fits(alivePlayers(st));
       },
     });
-    // Clock times are the only thing that differs between two captures; zero them so a position set is reproducible.
     if (r.final && weakestShare(r.final.state) >= stage.balance) return { index, table, seed: s, start: { ...r.final, state: { ...r.final.state, createdAt: 0, startedAt: 0 } } };
   }
   throw new Error(`no ${table.map}:${table.players} position for index ${index} in ${MAX_ATTEMPTS} attempts`);
 }
 
-/** The weakest alive player's share of the alive players' armies. */
 export function weakestShare(state: GameState): number {
   const armies = new Map(state.players.filter((p) => p.alive && !p.isNeutral).map((p) => [p.id, 0]));
   for (const t of Object.values(state.territories)) if (t.owner && armies.has(t.owner)) armies.set(t.owner, armies.get(t.owner)! + t.armies);
@@ -218,13 +172,11 @@ export function weakestShare(state: GameState): number {
   return total ? Math.min(...armies.values()) / total : 0;
 }
 
-/** Seats alive at the position, in seat order (all seats for the deal). */
 export function aliveSeats(p: StagePosition): number[] {
   if (!p.start) return Array.from({ length: p.table.players }, (_, i) => i);
   return p.start.state.players.filter((x) => x.alive && !x.isNeutral).map((x) => Number(x.id.slice(1)));
 }
 
-/** Candidate's seats in game `g` (0 or 1) of a position's pair: alternate alive seats, swapped in the second game. */
 export function candidateSeats(p: StagePosition, g: number): Set<number> {
   return new Set(aliveSeats(p).filter((_, j) => (j + g) % 2 === 0));
 }
@@ -243,7 +195,6 @@ export function metricOf(m: Metric, r: StageGame, seat: number): number {
   }
 }
 
-/** One position's pair, reduced: per metric, the mean over the candidate's seat-games and over the base's. */
 export interface PairResult {
   index: number;
   table: string;
@@ -251,13 +202,11 @@ export interface PairResult {
   base: Record<Metric, number>;
   turnLimit: number;
   turns: number;
-  /** Both games ended with the same placements: the seats decided it, not who played them. */
   decided: boolean;
 }
 
 const METRICS: Metric[] = ['points', 'top3', 'top2', 'win'];
 
-/** Play both games of a position's pair: candidate (specialist or router) against base, seats swapped. */
 export function playPair(p: StagePosition, candidate: Agent, base: Agent, options: Partial<GameOptions>, maxTurns = 500): PairResult {
   const sums = { cand: zero(), base: zero(), nc: 0, nb: 0 };
   let turnLimit = 0;
@@ -286,7 +235,6 @@ function zero(): Record<Metric, number> {
   return { points: 0, top3: 0, top2: 0, win: 0 };
 }
 
-/** Mean and 95% interval (normal, over units). */
 export interface Interval {
   mean: number;
   low: number;
@@ -305,7 +253,6 @@ export function interval(xs: number[], floorVar = 0): Interval {
 export interface MetricSummary {
   candidate: Interval;
   base: Interval;
-  /** Candidate minus base, paired by position: the number that decides. */
   diff: Interval;
 }
 
@@ -314,20 +261,14 @@ export interface StageSummary {
   games: number;
   turnLimit: number;
   meanTurns: number;
-  /**
-   * Positions whose two games placed every seat the same: the position and dice decided them, not who played. They
-   * count as no difference; a stage where most positions are decided needs more of them for the same interval.
-   */
   decided: number;
   metrics: Partial<Record<Metric, MetricSummary>>;
-  /** The deciding metric's verdict: better / worse when the diff interval clears 0, else even. */
   verdict: 'better' | 'worse' | 'even';
 }
 
 export function summarize(pairs: PairResult[], metrics: Metric[]): StageSummary {
   const out: Partial<Record<Metric, MetricSummary>> = {};
   for (const m of metrics) {
-    // Floor the variance of win-like metrics so a handful of identical pairs never reads as certainty.
     const floor = m === 'points' ? 0 : 0.045;
     out[m] = {
       candidate: interval(pairs.map((p) => p.cand[m]), floor),

@@ -62,7 +62,6 @@ describe('runner against a real server', () => {
     const { messages } = await api.chat(gameId, 0);
     expect(messages.length).toBeGreaterThan(0);
     expect(messages.every((m) => m.message === 'hi')).toBe(true);
-    // One opening line per own turn at most (maxPerTurn 1, and "hi" mentions nobody).
     expect(messages.length).toBeLessThanOrEqual(final!.turnNumber);
   }, 90_000);
 });
@@ -154,7 +153,7 @@ describe('learning loop against a real server', () => {
         api,
         llm: null,
         seats: ['A', 'B', 'C', 'D', 'E', 'F'].map((name) => ({ name })),
-        games: 0, // forever
+        games: 0,
         learningsDir: dir,
         map: 'classic',
         paceMs: 0,
@@ -165,7 +164,7 @@ describe('learning loop against a real server', () => {
         maxChatPerTurn: 1,
         control,
         log: (l) => {
-          if (l.startsWith('Game 1:')) expect(control.request()).toBe(false); // soft stop asked mid-game
+          if (l.startsWith('Game 1:')) expect(control.request()).toBe(false);
         },
       });
       expect(results).toHaveLength(1);

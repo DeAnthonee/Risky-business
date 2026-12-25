@@ -1,18 +1,9 @@
-/**
- * The turn timer's skip: what happens when a human or agent seat runs out of time (the turnTimer option).
- *
- * The clock lives in the server (GameRoom); this file only decides which ordinary actions to make for the player,
- * one at a time through applyAction, so a skipped turn is journalled and replayed like any other. It is
- * deterministic (no clock, no randomness of its own) and is never used by self-play or training, which never turn
- * the timer on.
- */
 import { getMap } from './maps.js';
 import { applyAction, bestSet, mustTrade, playerOf, territoriesOf } from './engine.js';
 import type { Action, GameEvent, GameOptions, GameState, PlayerId, TerritoryId } from './types.js';
 
 export type TimerScope = 'move' | 'turn';
 
-/** The timer a game runs, or null when it is off (also for games saved before the option existed). */
 export function timerOf(o: Partial<GameOptions>): { mode: TimerScope; seconds: number } | null {
   if (o.turnTimer !== 'move' && o.turnTimer !== 'turn') return null;
   const s = Number(o.turnTimerSeconds);
@@ -25,26 +16,17 @@ export interface TimeoutStep {
   events: GameEvent[];
 }
 
-/** One-line rule for agents and the rules text. */
 export const TIMEOUT_RULE =
   'On a timeout you are skipped: pending armies are placed for you over your border territories (weakest first), a pending conquest is occupied with the minimum, and your turn ends (no more attacks, no fortify). Per move, running out while placing only places your armies and the turn goes on with a fresh clock. Setup placements and capital picks are made for you the same way.';
 
-/**
- * The moves made for `player` when their timer runs out, each applied to the state the previous one left.
- * `scope` 'turn' finishes the whole turn; 'move' finishes only the decision that timed out: a placement places
- * every pending army (the turn goes on to the attack phase), an attack or fortify decision ends the turn.
- * The first step's events start with a `timeout` event. Returns [] when it is not that player's decision.
- */
 export function timeoutSteps(state: GameState, player: PlayerId, scope: TimerScope): TimeoutStep[] {
   if (state.currentPlayer !== player || state.phase === 'lobby' || state.phase === 'finished') return [];
   const steps: TimeoutStep[] = [];
   let s = state;
   const startPhase = s.phase;
   const startTurn = s.turnNumber;
-  // A turn has at most a few forced steps (occupy, trades, one placement, end turn); the cap only guards a bug.
   for (let i = 0; i < 20; i++) {
     if (s.currentPlayer !== player || s.phase === 'finished') break;
-    // Stop at the end of the decision that timed out.
     if (steps.length) {
       if (s.turnNumber !== startTurn) break;
       if (s.phase === 'setup' || s.phase === 'capitals') break;
@@ -73,7 +55,6 @@ function nextAction(s: GameState, player: PlayerId): Action | null {
       return { type: 'place', placements: spread(s, player, Math.min(me.armiesToPlace, s.options.setupBatch)) };
     }
     case 'capitals': {
-      // The engine's own automatic rule: the most garrisoned territory (ties: first in map order).
       const taken = new Set(Object.values(s.capitals));
       const owned = territoriesOf(s, player).filter((t) => !taken.has(t));
       if (!owned.length) return null;
@@ -97,7 +78,6 @@ function nextAction(s: GameState, player: PlayerId): Action | null {
   }
 }
 
-/** `armies` spread one at a time over the player's border territories, always onto the weakest (ties: map order). */
 function spread(s: GameState, player: PlayerId, armies: number): Record<TerritoryId, number> {
   const map = getMap(s.options.map);
   const owned = territoriesOf(s, player);

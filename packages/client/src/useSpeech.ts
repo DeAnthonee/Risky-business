@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-/** The bits of the Web Speech API's SpeechRecognition this hook uses (not in every TypeScript DOM lib). */
 interface Recognition {
   lang: string;
   continuous: boolean;
@@ -21,7 +20,6 @@ function recognitionCtor(): RecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
-/** Is speech-to-text available here (the browser has it, on a secure page)? Where not, the mic is not shown. */
 export function speechSupported(): boolean {
   return recognitionCtor() !== null;
 }
@@ -35,11 +33,6 @@ const ERRORS: Record<string, string> = {
   aborted: '',
 };
 
-/**
- * Speech-to-text with the browser's own Web Speech API (no server, no dependency): one phrase per press, stopping on
- * silence or a second press. `onText` gets the final transcript; the caller decides what to do with it (the coach box
- * puts it in the text field for review, never sends it). The microphone is used only while listening.
- */
 export function useSpeech(onText: (text: string) => void) {
   const supported = useMemo(speechSupported, []);
   const [listening, setListening] = useState(false);

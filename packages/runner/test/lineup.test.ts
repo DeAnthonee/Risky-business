@@ -58,7 +58,6 @@ describe('pickLineup', () => {
     expect(() => pickLineup({ map: 'classic', players: 8, roster: ten, index: 0 })).toThrow(/at most 6/);
     expect(() => pickLineup({ map: 'random', players: 11, roster: ten, index: 0 })).toThrow();
     expect(() => pickLineup({ map: 'random', players: 'random', roster: ten.slice(0, 1), index: 0 })).toThrow();
-    // A small roster still plays: everyone sits.
     expect(pickLineup({ map: 'random', players: 'random', roster: ten.slice(0, 4), index: 0, random: seeded(4) }).seats).toHaveLength(4);
   });
 

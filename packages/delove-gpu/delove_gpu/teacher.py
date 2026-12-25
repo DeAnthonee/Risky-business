@@ -1,28 +1,3 @@
-"""The hand-coded teachers in the fused CUDA kernel: Sensei (packages/delove/src/teacher.ts, teacherPickWith(params):
-delove-teacher@N) and Jacob Sensei (packages/delove/src/jacob.ts, jacobPickWith(params): jacob-sensei@N, with @2's
-terms from RISK_LEARNINGS.md sections 7-21: each is off at 0, as in jacob-sensei@1's row).
-
-TRAINING ONLY, like the rules mirror: teacher.ts is the authority and the replay tests (tests/replay.py --teacher,
-tests/teacher_replay.py) check that this picks the logged candidate at every step of logged teacher games. It must be
-exact, not merely close: the teacher breaks ties with 1e-3 of jitter from the seeded random source and compares scores
-built from odds, shares and products, so every double here is computed with the same operations in the same order as
-the TypeScript (NVRTC with --fmad=false, so no fused multiply-adds), draws its jitter from the same mulberry32 stream,
-and visits candidates in the order actions.ts lists them (fortify destinations in the engine's connected-search order,
-or adjacency order with adjacent fortify).
-
-Covered: everything the rules kernel covers (every map and table size; capitals and chosen capitals, card values,
-adjacent fortify, balanced blitz, blizzards, the claiming phase, neutrals). One thread per game, like the rules.
-
-A teacher version is one row of numbers: a main half (PARAM_KEYS, JACOB_KEYS, the Jacob flag, the staged flag) and a
-duel half laid out the same way (NP = 2 x NP0). Sensei's rows have the Jacob terms at 0 and the flag off, and the
-kernel takes Jacob's code paths (the table-wide player stats, the leader, the hunt, the card urge, the stack ramp, the
-late win floor, the front pull, @2's terms) only where the flag is on. A staged version (jacob.ts jacobPickWith(params,
-duel), jacob-sensei@2) has the staged flag on: once one rival is left the kernel reads the duel half instead; other
-versions repeat their numbers in the duel half, which is never read. An engine holds
-one or more rows; `tver[b, seat]` says which row plays a seat in k_teacher / k_teacher_run (row 0, the rollout
-teacher, by default; branch rollouts always play row 0). Math.log1p (the stack ramp) is V8's fdlibm log1p, ported
-below, so the last bit matches.
-"""
 from __future__ import annotations
 
 import json
@@ -39,7 +14,6 @@ TEACHER_TS = REPO / "packages" / "delove" / "src" / "teacher.ts"
 JACOB_TS = REPO / "packages" / "delove" / "src" / "jacob.ts"
 JACOB_PREFIX = "jacob-sensei@"
 
-# TeacherParams keys in the order the kernel reads them (prm[i]).
 PARAM_KEYS = [
     "targetShare", "targetBonusPerBorder", "targetEnemyRatio", "targetMissing", "defenseGapPad", "defenseBase",
     "defenseStakeDiv", "cardFloor", "cardDiv", "captureBase", "completeBonus", "targetCapture", "breakBonus", "elimBase",
@@ -47,21 +21,18 @@ PARAM_KEYS = [
     "minWin", "minEv", "exposureBase", "exposureThreat", "exposureNeed", "fortifyThreat", "interiorBonus", "lateRound",
     "lateRamp",
 ]
-# JacobParams' own keys (after TeacherParams'), then the flag that selects Jacob's code paths.
 JACOB_KEYS = [
     "powerIncome", "powerCards", "leaderLoss", "leaderCapture", "huntRatio", "huntValue", "cardUrge", "stackRamp", "stackFree",
     "lateWin", "minWinFloor", "frontPull",
-    # jacob-sensei@2's terms (0 in @1's row)
     "killWin", "killPath", "killCarry", "leaderPunch", "borderDelta", "dormantWake", "holdEv", "cardTight", "duelDeny",
     "duelEv", "capitalPad",
 ]
 ALL_KEYS = PARAM_KEYS + JACOB_KEYS + ["jacob", "staged"]
-NP0 = len(ALL_KEYS)  # one half of a row
-NP = 2 * NP0  # main half, then the duel half
+NP0 = len(ALL_KEYS)
+NP = 2 * NP0
 
 
 def _numbers(path: Path, name: str) -> dict[str, float]:
-    """The numbers of an object literal `name: Type = { key: number, ... };` in a TypeScript file."""
     m = re.search(rf"{name}: \w+ = \{{(.*?)\}};", path.read_text(encoding="utf8"), re.S)
     if not m:
         raise RuntimeError(f"{name} not found in {path}")
@@ -75,14 +46,12 @@ def _check_keys(out: dict, want: list[str], what: str):
 
 
 def default_params() -> dict[str, float]:
-    """DEFAULT_TEACHER_PARAMS (delove-teacher@1), read from teacher.ts itself so the two cannot drift."""
     out = _numbers(TEACHER_TS, "DEFAULT_TEACHER_PARAMS")
     _check_keys(out, PARAM_KEYS, "teacher.ts params")
     return {**out, **{k: 0.0 for k in JACOB_KEYS}, "jacob": 0.0, "staged": 0.0}
 
 
 def jacob_default_params() -> dict[str, float]:
-    """DEFAULT_JACOB_PARAMS ({...DEFAULT_TEACHER_PARAMS, overrides}), read from jacob.ts."""
     if "DEFAULT_JACOB_PARAMS: JacobParams = {\n  ...DEFAULT_TEACHER_PARAMS," not in JACOB_TS.read_text(encoding="utf8").replace("\r\n", "\n"):
         raise RuntimeError(f"DEFAULT_JACOB_PARAMS in {JACOB_TS} no longer starts from DEFAULT_TEACHER_PARAMS")
     out = {**{k: v for k, v in default_params().items() if k in PARAM_KEYS}, **_numbers(JACOB_TS, "DEFAULT_JACOB_PARAMS")}
@@ -91,15 +60,12 @@ def jacob_default_params() -> dict[str, float]:
 
 
 def jacob_sensei_1_params() -> dict[str, float]:
-    """JACOB_SENSEI_1_PARAMS: jacob-sensei@1's numbers, fixed in jacob.ts (register.ts ignores jacob-sensei@1.json)."""
     out = _numbers(JACOB_TS, "JACOB_SENSEI_1_PARAMS")
     _check_keys(out, PARAM_KEYS + JACOB_KEYS, "jacob.ts JACOB_SENSEI_1_PARAMS")
     return {**out, "jacob": 1.0, "staged": 0.0}
 
 
 def jacob_sensei_2_params() -> dict:
-    """jacob-sensei@2, staged: JACOB_SENSEI_2_PARAMS while two or more rivals are alive, JACOB_SENSEI_2_DUEL_PARAMS
-    once one is left; fixed in jacob.ts (register.ts ignores jacob-sensei@2.json)."""
     out = _numbers(JACOB_TS, "JACOB_SENSEI_2_PARAMS")
     _check_keys(out, PARAM_KEYS + JACOB_KEYS, "jacob.ts JACOB_SENSEI_2_PARAMS")
     duel = _numbers(JACOB_TS, "JACOB_SENSEI_2_DUEL_PARAMS")
@@ -115,14 +81,10 @@ def is_jacob(agent: str) -> bool:
 
 
 def is_teacher(agent: str) -> bool:
-    """A hand-coded teacher seat the kernel plays: delove-teacher@N or jacob-sensei@N."""
     return agent.startswith("delove-teacher@") or is_jacob(agent)
 
 
 def load_params(path: str | Path | None, jacob: bool = False) -> dict[str, float]:
-    """A tuned teacher's JSON (models/delove/delove-teacher@N.json; with jacob, jacob-sensei@N.json) over the defaults
-    (DEFAULT_TEACHER_PARAMS; with jacob, DEFAULT_JACOB_PARAMS), as register.ts does. A Jacob JSON may hold a "duel"
-    object: the numbers (over DEFAULT_JACOB_PARAMS) of a staged version once one rival is left."""
     p = jacob_default_params() if jacob else default_params()
     if path:
         for k, v in json.loads(Path(path).read_text(encoding="utf8")).items():
@@ -141,9 +103,6 @@ def load_params(path: str | Path | None, jacob: bool = False) -> dict[str, float
 
 
 def agent_params(agent: str, models: str | Path | None = None, path: str | Path | None = None) -> dict[str, float]:
-    """The numbers register.ts plays `agent` with: delove-teacher@1 the defaults, delove-teacher@N models/<agent>.json,
-    jacob-sensei@1 / @2 JACOB_SENSEI_1_PARAMS / JACOB_SENSEI_2_PARAMS (any JSON ignored, as register.ts does),
-    jacob-sensei@N (N >= 3) DEFAULT_JACOB_PARAMS + models/<agent>.json. `path` names the JSON file instead of `models`."""
     if agent in FIXED_JACOBS:
         return FIXED_JACOBS[agent]()
     if not path and models is not None and agent != "delove-teacher@1":
@@ -154,13 +113,11 @@ def agent_params(agent: str, models: str | Path | None = None, path: str | Path 
 
 
 def param_row(p: dict) -> list[float]:
-    """A version's row: its numbers, then its duel numbers (its own again when it is not staged)."""
     duel = p["duel"] if p.get("staged") else p
     return [float(p[k]) for k in ALL_KEYS] + [float(duel[k]) if k != "staged" else 0.0 for k in ALL_KEYS]
 
 
 def params_tensor(params: dict | list[dict], device) -> torch.Tensor:
-    """One teacher version's row [NP], or several versions' rows [V, NP] (row v plays the seats with tver == v)."""
     rows = params if isinstance(params, list) else [params]
     t = torch.tensor([param_row(p) for p in rows], dtype=torch.float64, device=device)
     return t if isinstance(params, list) else t[0]
@@ -929,7 +886,6 @@ _odds_dev: dict = {}
 
 
 def odds_tensors(device) -> list[torch.Tensor]:
-    """[win, la, ld, bwin, off, len] for both defence-dice limits on the device, shared by every engine."""
     key = str(device)
     if key not in _odds_dev:
         t2, t3 = odds_mod.tables(2), odds_mod.tables(3)
@@ -940,7 +896,7 @@ def odds_tensors(device) -> list[torch.Tensor]:
     return _odds_dev[key]
 
 
-RUN_LANES = 8  # lanes per game in k_teacher_run (Grp)
+RUN_LANES = 8
 
 
 def teacher_source(e, run_lanes: int = 1) -> str:
@@ -948,30 +904,26 @@ def teacher_source(e, run_lanes: int = 1) -> str:
 
 
 class TeacherEngine(FusedEngine):
-    """FusedEngine plus the teachers. `params` is a teacher's numbers (agent_params / load_params), or a list of
-    versions' numbers: row 0 is the rollout teacher, `tver[b, seat]` the row that plays each seat (0 by default)."""
-
     MIRROR = "teacher"
 
     def __init__(self, B: int, cfg=None, params: dict[str, float] | list[dict[str, float]] | None = None, extra_source: str = "",
                  extra_kernels=(), run_lanes: int = RUN_LANES, **kw):
         allow = kw.get("allow_unverified", False)
-        kw["allow_unverified"] = True  # checked below under this mirror's own name
+        kw["allow_unverified"] = True
         super().__init__(B, cfg, **kw)
-        if not allow:  # every layer this one stands on: the rules kernel, the teacher, and this mirror itself
+        if not allow:
             for name in dict.fromkeys(["fused.py", "teacher", self.MIRROR]):
                 require_verified(name)
         rows = params if isinstance(params, list) else [params or default_params()]
-        self.prm = params_tensor(rows, self.dev).contiguous()  # [V, NP]
+        self.prm = params_tensor(rows, self.dev).contiguous()
         self.tver = torch.zeros(B, self.n, dtype=torch.uint8, device=self.dev)
         self._tver0 = torch.zeros(B, self.n, dtype=torch.uint8, device=self.dev)
         self.ow, self.ola, self.old, self.obw, self.ooff, self.olen = odds_tensors(self.dev)
-        self.tstats = torch.zeros(4, dtype=torch.int64, device=self.dev)  # [odds outside the tables, -, steps, -]
+        self.tstats = torch.zeros(4, dtype=torch.int64, device=self.dev)
         if run_lanes not in (1, 2, 4, 8, 16, 32):
             raise ValueError(f"run_lanes {run_lanes}: want a power of two up to 32")
         self.run_lanes = run_lanes
         self.tk = compile_kernels(teacher_source(self, run_lanes) + extra_source, TEACHER_KERNELS + tuple(extra_kernels), FMAD_OFF)
-        # per (game, seat) agent streams, seeded like playGame: mixSeed(seed, 0x5eed + seat)
         self.arng = torch.zeros(B, self.n, dtype=torch.long, device=self.dev)
 
     def _tp(self, prm: torch.Tensor | None = None) -> list:
@@ -982,15 +934,11 @@ class TeacherEngine(FusedEngine):
         self.tk[name](grid=grid, block=(self.BLOCK, 1, 1), args=list(args))
 
     def seat_streams(self, g: torch.Tensor, seeds: torch.Tensor):
-        """Agent random streams for games g as playGame seeds them (mixSeed(seed, 0x5eed + seat))."""
         for seat in range(self.n):
             self.arng[g, seat] = torch.tensor([mix_seed(int(x), 0x5EED + seat) for x in seeds.tolist()], dtype=torch.long, device=self.dev)
 
     def teacher(self, active: torch.Tensor | None = None, arng: torch.Tensor | None = None, prm: torch.Tensor | None = None,
                 tver: torch.Tensor | None = None) -> torch.Tensor:
-        """The teacher's action for the decider of every (active) game, advancing its stream; -1 where none. The
-        decider's version is its tver row (this engine's tver unless `tver` is given; `prm`: another teacher version's
-        numbers (params_tensor), then every seat plays that one)."""
         out = torch.empty(self.B, dtype=torch.long, device=self.dev)
         ar = self.arng if arng is None else arng
         rstride = ar.shape[1] if ar.dim() == 2 else 1
@@ -1001,9 +949,6 @@ class TeacherEngine(FusedEngine):
 
     def teacher_run(self, tseat: torch.Tensor, active: torch.Tensor, dec: torch.Tensor, max_steps: int = 100_000,
                     stop: torch.Tensor | None = None) -> torch.Tensor:
-        """Teacher seats (tseat [B, seats] bool, each playing its tver version) play on in every active game until
-        another seat is to move, or (stop: int64 [B], 0 = never) until stop[b] real players or fewer are alive; returns
-        the steps each game played. dec (int64 [B]) gains the decisions played."""
         steps = torch.zeros(self.B, dtype=torch.long, device=self.dev)
         if stop is None:
             stop = torch.zeros(self.B, dtype=torch.long, device=self.dev)
@@ -1029,7 +974,6 @@ class TeacherEngine(FusedEngine):
 
 
 def mix_seed(a: int, b: int) -> int:
-    """packages/selfplay/src/seed.ts mixSeed (murmur3 finaliser)."""
     M = 0xFFFFFFFF
     h = (((a & M) * 0x9E3779B1) & M) ^ (b & M)
     h ^= h >> 16

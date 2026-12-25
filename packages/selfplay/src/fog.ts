@@ -2,28 +2,6 @@ import { getMap, type MapDef } from '@risk/engine';
 import { territoryIndex } from './actions.js';
 import { GLOBAL_FEATURES, MAX_SLOTS, TERRITORY_FEATURES, type Features } from './encode.js';
 
-/**
- * The seat view of a position under fog of war, as network inputs (docs/delove-fog.md section 2): the board
- * encoder's features (encode.ts, unchanged) turned into what the deciding seat could see with fog on, plus two columns.
- *
- * Visible: the decider's territories and every territory next to one (the engine's `visibleTerritories`), and
- * blizzards. A hidden territory loses its owner, its armies and any capital mark (the engine's view hides a capital
- * that is out of sight, even one's own lost capital). Every feature that sums over
- * other territories is recomputed from visible territories only: `continent_held_by_owner` (no holder while any of the
- * continent is hidden), `border`, `enemy_adjacent_log` and `own_adjacent_log` (hidden neighbours left out), and per
- * seat slot `territory_share` / `army_share` (what is visible of it) and `neutral_present`. Public numbers (alive,
- * cards, income, the hand, the card values) are kept.
- *
- * It is a function of the full-board features alone, and it reads nothing a fogged seat can't see, so:
- * - training applies it to any full-board array (fog dropout, `train.py --fog-dropout`; the same steps in
- *   packages/delove/python/fog.py, checked against this file by test_fog.py);
- * - in a fog game the features of the seat's own view (`stateFromView(viewFor(state, me))`) give exactly the same
- *   result as the true board's (stage.test / fog.test check it), so a network can't see through the fog.
- *
- * Two columns are appended, both 0 on a fully visible board, so a network widened with zero weights for them plays
- * exactly as before on normal games: territory `hidden` and global `hidden_share` (hidden share of the open map).
- * FOG_INPUT_VERSION names this input layout (a model's `fogInputs` in its <model>.json).
- */
 export const FOG_INPUT_VERSION = 1;
 export const FOG_TERRITORY_FEATURES = ['hidden'] as const;
 export const FOG_GLOBAL_FEATURES = ['hidden_share'] as const;
@@ -33,16 +11,13 @@ const GI = Object.fromEntries((GLOBAL_FEATURES as readonly string[]).map((n, i) 
 const NEUTRAL = -2;
 const NONE = -1;
 
-/** log1 of encode.ts. */
 const log1 = (x: number) => Math.log1p(Math.max(0, x)) / 5;
 
-/** Armies of a territory from its features (exact below 30 from armies_lin, else from armies_log). */
 function armiesOf(territory: Float32Array, i: number, TF: number): number {
   const lin = territory[i * TF + TI.armies_lin];
   return lin < 1 ? Math.round(lin * 30) : Math.round(Math.expm1(territory[i * TF + TI.armies_log] * 5));
 }
 
-/** Owner of a territory from its features: seat slot 0..9, NEUTRAL or NONE. */
 function ownerOf(territory: Float32Array, i: number, TF: number): number {
   for (let k = 0; k < MAX_SLOTS; k++) if (territory[i * TF + k] === 1) return k;
   return territory[i * TF + TI.owner_neutral] === 1 ? NEUTRAL : NONE;
@@ -63,14 +38,13 @@ function mapFacts(map: MapDef): MapFacts {
   return f;
 }
 
-/** Territories hidden from the decider (slot 0): neither its own, nor next to its own, nor a blizzard. */
 export function hiddenMask(f: Features, mapId: string): Uint8Array {
   const { adj } = mapFacts(getMap(mapId));
   const T = f.territories;
   const TF = TERRITORY_FEATURES.length;
   const visible = new Uint8Array(T);
   for (let i = 0; i < T; i++) {
-    if (f.territory[i * TF] !== 1) continue; // owner_slot0: mine
+    if (f.territory[i * TF] !== 1) continue;
     visible[i] = 1;
     for (const j of adj[i]) visible[j] = 1;
   }
@@ -79,10 +53,6 @@ export function hiddenMask(f: Features, mapId: string): Uint8Array {
   return hidden;
 }
 
-/**
- * The fog inputs of an encoded decision: territory [T, TF + 1] and global [GF + 1]. `fogged` false gives the
- * full-board features with the two columns at 0 (a normal game); true gives the seat view described above.
- */
 export function fogInputs(f: Features, mapId: string, fogged: boolean): { territory: Float32Array; global: Float32Array } {
   const T = f.territories;
   const TF = TERRITORY_FEATURES.length;
@@ -113,7 +83,6 @@ export function fogInputs(f: Features, mapId: string, fogged: boolean): { territ
       armies[i] = armiesOf(f.territory, i, TF);
     }
   }
-  // Continent holders over the open territories, none while any of it is hidden.
   const holder = new Int32Array(T).fill(NONE);
   for (const ts of continents) {
     const openTs = ts.filter((i) => !bliz[i]);
@@ -147,7 +116,6 @@ export function fogInputs(f: Features, mapId: string, fogged: boolean): { territ
     territory[at(i, 'enemy_adjacent_log')] = log1(enemy);
     territory[at(i, 'own_adjacent_log')] = log1(own);
   }
-  // Per seat slot, what is visible of it.
   let total = 0;
   for (let i = 0; i < T; i++) total += armies[i];
   total = total || 1;

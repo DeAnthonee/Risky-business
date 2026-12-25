@@ -1,15 +1,3 @@
-"""Which engine the GPU mirror was last verified against, and whether that is still the engine in this checkout.
-
-The mirror copies the behaviour of a handful of TypeScript files (RULE_FILES). engine-fingerprint.json records a hash
-of each, written by verify.py only after logs made with exactly those files replayed identically through the GPU
-engines. When any of them changes, the mirror is "stale": it may no longer play the engine's game. Engine() refuses
-to start on a stale mirror (training data from it could silently teach a different game) unless the caller passes
-allow_unverified=True, as the replay test and the benchmarks do. The fix is always the same: run verify.py, and if the
-replay finds a mismatch, change the mirror (never the engine) until it passes.
-
-Standard library only, so CI can run `python packages/delove-gpu/delove_gpu/fingerprint.py check --github` without
-PyTorch. Hashes ignore line endings (CRLF and LF checkouts give the same hash).
-"""
 from __future__ import annotations
 
 import argparse
@@ -21,17 +9,12 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 FINGERPRINT = REPO / "packages" / "delove-gpu" / "engine-fingerprint.json"
 
-# The files whose behaviour the mirror copies: the rules, the RNG, cards, defaults, every map, the self-play
-# action space, log format and encoder the replay test and encode.py follow, and the teacher, its odds, branch and
-# score and the export format (teacher.py, branch.py, generate.py). Add a file here when the mirror starts depending
-# on it.
 RULE_FILES = [
     "packages/engine/src/engine.ts",
     "packages/engine/src/cards.ts",
     "packages/engine/src/rng.ts",
     "packages/engine/src/types.ts",
     "packages/engine/src/maps.ts",
-    # every map offered for new games (MAP_IDS), as the mirror loads them
     "packages/engine/src/generated/classic.json",
     "packages/engine/src/generated/world.json",
     "packages/engine/src/generated/world_large.json",
@@ -49,17 +32,14 @@ RULE_FILES = [
     "packages/selfplay/src/encode.ts",
     "packages/selfplay/src/log.ts",
     "packages/selfplay/src/game.ts",
-    # stage games: who takes which survivor, positions from records and how they are reseeded (delove_gpu/stage.py)
     "packages/selfplay/src/positions.ts",
     "packages/selfplay/src/traits.ts",
-    # the GPU teacher, branch and score, and the training-array writer
     "packages/delove/src/teacher.ts",
     "packages/delove/src/jacob.ts",
     "packages/engine/src/odds.ts",
     "packages/delove/src/branch.ts",
     "packages/selfplay/src/export.ts",
     "packages/selfplay/src/npy.ts",
-    # the outcome training reads (log v3: leaderboard placements, kills and points)
     "packages/engine/src/ranking.ts",
 ]
 
@@ -69,7 +49,6 @@ class StaleMirror(RuntimeError):
 
 
 def file_hash(rel: str) -> str:
-    """A missing file (renamed or split in the engine) hashes as "missing", so it reads as changed, not as a crash."""
     path = REPO / rel
     if not path.is_file():
         return "missing"
@@ -88,8 +67,6 @@ def recorded() -> dict:
 
 
 def changed_files(engine: str | None = None) -> list[str]:
-    """Rule files that differ from the verified fingerprint (all of them if there is none). With `engine`
-    ("engine.py", "fused.py", "teacher" or "branch"), also reports it as unverified if the last verification skipped it."""
     rec = recorded()
     files = rec.get("files", {})
     out = [rel for rel, h in current().items() if files.get(rel) != h]
@@ -102,7 +79,6 @@ _checked: dict[str, list[str]] = {}
 
 
 def require_verified(engine: str) -> None:
-    """Raise StaleMirror if the engine files changed since the mirror was last verified (cached per process)."""
     if engine not in _checked:
         _checked[engine] = changed_files(engine)
     stale = _checked[engine]

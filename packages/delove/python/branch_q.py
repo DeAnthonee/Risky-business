@@ -36,7 +36,6 @@ LOG_TS = HERE.parents[1] / "selfplay" / "src" / "log.ts"
 
 
 def rule_keys() -> list[str]:
-    """RULE_KEYS of packages/selfplay/src/log.ts (the order of a record's `rules` flags)."""
     m = re.search(r"export const RULE_KEYS = \[(.*?)\]", LOG_TS.read_text(encoding="utf8"))
     if not m:
         raise SystemExit(f"RULE_KEYS not found in {LOG_TS}")
@@ -44,7 +43,6 @@ def rule_keys() -> list[str]:
 
 
 def shards(log_dir: str) -> list[str]:
-    """export.ts decisionShards: decisions-*.jsonl(.gz), sorted by name."""
     return [os.path.join(log_dir, f) for f in sorted(os.listdir(log_dir)) if re.match(r"^decisions-.*\.jsonl(\.gz)?$", f)]
 
 
@@ -58,7 +56,6 @@ def records(log_dir: str):
 
 
 def read_trace(path: str) -> dict[tuple[str, int], list[dict]]:
-    """Trace lines by (game, seat), in the order they were written."""
     out: dict[tuple[str, int], list[dict]] = defaultdict(list)
     with open(path, encoding="utf8") as f:
         for line in f:
@@ -69,7 +66,6 @@ def read_trace(path: str) -> dict[tuple[str, int], list[dict]]:
 
 
 def matches(rec: dict, t: dict, skip: set[str]) -> bool:
-    """Could `rec` be the decision trace line `t` was written for?"""
     st, cands = rec["state"], rec["cands"]
     if rec["turn"] != t["turn"] or st.get("pending") is not None or st.get("fortifyFrom", -1) >= 0 or len(cands) < 2:
         return False
@@ -80,7 +76,6 @@ def matches(rec: dict, t: dict, skip: set[str]) -> bool:
 
 
 def build(pairs: list[tuple[str, str]], agents: list[str] | None, maps: list[str] | None, skip: set[str]):
-    """{map: (q rows float32 [M], candidate counts per decision)} and the number of trace lines used."""
     fog = rule_keys().index("fogOfWar")
     out: dict[str, tuple[list[np.ndarray], list[int]]] = {}
     used = 0
@@ -94,7 +89,7 @@ def build(pairs: list[tuple[str, str]], agents: list[str] | None, maps: list[str
                 continue
             qs, counts = out.setdefault(rec["map"], ([], []))
             if (rec.get("rules") or [0] * (fog + 1))[fog] or rec["choice"] < 0:
-                continue  # export skips these too
+                continue
             q = np.full(len(rec["cands"]), np.nan, dtype=np.float32)
             key = (rec["game"], rec["seat"])
             ls = lines.get(key, [])
@@ -102,7 +97,7 @@ def build(pairs: list[tuple[str, str]], agents: list[str] | None, maps: list[str
             if k < len(ls) and matches(rec, ls[k], skip):
                 t = ls[k]
                 for i, mean in zip(t["options"], t["means"]):
-                    q[i] = np.float32(mean)  # the double rounded once, as generate.py stores it
+                    q[i] = np.float32(mean)
                 ptr[key] = k + 1
                 used += 1
             qs.append(q)

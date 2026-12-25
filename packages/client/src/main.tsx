@@ -15,8 +15,6 @@ import './next-tournament.css';
 import './inception.css';
 import './tournament.css';
 
-// /?dev=inception: the nested-tournament view on demo data (no server), in dev builds only (`npm run dev`); the
-// production bundle leaves the page out, so visitors never run its mock bot game.
 const InceptionDemo = import.meta.env.DEV ? lazy(() => import('./components/InceptionDemo').then((m) => ({ default: m.InceptionDemo }))) : null;
 const dev = import.meta.env.DEV ? new URLSearchParams(location.search).get('dev') : null;
 

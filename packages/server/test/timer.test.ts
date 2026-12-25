@@ -7,7 +7,6 @@ import type { GameOptions } from '@risk/engine';
 import { Store } from '../src/store.js';
 import { createRiskServer } from '../src/app.js';
 
-/** A started 2-seat game of two humans (no bots, so only the turn timer moves it). */
 function twoHumans(options: Partial<GameOptions>, store = new Store(null)) {
   const { room, playerId: a, token } = store.create('Timed', { autoSetup: true, maxPlayers: 2, ...options }, 'A');
   const b = room.join('B');
@@ -37,7 +36,6 @@ describe('turn timer (GameRoom)', () => {
     vi.advanceTimersByTime(1_000);
     const second = room.state.currentPlayer!;
     expect(second).not.toBe(first);
-    // The skip is ordinary moves, flagged in the history, with a timeout event first.
     const skipped = room.history.filter((h) => h.timeout);
     expect(skipped.map((h) => h.action.type)).toEqual(['place', 'end_turn']);
     expect(skipped[0].events[0]).toEqual({ type: 'timeout', player: first, scope: 'turn' });
@@ -66,12 +64,10 @@ describe('turn timer (GameRoom)', () => {
     room.act(me, { type: 'place', placements: { [t]: 1 } });
     expect(room.view(me).timer!.secondsLeft).toBe(10);
     vi.advanceTimersByTime(10_000);
-    // The rest was placed for them; it is still their turn, now attacking, on a fresh clock.
     expect(room.state.currentPlayer).toBe(me);
     expect(room.state.phase).toBe('attack');
     expect(room.history.at(-1)).toMatchObject({ timeout: true, action: { type: 'place' } });
     expect(room.view(me).timer!.secondsLeft).toBe(10);
-    // An attack-phase timeout ends the turn (no fortify).
     vi.advanceTimersByTime(10_000);
     expect(room.state.currentPlayer).not.toBe(me);
     expect(room.history.at(-1)!.timeout).toBe(true);
@@ -175,10 +171,8 @@ describe('turn timer over HTTP and MCP', () => {
       expect(text).toMatch(/you are skipped/);
       const tools = (await client.listTools()).tools;
       for (const name of ['get_state', 'wait_for_turn', 'act']) expect(tools.find((t) => t.name === name)!.description).toMatch(/TURN TIMER/);
-      // The server instructions every agent reads first say it too: act at once, or be skipped.
       expect(client.getInstructions()).toMatch(/TURN TIMER: .*YOU HAVE Ns LEFT.*act at once.*you are skipped/);
       expect(await call('rules', {})).toMatch(/TURN TIMER/);
-      // A skip shows in the events agents read.
       room.expireTurn();
       const after = await call('get_state', { gameId: room.id, token: tokens[me] });
       expect(after).toContain('TURN TIMER');

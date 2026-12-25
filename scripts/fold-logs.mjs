@@ -1,23 +1,4 @@
 #!/usr/bin/env node
-// Folds the per-PR log fragments in docs/logs/pending/ into the running logs in docs/logs/.
-//
-// Every PR writes its log lines to its own file, docs/logs/pending/<branch-name>.md, so two PRs never edit the same
-// file and the logs stop conflicting. Each line of a fragment reads
-//
-//   <area>: - YYYY-MM-DD #123 what changed
-//
-// where <area> is a log's base name (engine, server, client, ...). Blank lines are ignored. The reviewer runs the fold
-// in a periodic docs PR: each line moves to its area log (under the header, newest first) and the fragment is deleted.
-//
-//   node scripts/fold-logs.mjs            fold every fragment (npm run logs:fold)
-//   node scripts/fold-logs.mjs --check    validate the fragments only, write nothing (npm run logs:check, in npm test)
-//   node scripts/fold-logs.mjs --dry-run  show what the fold would do, write nothing
-//   --logs-dir <dir>                      another logs folder (tests); its fragments are in <dir>/pending
-//   --no-git                              never look up a missing PR number in git
-//
-// A line still reading `#PR` gets its number from git when it can: the first "Merge pull request #N from ..." merge
-// (or a squash commit ending in "(#N)") that brought the commit adding the fragment into HEAD. --check accepts `#PR`
-// with a notice (the number does not exist until the PR is opened); the fold errors if git cannot supply it.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
@@ -28,22 +9,16 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const LINE = /^([a-z][a-z0-9-]*):\s+- (\d{4}-\d{2}-\d{2}) #(PR|\d+) (\S.*)$/;
 const ENTRY = /^- (\d{4}-\d{2}-\d{2}) /;
 
-/** The areas: the base names of the logs in `logsDir`. */
 export function areasIn(logsDir) {
   return readdirSync(logsDir).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).sort();
 }
 
-/** The fragment files in `<logsDir>/pending` (README.md excluded). */
 export function fragmentFiles(logsDir) {
   const dir = join(logsDir, "pending");
   if (!existsSync(dir)) return [];
   return readdirSync(dir).filter((f) => f.endsWith(".md") && f !== "README.md").sort().map((f) => join(dir, f));
 }
 
-/**
- * Parses one fragment's text. Returns `{ entries, errors }`: each entry is `{ area, date, pr, text, lineNo }` with
- * `pr` a number or `null` for `#PR`; each error a message naming the line.
- */
 export function parseFragment(text, areas, name = "fragment") {
   const entries = [];
   const errors = [];
@@ -71,15 +46,10 @@ export function parseFragment(text, areas, name = "fragment") {
   return { entries, errors };
 }
 
-/** The log line an entry becomes. */
 export function logLine(e) {
   return `- ${e.date} #${e.pr} ${e.text}`;
 }
 
-/**
- * Inserts entries into a log's text: under the header, before the first entry of the same date or older, so the log
- * stays newest first. Entries are inserted oldest (then lowest PR) first, so the newest lands on top.
- */
 export function insertEntries(logText, entries) {
   const eol = logText.includes("\r\n") ? "\r\n" : "\n";
   const lines = logText.split(/\r?\n/);
@@ -90,7 +60,6 @@ export function insertEntries(logText, entries) {
       return m && m[1] <= e.date;
     });
     if (at < 0) {
-      // Older than every entry (or no entries yet): after the last entry, else after the header.
       let last = -1;
       lines.forEach((l, i) => { if (ENTRY.test(l)) last = i; });
       if (last >= 0) at = last + 1;
@@ -110,7 +79,6 @@ function git(args) {
   return execFileSync("git", args, { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 }
 
-/** The PR number that merged `file` into HEAD, from git history, or null. */
 export function prFromGit(file) {
   try {
     const path = relative(REPO, file).split("\\").join("/");

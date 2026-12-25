@@ -23,7 +23,6 @@ import {
 const TF = TERRITORY_FEATURES.length;
 const GF = GLOBAL_FEATURES.length;
 
-/** Every state a decision was made in (by any seat), with who decided, for one Risky-bot game. */
 function decisions(players: number, options: Partial<GameOptions>, seed = 5): { state: GameState; me: string }[] {
   const out: { state: GameState; me: string }[] = [];
   const spy: Agent = { id: 'risky@1', choose: (ctx) => (out.push({ state: ctx.state, me: ctx.me }), riskyBot.choose(ctx)) };
@@ -51,7 +50,6 @@ describe('fog inputs (fog.ts)', () => {
   });
 
   it('a seat view with nothing hidden is the full board (the recomputed features agree with encode.ts)', () => {
-    // early in a 2-player Four Crowns game most of the board touches each seat; pick moments with nothing hidden
     let checked = 0;
     for (const { state, me } of decisions(2, { map: 'skirmish' })) {
       const f = encode(state, me);
@@ -109,13 +107,11 @@ describe('fog games in self-play: no seat sees through the fog (foggedAgent in r
     const watcher: Agent = {
       id: 'watch@1',
       choose: (ctx) => {
-        // the state an agent gets is its seat's view: hidden territories blank, its own hand only (the engine's state
-        // never marks a territory hidden, so a hidden one proves the agent is not handed the true state)
         for (const ts of Object.values(ctx.state.territories)) if (ts.hidden) expect([ts.owner, ts.armies]).toEqual([null, 0]);
         expect(ctx.state.deck.length + ctx.state.discard.length + ctx.state.players.reduce((n, p) => n + p.cards.length, 0)).toBe(getMap(ctx.state.options.map).territoryIds.length + 2);
         const hidden = Object.values(ctx.state.territories).filter((t) => t.hidden).length;
         if (hidden) checked++;
-        return randomAgent.choose(ctx); // picks from ctx.candidates (risky@1 works out its own legal moves)
+        return randomAgent.choose(ctx);
       },
     };
     await runBatch({ games: 2, seed: 9, seats: () => Array.from({ length: 4 }, () => ({ agent: watcher })), options: { map: 'world', fogOfWar: true }, maxTurns: 60 });

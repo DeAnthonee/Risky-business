@@ -13,7 +13,6 @@ describe('stalemate: big capital stacks side by side', () => {
       const a = choosePlannedAction(view, 's0', null, seeded(1));
       expect(a).toMatchObject({ type: 'attack', from: 'peru', to: 'argentina', blitz: true });
       const stopAt = (a as { stopAt?: number }).stopAt;
-      // Most of the stack stays home: only what the odds need goes.
       expect(stopAt).toBeDefined();
       expect(stopAt!).toBeGreaterThan(28);
       expect(stopAt!).toBeLessThan(41);
@@ -22,13 +21,12 @@ describe('stalemate: big capital stacks side by side', () => {
 
   it('keeps exactly the garrison the plan names, and moves with a smaller one', () => {
     const view = viewFor(frozenBoard(false), 's0');
-    // A garrison the whole stack cannot spare is a hard floor: no attack leaves the capital.
     const frozen = choosePlannedAction(view, 's0', { capitalGarrison: 60 }, seeded(2), 6);
     expect(frozen?.type).not.toBe('attack');
     const plan = { capitalGarrison: 30 };
     const calm = choosePlannedAction(view, 's0', plan, seeded(2), 0) as { type: string; stopAt?: number };
     expect(calm.type).toBe('attack');
-    expect(calm.stopAt!).toBeGreaterThanOrEqual(30); // never below the named garrison
+    expect(calm.stopAt!).toBeGreaterThanOrEqual(30);
   });
 
   it('does not throw the capital away: no attack on the big stack next door', () => {
@@ -41,7 +39,6 @@ describe('stalemate: big capital stacks side by side', () => {
 
   it('commits the promised troops against target when an active troop-commitment deal is in the plan', () => {
     const state = frozenBoard(false);
-    // Remove easy 3-army argentina target so only big stacks remain, simulating a frozen border stalemate
     state.territories.argentina = { owner: 's0', armies: 2 };
     state.territories.brazil = { owner: 's0', armies: 2 };
     const view = viewFor(state, 's0');

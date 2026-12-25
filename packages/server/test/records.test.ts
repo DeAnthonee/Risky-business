@@ -26,7 +26,6 @@ import { narrate, noteLine, playByPlayText } from '../src/playbyplay.js';
 const KEY = 'records-test-key';
 const ADMIN = 'records-admin';
 
-/** A seeded 3-bot game on skirmish, recorded the way the archive records one (fixed times, so the record is stable). */
 function scriptedRecord(): GameRecord {
   let s = createGame('SNAP01', { map: 'skirmish', maxPlayers: 3, autoSetup: true }, 7);
   for (const [id, name] of [['p_a', 'Ann'], ['p_b', 'Bob'], ['p_c', 'Cat']]) s = addPlayer(s, id, name, true);
@@ -47,7 +46,6 @@ function scriptedRecord(): GameRecord {
     s = r.state;
   }
   const record = assembleRecord(header, entries, s, 1);
-  // A G1 decision note on the first attack (the shape is tolerant until G1 fixes it).
   const attack = record.steps.find((x) => x.action.type === 'attack')!;
   (attack as typeof attack & { note: unknown }).note = { chose: 'this attack', score: 0.62, alternatives: [{ label: 'hold', score: 0.58 }], value: 0.41 };
   return record;
@@ -75,7 +73,6 @@ describe('narrate (play-by-play)', () => {
     expect(noteLine('Delove', 'a plain note')).toBe('  ↳ a plain note');
     expect(noteLine('Delove', { odd: 1 })).toBe('  ↳ {"odd":1}');
     expect(noteLine('Delove', 7)).toBe('  ↳ 7');
-    // Delove's shape: chosen + top candidates (the chosen one among them) + value, tagged with model and preset.
     const delove = { chosen: 'X', top: [{ label: 'X', score: 0.62 }, { label: 'Y', score: 0.58 }, { move: 'Z', p: 0.51 }], value: 0.41, model: 'delove@11', preset: 'js2-range', fog: 'fallback' };
     expect(noteLine('Delove', delove)).toBe('  ↳ Delove (delove@11, js2-range) chose X (.62) over Y (.58), Z (.51), value .41 {"fog":"fallback"}');
   });
@@ -111,7 +108,6 @@ describe('the records key (GET /api/records/*)', () => {
 
   beforeAll(async () => {
     dir = mkdtempSync(join(tmpdir(), 'risk-records-'));
-    // One finished, archived game: two seats played out by a seeded bot (as in archive.test.ts).
     const store = new Store(join(dir, 'games.json'));
     const { room } = store.create('Keyed', {}, 'Alice');
     room.join('Bob');
@@ -174,7 +170,6 @@ describe('the records key (GET /api/records/*)', () => {
     expect(history.text).not.toContain('"board"');
   });
 
-  // The CLI imports the built server (npm run build); npm test alone builds only the engine, so it runs when built.
   const built = existsSync(join(__dirname, '..', 'dist', 'playbyplay.js'));
   it.skipIf(!built)('the CLI narrates a local record file', () => {
     const file = join(dir, 'one.json');

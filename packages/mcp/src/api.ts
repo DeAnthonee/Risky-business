@@ -3,7 +3,6 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Action, GameEvent, GameOptions, GameView } from '@risk/engine';
 
-/** A player's seat in one game. */
 export interface Identity {
   gameId: string;
   playerId: string;
@@ -37,8 +36,6 @@ export interface EventsResult {
   entries: { version: number; at: number; playerId: string | null; events: GameEvent[] }[];
 }
 
-/** A tournament as the server describes it (see the server's TournamentView). */
-/** A quick-play ticket as its holder sees it (POST /api/queue, GET /api/queue/:ticket). */
 export interface QuickPlayTicketInfo {
   ticket: string;
   status: 'waiting' | 'seated';
@@ -46,17 +43,13 @@ export interface QuickPlayTicketInfo {
   map: string;
   seats: number;
   fog: boolean;
-  /** Entrants waiting for this table, you included (while waiting). */
   waiting: number;
-  /** When the table starts at the latest (epoch ms, while waiting). */
   startsAt: number | null;
-  /** Once seated: your game, player id and seat token. */
   gameId?: string;
   playerId?: string;
   seatToken?: string;
 }
 
-/** What a quick-play entrant asks for: every field optional (classic, 4 seats, no fog). */
 export interface QuickPlaySpec {
   playerName?: string;
   agent?: string;
@@ -85,19 +78,14 @@ export interface TournamentInfo {
   format?: 'knockout' | 'nested';
   nested?: { finalMap: string | null; territoriesPerSeat: number; roundMinutes: number; finishShare: number; botDelayMs?: number | null; plan: number[][] | null; zergs: number };
   you?: { entrantId: string; name: string; status: string; match: { gameId: string; playerId: string; token: string; round: number } | null; checkedIn?: boolean };
-  /** Made by the server's schedule: when it starts, and why it was called off, if it was. */
   scheduled?: { startsAt: number; cancelled?: string; checkinMinutes?: number; checkedIn?: number; noShows?: number };
-  /** Aborted by its host or the admin: finished with no champion, the bracket kept. */
   aborted?: { at: number };
 }
 
-/** The server's next scheduled tournament (GET /tournaments/next); everything null when it has no schedule. */
-/** A nested tournament's style: classic groups, 1v1s, or Zerg survival. */
 export type TournamentStyleName = 'classic' | '1v1' | 'survival' | 'mega';
 
 export interface NextTournamentInfo {
   scheduled: boolean;
-  /** `label`: the style as the site names it ("Classic groups", "1v1s", "Zerg survival"); absent on older servers. */
   next: { id: string | null; name: string; startsAt: number; opensAt: number; entrants: number; maxEntrants: number | null; minEntrants: number; style?: TournamentStyleName; label?: string; minTable?: number | null; zergs?: number } | null;
   running: { id: string; name: string; startsAt: number; round: number; style?: TournamentStyleName; label?: string } | null;
   cancelled: { id: string; name: string; startsAt: number; reason: string; style?: TournamentStyleName; label?: string } | null;
@@ -110,24 +98,19 @@ export interface TournamentSpec {
   maxEntrants?: number;
   fillBots?: boolean;
   format?: 'knockout' | 'nested';
-  /** Nested: classic (default), 1v1 or survival. */
   style?: TournamentStyleName;
-  /** Nested, classic or survival: the first round's smallest table (3-6). */
   minTable?: number;
   finalMap?: string;
   territoriesPerSeat?: number;
   roundMinutes?: number;
   finishShare?: number;
   botDelayMs?: number;
-  /** Seat counts: Zerg entrants added at create, Delove seats asked for (stored only for now), open spots for people and agents. */
   zergs?: number;
   delove?: number;
   open?: number;
-  /** A hosting code (the owner's admin or limited code): needed to create once the server has codes set. */
   code?: string;
 }
 
-/** A nested tournament's breakdown before it exists (POST /api/tournaments/preview). */
 export interface TournamentPreviewInfo {
   counts: { zergs: number; delove: number; open: number };
   seats: number;
@@ -140,23 +123,19 @@ export interface TournamentPreviewInfo {
   firstRound: { seats: number; people: number; zergs: number }[];
   timer: { mode: string; seconds: number } | null;
   minutes: { low: number; high: number; perRound: number };
-  /** The Delove seat pool now: null when none is set up. */
   delovePool?: { online: boolean; free: number; freeSearch: number } | null;
   warnings: string[];
 }
 
 export interface ChatResult {
-  /** `to`/`toName`: a whisper, readable only by its two players and spectators. */
   messages: { id: number; name: string; message: string; at: number; spectator?: boolean; to?: string; toName?: string }[];
 }
 
-/** A character profile an AI player can play as ("marvel/iron-man"). Version 0 is the repo's starting profile. */
 export interface CharacterSummary {
   id: string;
   universe: string;
   name: string;
   version: number;
-  /** When the latest version was saved; null for the repo's starting profile. */
   updatedAt: string | null;
   source: 'repo' | 'saved';
 }
@@ -171,12 +150,10 @@ export interface CharacterVersion {
   note?: string;
 }
 
-/** Either the whole profile (markdown) or one "## " section (section + content). */
 export interface CharacterUpdate {
   markdown?: string;
   section?: string;
   content?: string;
-  /** Reject the save if the profile changed since this version was read. */
   expectedVersion?: number;
   note?: string;
 }
@@ -189,23 +166,17 @@ export interface ModelInfoDoc {
 export const GAME_OUTCOMES = ['won', 'lost', 'eliminated', 'surrendered', 'abandoned'] as const;
 export type GameOutcome = (typeof GAME_OUTCOMES)[number];
 
-/** What an agent writes after a game (or about any moment worth remembering). */
 export interface DiaryInput {
   title: string;
   text: string;
   gameId?: string;
-  /** Set for a finished game, so it counts in the character's record. */
   outcome?: GameOutcome;
   map?: string;
-  /** Other players in that game (names or character ids). */
   opponents?: string[];
-  /** The plan in a few words, e.g. "hold Australia, late card sweep"; the record groups results by it. */
   strategy?: string;
-  /** Who won, when it was not this character. */
   winner?: string;
 }
 
-/** n counts from 1 over the whole diary (repo entries first). at is null for undated repo entries. */
 export interface DiaryEntry extends DiaryInput {
   n: number;
   at: string | null;
@@ -215,12 +186,10 @@ export interface DiaryEntry extends DiaryInput {
 export interface RelationshipNote {
   at: string | null;
   gameId?: string;
-  /** How much this moment moved rapport. */
   change: number;
   note: string;
 }
 
-/** How a character feels about another player: rapport from -100 (enemy) to 100 (trusted ally). */
 export interface Relationship {
   with: string;
   rapport: number;
@@ -229,9 +198,7 @@ export interface Relationship {
 
 export interface RelationshipInput {
   with: string;
-  /** Add to rapport (e.g. -20 after a betrayal). */
   change?: number;
-  /** Or set rapport outright. */
   rapport?: number;
   note: string;
   gameId?: string;
@@ -242,7 +209,6 @@ export interface RecordLine {
   won: number;
 }
 
-/** Everything a character remembers beyond its profile, summarised for the start of a game. */
 export interface CharacterMemory {
   id: string;
   record: RecordLine & { byStrategy: Record<string, RecordLine>; byMap: Record<string, RecordLine>; vsOpponent: Record<string, RecordLine> };
@@ -251,16 +217,9 @@ export interface CharacterMemory {
   recentDiary: { n: number; at: string | null; title: string; outcome?: GameOutcome }[];
 }
 
-/**
- * Everything the MCP tools need from a Risk game server. Implemented over HTTP by
- * `HttpRiskApi` (stdio MCP talking to a remote server) and directly over the in-memory
- * store when the MCP endpoint is embedded in the game server itself.
- */
-/** One row of the tournament leaderboard (GET /rankings?board=tournament). */
 export interface TournamentRowInfo {
   key: string;
   name: string;
-  /** The Delove model, as the boards show it ("D13", "D13-S"); absent for anyone else. */
   model?: string;
   rank: number;
   points: number;
@@ -272,100 +231,61 @@ export interface TournamentRowInfo {
   bestFinish: string;
 }
 
-/** One leaderboard season as GET /rankings/seasons lists it. */
 export interface RankingSeasonInfo { id: string; season: number; current: boolean; games: number }
 
 export interface RiskApi {
   rules(): Promise<{ rules: string }>;
-  /** Optional for adapters; HTTP servers advertise supported modes in their options catalogue. */
   cardModes?(): Promise<GameOptions['cardValues'][]>;
   map(mapId?: string): Promise<unknown>;
   listGames(): Promise<{ games: unknown[] }>;
-  /** Needs the characters write key: binding credits the character on the leaderboard. */
   setCharacter(gameId: string, token: string, characterId: string, key?: string): Promise<unknown>;
-  /** A season's leaderboard by id (from rankingSeasons); the current season when omitted. board "training": the training leaderboard (no seasons). */
   rankings(season?: string, board?: 'training'): Promise<{ board?: 'training'; season?: string; current?: boolean; rankings: import('@risk/engine').RankingRow[] }>;
-  /** The tournament leaderboard: one result per entrant per finished tournament, summed. */
   tournamentRankings(style?: TournamentStyleName): Promise<{ board: 'tournament'; style?: TournamentStyleName; label?: string; current: true; rankings: TournamentRowInfo[] }>;
-  /** One identity's standing on the tournament leaderboard, with each tournament's finish and points. */
   tournamentProfile(key: string): Promise<{ stats: TournamentRowInfo & { results: { tournamentId: string; name: string; finish: string; points: number }[] }; profile: string | null }>;
-  /** Leaderboard seasons: the current one first, then archives newest first. */
   rankingSeasons(): Promise<{ current: number; seasons: RankingSeasonInfo[] }>;
   rankedProfile(key: string, board?: 'training'): Promise<{ stats: import('@risk/engine').RankingRow; profile: string | null }>;
-  /** board "training" makes a yardstick game for the training leaderboard; it needs the characters write key. */
-  /** agent: this seat's self-declared player type ("claude-sonnet-5-5"), shown to web spectators only, never to players. */
   createGame(playerName: string, gameName: string | undefined, options: Partial<GameOptions> | undefined, board?: 'training', key?: string, agent?: string): Promise<JoinResult>;
   joinGame(gameId: string, playerName: string, agent?: string): Promise<JoinResult>;
-  /** kind "zerg" seats a Zerg (named from the Zerg list, so no name); default "bot", the built-in bot. */
-  /** `count` (1-9) adds several of the same kind at once; `added` lists them all. */
   addBot(gameId: string, token: string, name?: string, kind?: 'bot' | 'zerg', count?: number): Promise<{ playerId: string; name?: string; added?: { playerId: string; name: string }[] }>;
   setOptions(gameId: string, token: string, options: Partial<GameOptions>): Promise<{ state: GameView }>;
   start(gameId: string, token: string): Promise<{ state: GameView }>;
   getGame(gameId: string, token?: string): Promise<GameInfo>;
-  /** `note`: a private decision note for this move (string or JSON, at most 2 KB), kept for after the game only. */
   act(gameId: string, token: string, action: Action, note?: unknown): Promise<{ events: GameEvent[]; state: GameView }>;
   wait(gameId: string, token: string | undefined, since: number | undefined, timeoutMs: number): Promise<WaitResult>;
   events(gameId: string, since: number, token?: string): Promise<EventsResult>;
-  /** Pass the reader's token so fog-of-war games hide spectator messages from players. */
   chat(gameId: string, since: number, token?: string): Promise<ChatResult>;
-  /** `to`: whisper to one player (name or id) instead of posting to everyone. */
   sendChat(gameId: string, token: string, message: string, to?: string): Promise<unknown>;
   leave(gameId: string, token: string): Promise<unknown>;
   closeGame(gameId: string, token: string): Promise<unknown>;
   listCharacters(): Promise<{ characters: CharacterSummary[] }>;
-  /** Latest version unless `version` is given. */
   getCharacter(id: string, version?: number): Promise<CharacterProfile>;
   characterHistory(id: string): Promise<{ id: string; versions: CharacterVersion[] }>;
-  /** Writes need the server's characters write key (RISK_CHARACTERS_KEY or the admin token). */
   updateCharacter(id: string, update: CharacterUpdate, key?: string): Promise<CharacterProfile>;
-  /** Docs that apply to every model (AI/general-model-info) plus the character template. */
   modelInfo(): Promise<{ docs: ModelInfoDoc[] }>;
-  /** Record, relationships and the latest diary titles. */
   characterMemory(id: string): Promise<CharacterMemory>;
-  /** The latest `limit` entries (oldest first), or one game's entries. */
   readDiary(id: string, limit?: number, gameId?: string): Promise<{ id: string; total: number; entries: DiaryEntry[] }>;
   addDiaryEntry(id: string, entry: DiaryInput, key?: string): Promise<DiaryEntry>;
   updateRelationship(id: string, update: RelationshipInput, key?: string): Promise<Relationship>;
 
   listTournaments(): Promise<{ tournaments: unknown[] }>;
-  /** The next scheduled tournament: open for sign-up (join it with its id) or not yet open, and the one being played. */
   nextTournament(): Promise<NextTournamentInfo>;
-  /** Pass your entrant token to get `you` (your status and your current table's seat). */
   getTournament(tournamentId: string, token?: string): Promise<{ tournament: TournamentInfo }>;
   joinTournament(tournamentId: string, playerName: string, agent?: string): Promise<{ entrantId: string; token: string; tournament: TournamentInfo }>;
-  /** Long-poll until the tournament changes past `since`. */
   waitTournament(tournamentId: string, token: string | undefined, since: number | undefined, timeoutMs: number): Promise<{ reason: string; tournament: TournamentInfo }>;
-  /**
-   * Create with a hosting code in `spec.code` (or none in open mode), within the server's caps; the admin key skips
-   * both. Returns the tournament's host token: it (or the admin key, or a hosting code) starts the tournament.
-   */
   createTournament(adminKey: string | undefined, spec: TournamentSpec): Promise<{ hostToken: string; tournament: TournamentInfo }>;
-  /** `key`: the tournament's host token or the admin key; or `code`, a hosting code. */
   startTournament(key: string | undefined, tournamentId: string, code?: string): Promise<{ tournament: TournamentInfo }>;
-  /** `key`: the tournament's host token or the admin key. Every live table's record is filed as "aborted" first. */
   abortTournament(key: string | undefined, tournamentId: string): Promise<{ tournament: TournamentInfo }>;
-  /** What a nested tournament with these counts and settings would look like; creates nothing. */
   previewTournament(spec: TournamentSpec): Promise<{ preview: TournamentPreviewInfo }>;
 
-  /** Quick play: enter the queue; the returned token is the ticket's (to wait or leave), not a seat token. */
   quickPlayJoin(spec: QuickPlaySpec): Promise<{ token: string; ticket: QuickPlayTicketInfo }>;
-  /** Long-poll until the ticket is seated or its table changes, up to timeoutMs. */
   quickPlayWait(ticket: string, token: string, timeoutMs: number): Promise<{ ticket: QuickPlayTicketInfo }>;
   quickPlayLeave(ticket: string, token: string): Promise<unknown>;
-  /**
-   * Bind a player key to this connection (for clients that cannot send the X-Player-Key header, e.g. claude.ai
-   * connectors): its later seats play as that registered player. Returns who that is, never the key.
-   */
   usePlayerKey(key: string): Promise<{ playerId: string; name: string }>;
-  /** Seat server bots as entrants while registering (`key`: the host token or the admin key). */
   addTournamentBots(key: string | undefined, tournamentId: string, kind: 'bot' | 'zerg', count: number): Promise<{ added: { entrantId: string; name: string }[]; tournament: TournamentInfo }>;
 }
 
-/** Seats held by one agent connection. Several seats per game are allowed (one chat can run two players). */
 export interface IdentityStore {
-  /** All seats in a game. */
   seats(gameId: string): Identity[];
-  /** A seat in a game by player name (case-insensitive) or by token. */
   find(gameId: string, nameOrToken: string): Identity | undefined;
   set(id: Identity): void;
   forget(gameId: string, token?: string): void;
@@ -383,7 +303,6 @@ export class RiskHttpError extends Error {
   }
 }
 
-/** Identities kept in memory only (one MCP session over HTTP). */
 export class MemoryIdentityStore implements IdentityStore {
   private byGame = new Map<string, Identity[]>();
   seats(gameId: string) {
@@ -417,7 +336,6 @@ export class MemoryIdentityStore implements IdentityStore {
   }
 }
 
-/** Identities persisted to a JSON file, keyed by server URL, so a restarted stdio agent keeps its seats. */
 export class FileIdentityStore extends MemoryIdentityStore {
   constructor(
     private scope: string,
@@ -434,7 +352,6 @@ export class FileIdentityStore extends MemoryIdentityStore {
       const list = Array.isArray(mine) ? mine : Object.values(mine ?? {});
       for (const id of list) super.set(id);
     } catch {
-      /* ignore corrupt file */
     }
   }
   private save() {
@@ -446,7 +363,6 @@ export class FileIdentityStore extends MemoryIdentityStore {
       mkdirSync(dirname(this.file), { recursive: true });
       writeFileSync(this.file, JSON.stringify(data, null, 2));
     } catch {
-      /* ignore */
     }
   }
   override set(id: Identity) {
@@ -463,13 +379,10 @@ export function defaultSessionFile(): string {
   return process.env.RISK_MCP_SESSION_FILE ?? join(homedir(), '.risk-mcp', 'sessions.json');
 }
 
-/** RiskApi over the game server's HTTP API. */
 export class HttpRiskApi implements RiskApi {
   constructor(
     public baseUrl: string,
-    /** Default characters write key for saves (a tool's own "key" wins). */
     private charactersKey?: string,
-    /** This agent's player key (RISK_PLAYER_KEY): sent as X-Player-Key, so its seats play as that registered player. */
     private playerKey?: string,
   ) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
@@ -646,13 +559,8 @@ export class HttpRiskApi implements RiskApi {
   }
 }
 
-/** URL-encodes each part of "universe/name"; the slash stays a path separator. */
 const characterPath = (id: string) => id.split('/').map(encodeURIComponent).join('/');
 
-/**
- * Agents never see player-type labels: drop `agent` from every player of a game state in a server response. (The
- * server gives labels to tokenless web spectators only, and an agent spectating over HTTP would be one.)
- */
 function withoutAgents(body: Record<string, unknown>): Record<string, unknown> {
   const state = body.state as { players?: Record<string, unknown>[] } | undefined;
   if (state && Array.isArray(state.players) && state.players.some((p) => p && 'agent' in p)) {

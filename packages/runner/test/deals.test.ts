@@ -47,15 +47,15 @@ describe('DealLedger', () => {
   it('refuses vague or illegal proposals: no end round, bad target, unknown player, territories we do not own', () => {
     const v = makeView();
     const l = new DealLedger({ me: 'Shen', idPrefix: 'S' });
-    expect(l.propose({ kind: 'truce', with: 'Lux' }, v, 'x')).toBeNull(); // no round number
-    expect(l.propose({ kind: 'truce', with: 'Lux', untilRound: 1 }, v, 'x')).toBeNull(); // already over
+    expect(l.propose({ kind: 'truce', with: 'Lux' }, v, 'x')).toBeNull();
+    expect(l.propose({ kind: 'truce', with: 'Lux', untilRound: 1 }, v, 'x')).toBeNull();
     expect(l.propose({ kind: 'truce', with: 'Nobody', untilRound: 9 }, v, 'x')).toBeNull();
     expect(l.propose({ kind: 'truce', with: 'Shen', untilRound: 9 }, v, 'x')).toBeNull();
     expect(l.propose({ kind: 'joint_attack', with: 'Lux', target: 'Lux', startRound: 4 }, v, 'x')).toBeNull();
     expect(l.propose({ kind: 'joint_attack', with: 'Lux', target: 'Teemo', startRound: 4, untilRound: 3 }, v, 'x')).toBeNull();
-    expect(l.propose({ kind: 'border', with: 'Lux', untilRound: 9 }, v, 'x')).toBeNull(); // no territories
+    expect(l.propose({ kind: 'border', with: 'Lux', untilRound: 9 }, v, 'x')).toBeNull();
     const theirs = Object.entries(v.territories).find(([, s]) => s.owner === 'b')![0];
-    expect(l.propose({ kind: 'border', with: 'Lux', untilRound: 9, territories: { Shen: [theirs] } }, v, 'x')).toBeNull(); // not ours
+    expect(l.propose({ kind: 'border', with: 'Lux', untilRound: 9, territories: { Shen: [theirs] } }, v, 'x')).toBeNull();
     expect(l.all()).toHaveLength(0);
   });
 
@@ -81,7 +81,7 @@ describe('DealLedger', () => {
     shen.propose({ kind: 'truce', with: 'Lux', untilRound: 9 }, v, 'x');
     shen.ingest([msg('Teemo', '[accept S1]'), msg('Fan', '[accept S1]', { spectator: true }), msg('Teemo', '[deal T1: truce Lux+Teemo until round 9]')]);
     expect(shen.active()).toHaveLength(0);
-    expect(shen.get('T1')).toBeUndefined(); // a deal between two other players is none of our business
+    expect(shen.get('T1')).toBeUndefined();
     shen.ingest([msg('Lux', '[reject S1]')]);
     expect(shen.get('S1')!.status).toBe('rejected');
   });
@@ -110,7 +110,7 @@ describe('DealLedger', () => {
     }
     expect(shen.active()).toHaveLength(2);
     shen.sync({ ...v, round: 6 });
-    expect(shen.get('S1')!.status).toBe('expired'); // kept to its end
+    expect(shen.get('S1')!.status).toBe('expired');
     expect(shen.noteHit('Teemo').map((d) => d.id)).toEqual(['S2']);
     expect(shen.get('S2')).toMatchObject({ status: 'broken', brokenBy: 'Teemo' });
     expect(shen.stats()).toEqual({ made: 2, kept: 1, broken: 1 });
@@ -137,12 +137,10 @@ describe('DealLedger', () => {
     ledger.noteCommitment('Shen', 'Teemo', 12);
     expect(ledger.committedBy(d, 'Shen')).toBe(12);
     expect(ledger.summary()).toContain('Shen committed 12/20');
-    // Shen only committed 12 of 20 promised troops by the end of round 5 -> backstab (broken by Shen)!
     ledger.sync(makeView(6));
     expect(ledger.get('S1')).toMatchObject({ status: 'broken', brokenBy: 'Shen' });
     expect(ledger.history.join('\n')).toContain('failing to commit 20 troops vs Teemo');
 
-    // Also parses natural language troop commitment from proposal text and expires cleanly when honored
     const l2 = new DealLedger({ me: 'Shen', idPrefix: 'S' });
     l2.sync(makeView(3));
     l2.ingest([
@@ -215,10 +213,8 @@ describe('Commander and deals', () => {
     activate(ledger, v, { kind: 'border', with: 'Teemo', untilRound: 9, territories: { Teemo: [Object.entries(v.territories).find(([, s]) => s.owner === 'c')![0]] } }, 'Teemo');
     expect(c.currentPlan()).toMatchObject({ avoid: ['b'], noAttack: [Object.entries(v.territories).find(([, s]) => s.owner === 'c')![0]] });
     activate(ledger, v, { kind: 'joint_attack', with: 'Teemo', target: 'Lux', startRound: 6 }, 'Teemo');
-    expect(c.currentPlan()?.target).toBeNull(); // not started
+    expect(c.currentPlan()?.target).toBeNull();
     c.observe({ ...v, round: 6 });
-    // The joint target is Lux, whom the truce protects: the target wins, the avoid entry goes. The joint-attack
-    // partner (Teemo) is not attacked while the joint attack runs.
     expect(c.currentPlan()).toMatchObject({ target: 'b', avoid: ['c'] });
     void theirs;
   });
@@ -254,7 +250,7 @@ describe('Commander and deals', () => {
     const mine = ownTerritory(v);
     c2.observe({ ...v, territories: { ...v.territories, [mine]: { owner: 'b', armies: 3 } } });
     expect(l2.get('S1')).toMatchObject({ status: 'broken', brokenBy: 'Lux' });
-    expect(c2.currentPlan()).toBeNull(); // nothing left to honour
+    expect(c2.currentPlan()).toBeNull();
   });
 
   it('shows the ledger and the round in the prompt, and logs deals to the scouting log text', async () => {
@@ -284,7 +280,6 @@ describe('Commander and deals', () => {
 
     await c.planFor({ ...v, phase: 'reinforce' });
     const plan = c.currentPlan()!;
-    // Commander's explicit target ('c' = Teemo) wins over the joint_attack target ('b' = Lux) and breaks the truce/border with Teemo.
     expect(plan.target).toBe('c');
     expect(plan.avoid).not.toContain('c');
     expect(plan.noAttack).not.toContain(teemoTerr);
@@ -294,7 +289,6 @@ describe('Commander and deals', () => {
 
   it('flags troop-commitment bluffs and weak allies in non-Fog-of-War lobbies, but not under Fog of War', async () => {
     const v = makeView(4);
-    // Make Lux ('b') a weak player with only 4 armies and 1 territory, while Shen ('a') and Teemo ('c') have 25 armies.
     const players = v.players.map((p) =>
       p.id === 'b'
         ? { ...p, armyCount: 4, territoryCount: 1, income: { total: 3, base: 3, continents: [] } }
@@ -320,7 +314,6 @@ describe('Commander and deals', () => {
     const checkFog = ledger.realityCheck(fogView, [offerMsg]);
     expect(checkFog).toBe('');
 
-    // Verify Diplomat surfaces the reality check in its prompt in non-fog games.
     const seenPrompts: string[] = [];
     const llm: Llm = {
       chat: async (m) => {
@@ -341,7 +334,6 @@ describe('Commander and deals', () => {
 });
 
 describe('noAttack in the move chooser', () => {
-  /** A real attack phase for 'a': the engine bot places the reinforcements, so the legal moves include attacks. */
   function attackView(): GameView {
     for (let seed = 9; ; seed++) {
       let s = createGame('NA', { ...DEFAULT_OPTIONS, maxPlayers: 3, map: 'classic', chooseCapitals: false, fogOfWar: false }, seed);

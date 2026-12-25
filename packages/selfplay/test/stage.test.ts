@@ -35,12 +35,10 @@ import {
 const tmp = mkdtempSync(join(tmpdir(), 'risk-stage-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 
-/** risky@1's moves under another id, so the logs show who played. */
 const as = (id: string): Agent => ({ id, choose: riskyBot.choose });
 const lead = (n: number) => Array.from({ length: n }, () => ({ agent: as('lead@1') }));
 const stageAgents = [as('a@1'), as('b@1'), as('c@1')];
 
-/** A built-in bot game written as the server records it (record.ts). */
 function botRecord(id: string, seats: number, options: Partial<GameOptions>, seed: number): GameRecord {
   let state = createGame(id, { ...options, maxPlayers: seats }, seed);
   for (let s = 0; s < seats; s++) state = addPlayer(state, `p_${id}_${s}`, `Bot ${s}`, true);
@@ -74,10 +72,8 @@ describe('stage games: a lead-in, then the stage agents', () => {
       expect(['a@1', 'b@1', 'c@1']).toContain(rec.agent);
       expect(rec.state.seats.filter((s) => s[0]).length).toBeLessThanOrEqual(3);
     }
-    // the three survivors each got a different stage agent; the dead seats kept their lead-in agent
     const assigned = r.stage!.agents.filter((a) => a !== 'lead@1');
     expect([...assigned].sort()).toEqual(['a@1', 'b@1', 'c@1']);
-    // ... and the full game is the same game as without a stage (same agents' moves), only the log differs
     const whole = playGame({ ...cfg, stage: undefined });
     expect(r.winner).toBe(whole.winner);
     expect(r.turns).toBe(whole.turns);
@@ -100,7 +96,7 @@ describe('stage games: a lead-in, then the stage agents', () => {
 
   it('stageSeats: survivors in turn order from the player to move, rotated', () => {
     const r = playGame({ ...cfg, record: false, maxTurns: 1 });
-    expect(r.stage).toBeNull(); // never reached
+    expect(r.stage).toBeNull();
     let state = startGame([0, 1, 2, 3].reduce((s, i) => addPlayer(s, `s${i}`, `s${i}`, true), createGame('t', { maxPlayers: 4 }, 9))).state;
     state = { ...state, players: state.players.map((p) => (p.id === 's1' ? { ...p, alive: false } : p)) };
     const ids = ['s0', 's1', 's2', 's3'];

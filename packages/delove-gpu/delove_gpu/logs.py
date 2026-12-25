@@ -1,4 +1,3 @@
-"""Reading self-play decision logs (format v2, packages/selfplay/src/log.ts) and mapping them onto the GPU engine."""
 from __future__ import annotations
 
 import gzip
@@ -19,7 +18,6 @@ def shards(log_dir: str | Path) -> list[Path]:
 
 
 def games(log_dir: str | Path) -> Iterator[list[dict]]:
-    """Each game's records, in log order (the runner writes a game's records together)."""
     for shard in shards(log_dir):
         opener = gzip.open if shard.suffix == ".gz" else open
         cur: list[dict] = []
@@ -40,8 +38,6 @@ def games(log_dir: str | Path) -> Iterator[list[dict]]:
 
 
 class Snapshot:
-    """The engine state of every game on the CPU, for comparing with logged records."""
-
     def __init__(self, e: Engine):
         import torch
 
@@ -73,7 +69,6 @@ class Snapshot:
         self.NEU = e.NEU
 
     def encoded(self, b: int) -> dict:
-        """The game's state in the decision log's form (log.ts encodeState plus the record's header fields)."""
         n = self.n
         me = int(self.cur[b])
         owner = self.owner[b].copy()
@@ -106,7 +101,6 @@ class Snapshot:
 
 
 def record_view(r: dict) -> dict:
-    """The same fields from a logged record."""
     s = r["state"]
     return {
         "phase": r["phase"],
@@ -130,13 +124,12 @@ def record_view(r: dict) -> dict:
 
 
 def cand_to_action(e: Engine, snap: Snapshot, b: int, c: list) -> int:
-    """The engine's action index for a logged candidate, or -1 if it has no counterpart."""
     L, m = e.L, e.m
     me = int(snap.cur[b])
     kind = c[0]
     if kind == "place":
         t, n = c[1], c[2]
-        if snap.phase[b] == 1 and snap.owner[b, t] < 0:  # claiming an unowned territory: always one army, slot 0
+        if snap.phase[b] == 1 and snap.owner[b, t] < 0:
             return L.PLACE + 3 * t if n == 1 else -1
         a = int(snap.atp[b, me])
         lim = min(a, e.setup_batch) if snap.phase[b] == 1 else a
@@ -189,7 +182,6 @@ def first_diff(a: dict, b: dict) -> str | None:
 
 
 def finished_ok(snap: Snapshot, b: int, outcome: dict, max_turns: int) -> str | None:
-    """After a game's last record the GPU game must be over the same way."""
     if outcome["winner"] is None:
         if not (snap.done[b] and snap.phase[b] != FINISHED and snap.turn[b] >= max_turns):
             return f"expected the turn limit, gpu phase {snap.phase[b]} turn {snap.turn[b]}"

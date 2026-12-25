@@ -9,7 +9,6 @@ function board(): GameView {
   return viewFor(startGame(s).state, 'a');
 }
 
-/** Hide every territory of `pid` except `keep`, as a fogged view does, and drop its public totals. */
 function fog(view: GameView, pid: string, keep: string[] = []): GameView {
   const territories = Object.fromEntries(Object.entries(view.territories).map(([t, v]) =>
     [t, v.owner === pid && !keep.includes(t) ? { ...v, hidden: true, owner: undefined, armies: 0 } : v]));
@@ -28,7 +27,6 @@ describe('kill odds under fog', () => {
     const base = board();
     const map = getMap('classic');
     const far = map.territoryIds.find((t) => base.territories[t].owner === 'b')!;
-    // Hand Lux's territories next to it to Thresh, so Lux sees it but does not border it.
     const territories = { ...base.territories };
     for (const n of map.adjacency[far]) if (territories[n].owner === 'a') territories[n] = { ...territories[n], owner: 'c' };
     const view = { ...base, territories } as GameView;

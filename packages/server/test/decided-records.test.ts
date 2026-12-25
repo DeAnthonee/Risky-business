@@ -9,7 +9,6 @@ import { createRiskServer } from '../src/app.js';
 import { narrate, playByPlayText } from '../src/playbyplay.js';
 import type { TournamentClock } from '../src/tournaments.js';
 
-/** A clock the test moves by hand: round deadlines fire only when it is advanced past them. */
 class FakeClock implements TournamentClock {
   t = 1_000_000_000;
   timers: { at: number; fn: () => void }[] = [];
@@ -42,9 +41,6 @@ describe('a nested table decided on standing is archived like a finished game', 
     await new Promise<void>((resolve) => risk.server.listen(0, '127.0.0.1', resolve));
     const base = `http://127.0.0.1:${(risk.server.address() as AddressInfo).port}`;
     try {
-      // 2 people (who never move) + 16 Zergs: six tables of 3. The four Zerg-only tables end at once; the round's
-      // deadline starts their last lap, and with nobody moving its backstop (a round's time on) decides the two
-      // people's tables on standing.
       const t = store.tournaments.create({ format: 'nested', roundMinutes: 20, botDelayMs: 2000, options: { turnTimer: 'off', autoSetup: true } });
       store.tournaments.join(t.id, 'Ada');
       store.tournaments.join(t.id, 'Grace');
@@ -59,7 +55,6 @@ describe('a nested table decided on standing is archived like a finished game', 
       for (const m of decided) {
         const room = store.get(m.gameId!)!;
         expect(room.decidedAt).not.toBeNull();
-        // Archived at once, not when the room is swept later: no live journal is left for it.
         const entry = store.archive.list(Infinity).find((e) => e.room === room.id)!;
         expect(entry).toBeDefined();
         expect(entry).toMatchObject({ finished: false, decided: true, reason: 'standing', endedBecause: "decided on standing at its round's end" });
@@ -71,21 +66,17 @@ describe('a nested table decided on standing is archived like a finished game', 
         expect(record.outcome.winner).toBe(winnerSeat);
         expect(record.outcome.placings.slice(0, order.length)).toEqual(order);
         expect(verifyRecord(record)).toBeNull();
-        // The play-by-play names the decided winner and how.
         expect(playByPlayText(narrate(record))).toMatch(/Winner: .+ \(decided on standing at its round's end\)/);
-        // The room closing later does not record it a second time.
         store.delete(room.id, 'admin');
         expect(store.archive.list(Infinity).filter((e) => e.room === room.id)).toHaveLength(1);
       }
       expect(readdirSync(join(dir, 'archive', 'live')).filter((f) => decided.some((m) => f.startsWith(m.gameId!)))).toEqual([]);
 
-      // Match history lists decided tables (they have a winner), marked as decided.
       const history = (await (await fetch(`${base}/api/history?limit=100`)).json()) as { games: { room: string; decided?: boolean; reason: string; winner: { id: string } }[] };
       for (const m of decided) {
         const g = history.games.find((x) => x.room === m.gameId)!;
         expect(g).toMatchObject({ decided: true, reason: 'standing', winner: { id: m.seats[m.winner!].playerId } });
       }
-      // The four Zerg-only tables are ordinary finished games, not decided ones.
       for (const m of t.rounds[0].matches.filter((x) => x.status === 'finished')) {
         const g = history.games.find((x) => x.room === m.gameId);
         if (g) expect(g.decided).toBeUndefined();

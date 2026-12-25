@@ -12,7 +12,6 @@ const STYLES = [
   ['mega', 'Mega tourney'],
 ] as const;
 
-/** Whole-number fields of an entry: [key, label, hint]. Blank = the server's default. */
 const NUMBERS: [string, string, string][] = [
   ['signupMinutes', 'Sign-up opens (minutes before)', '1-10080, default 60'],
   ['checkinMinutes', 'Check-in window (minutes)', '1-60, default 10'],
@@ -26,10 +25,6 @@ const NUMBERS: [string, string, string][] = [
 const fmt = (ms: number | undefined) =>
   ms === undefined ? '' : new Date(ms).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-/**
- * The recurring tournaments' settings page (?admin=schedule): the owner's schedule entries as a form, saved over
- * PUT /api/admin/schedule with the admin token. The token lives only in this page's memory, never in storage.
- */
 export function TourneySettings({ onBack }: { onBack: () => void }) {
   const [token, setToken] = useState('');
   const [view, setView] = useState<ScheduleSettingsView | null>(null);
@@ -271,7 +266,6 @@ function Shell({ onBack, children }: { onBack: () => void; children: React.React
   );
 }
 
-/** A number field: blank stays blank (the default); anything else is sent as typed and checked by the server. */
 function num(v: string): number | string {
   return v.trim() === '' ? '' : Number(v);
 }

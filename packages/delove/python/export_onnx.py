@@ -1,16 +1,3 @@
-"""Export a trained Delove version to ONNX for live play in Node (packages/delove/src/net-agent.ts).
-
-    .venv/Scripts/python packages/delove/python/export_onnx.py models/delove/delove@1
-
-Reads <path>.pt, writes <path>.onnx (one decision per call) and <path>.value.onnx (the value head alone, batched,
-for the lookahead in src/search.ts).
-<path>.onnx:
-  inputs  territory [1, T, F_t], global [1, F_g], adj [T, T], cand [C, F_c], cand_from [C] int64, cand_to [C] int64
-  outputs logits [C], value [1]
-<path>.value.onnx:
-  inputs  territory [B, T, F_t], global [B, F_g], adj [T, T]   outputs value [B]
-T (map size), C (candidates) and B (positions) are dynamic, so the same files play every map.
-"""
 import sys
 
 import torch
@@ -28,8 +15,6 @@ class OneDecision(torch.nn.Module):
 
 
 class Values(torch.nn.Module):
-    """The value head alone for B positions (one dummy candidate keeps the policy branch's shapes valid)."""
-
     def __init__(self, net, f_cand):
         super().__init__()
         self.net = net

@@ -154,7 +154,6 @@ describe('deliberate card-steal eliminations', () => {
 
   it('maps out an elimination when holding overwhelming troop advantage against a large opponent (600 vs 300)', () => {
     const s = board();
-    // 1v1 against s1, with s1 holding many territories with 300 total troops
     s.players = s.players.map(p => ({ ...p, alive: p.id === 's0' || p.id === 's1' }));
     s.territories.peru = { owner: 's0', armies: 600 };
     s.territories.argentina = { owner: 's1', armies: 100 };
@@ -174,7 +173,7 @@ describe('deliberate card-steal eliminations', () => {
     s.territories.peru = { owner: 's0', armies: 50 };
     s.territories.argentina = { owner: 's1', armies: 5 };
     const v = viewFor(s, 's0');
-    v.players.find(p => p.id === 's1')!.territoryCount = null; // fog of war
+    v.players.find(p => p.id === 's1')!.territoryCount = null;
     const kill = planElimination(v, 's0', opts());
     expect(kill).not.toBeNull();
     expect(kill?.target).toBe('s1');

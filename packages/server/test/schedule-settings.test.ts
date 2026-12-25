@@ -8,7 +8,6 @@ import { createRiskServer } from '../src/app.js';
 import type { TournamentClock } from '../src/tournaments.js';
 import { parseSchedule, SAVED_SCHEDULE_FILE, scheduleFromSaved } from '../src/tournament-schedule.js';
 
-/** Thursday 2026-10-22, 12:00 UTC; the schedule's timer only fires when the test moves it (it never does here). */
 const NOON = Date.UTC(2026, 9, 22, 12, 0);
 class FakeClock implements TournamentClock {
   constructor(public t = NOON) {}
@@ -61,7 +60,6 @@ describe('the recurring tournaments settings page (/api/admin/schedule)', () => 
       expect(shown.body).toMatchObject({ source: 'RISK_TOURNAMENT_SCHEDULE', entries: ENV, persistent: true, envSource: 'RISK_TOURNAMENT_SCHEDULE' });
       expect(shown.body.nextStarts).toEqual([Date.UTC(2026, 9, 22, 14, 0)]);
 
-      // A typo is refused with the entry's number, and the running schedule is untouched.
       const bad = await call('PUT', { entries: [...ENV, { at: '18:00', stlye: 'mega' }] });
       expect(bad.status).toBe(400);
       expect(bad.body.error).toMatch(/schedule entry 2: unknown key "stlye"/);
@@ -69,7 +67,6 @@ describe('the recurring tournaments settings page (/api/admin/schedule)', () => 
       expect(existsSync(file)).toBe(false);
       expect((await call('PUT', { entries: 'nope' })).status).toBe(400);
 
-      // A good one runs at once and is saved under RISK_DATA_DIR.
       const mega = { at: '12:00', tz: 'America/Los_Angeles', name: 'Mega tourney', style: 'mega', signupMinutes: 15, checkinMinutes: 10, roster: 100, maxEntrants: 100, options: { iceStartMinutes: 5 } };
       const saved = await call('PUT', { entries: [...ENV, mega] });
       expect(saved.status).toBe(200);
@@ -78,14 +75,11 @@ describe('the recurring tournaments settings page (/api/admin/schedule)', () => 
       expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([...ENV, mega]);
       expect(scheduleFromSaved(file)).toEqual({ raw: [...ENV, mega], source: 'the settings page' });
 
-      // An entry whose sign-up is open now opens its tournament at once.
       const soon = { at: '12:30', name: 'Soon Nest', signupMinutes: 60, roundMinutes: 20 };
       expect((await call('PUT', { entries: [soon] })).status).toBe(200);
       const open = store.tournaments.list().find((t) => t.name === 'Soon Nest' && t.status === 'registering');
       expect(open).toBeDefined();
 
-      // An empty list turns the schedule off (and is kept so), calling off what it left registering; reset goes back
-      // to the server's own schedule.
       const off = await call('PUT', { entries: [] });
       expect(off.body).toMatchObject({ source: null, entries: [] });
       expect(store.schedule).toBeNull();

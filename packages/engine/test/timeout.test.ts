@@ -38,7 +38,6 @@ describe('timeoutSteps (skip on timeout)', () => {
     expect(steps.flatMap((x) => x.events).some((e) => e.type === 'battle')).toBe(false);
     const after = last(steps);
     expect(after.currentPlayer).not.toBe(me);
-    // Every step replays as an ordinary action.
     let r = s;
     for (const st of steps) r = applyAction(r, me, st.action).state;
     expect(r).toEqual(after);
@@ -51,7 +50,6 @@ describe('timeoutSteps (skip on timeout)', () => {
     expect(steps.map((x) => x.action.type)).toEqual(['place']);
     expect(last(steps).phase).toBe('attack');
     expect(last(steps).currentPlayer).toBe(me);
-    // Then an attack-phase timeout ends the turn (no fortify).
     const next = timeoutSteps(last(steps), me, 'move');
     expect(next.map((x) => x.action.type)).toEqual(['end_turn']);
     expect(last(next).currentPlayer).not.toBe(me);
@@ -61,7 +59,6 @@ describe('timeoutSteps (skip on timeout)', () => {
     let s = game(2, { autoSetup: true });
     const me = s.currentPlayer!;
     s = last(timeoutSteps(s, me, 'move'));
-    // Set up a sure win: a big stack next to a lone enemy army, then blitz without choosing how many move in.
     const map = getMap(s.options.map);
     const from = territoriesOf(s, me).find((t) => map.adjacency[t].some((n) => s.territories[n].owner && s.territories[n].owner !== me))!;
     const to = map.adjacency[from].find((n) => s.territories[n].owner && s.territories[n].owner !== me)!;

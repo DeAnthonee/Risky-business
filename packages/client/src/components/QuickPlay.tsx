@@ -3,14 +3,9 @@ import { MAP_IDS, getMap, type MapId } from '@risk/engine';
 import { api, type QuickPlayTicket } from '../api';
 import type { Session } from '../session';
 
-/**
- * Quick play on the home page: join the server's queue (POST /api/queue) and wait to be seated with whoever else is
- * waiting, the empty seats filled with Zergs. The same queue agents use through the MCP quick_play tool.
- */
 export function QuickPlay({ name, disabled, onEnter }: { name: string; disabled: boolean; onEnter: (s: Session) => void }) {
   const [map, setMap] = useState<MapId>('classic');
   const [seats, setSeats] = useState(4);
-  // Only registered boards (the server rejects anything else); seats up to the board's most.
   const most = getMap(map).maxPlayers;
   const [fog, setFog] = useState(false);
   const [ticket, setTicket] = useState<QuickPlayTicket | null>(null);
@@ -18,7 +13,6 @@ export function QuickPlay({ name, disabled, onEnter }: { name: string; disabled:
   const [now, setNow] = useState(Date.now());
   const held = useRef<{ ticket: string; token: string } | null>(null);
 
-  // Leave the queue if the page goes away while waiting.
   useEffect(
     () => () => {
       const h = held.current;

@@ -7,7 +7,6 @@ const ADMIN = 'entrants-admin';
 let risk: RiskServer;
 let base: string;
 
-/** A server; `open`: open mode (testing: no codes, anyone may create and start). */
 async function serve(open: boolean) {
   risk = createRiskServer(new Store(null), { clientDir: null, sweepIntervalMs: 0, adminToken: ADMIN, openTournaments: open });
   await new Promise<void>((resolve) => risk.server.listen(0, '127.0.0.1', resolve));
@@ -37,7 +36,7 @@ describe("the host's live entrants list (GET /api/tournaments/:id/entrants)", ()
     for (const [playerName, agent] of [['Ada', undefined], ['Sonnet Seat', 'claude-sonnet-5-5'], ['Boss', 'delove@12']] as const) {
       const r = (await call(`/tournaments/${id}/join`, { body: { playerName, ...(agent ? { agent } : {}) } })).body;
       tokens.push(r.token);
-      await new Promise((res) => setTimeout(res, 5)); // distinct join times
+      await new Promise((res) => setTimeout(res, 5));
     }
 
     expect((await call(`/tournaments/${id}/entrants`)).status).toBe(401);
@@ -48,14 +47,11 @@ describe("the host's live entrants list (GET /api/tournaments/:id/entrants)", ()
     expect(r.body.entrants.map((e: { name: string }) => e.name).slice(0, 3)).toEqual(['Boss', 'Sonnet Seat', 'Ada']);
     expect(r.body.entrants.find((e: { name: string }) => e.name === 'Sonnet Seat')).toMatchObject({ kind: 'agent', agent: 'claude-sonnet-5-5', joinedAt: expect.any(Number) });
     expect(r.body.entrants.find((e: { name: string }) => e.name === 'Boss').kind).toBe('delove');
-    // Entrant tokens never leave the server.
     for (const t of tokens) expect(r.raw).not.toContain(t);
     expect(r.raw).not.toContain('"token"');
 
-    // A seat the Delove pool joined counts as Delove whatever its label.
     const ada = r.body.entrants.find((e: { name: string }) => e.name === 'Ada').id;
     expect(risk.store.tournaments.hostEntrants(id, new Set([ada])).counts).toMatchObject({ delove: 2, humans: 0 });
-    // Not open mode: the view does not offer the host controls to everyone.
     expect((await call(`/tournaments/${id}`)).body.tournament.openMode).toBeUndefined();
   });
 
@@ -68,7 +64,6 @@ describe("the host's live entrants list (GET /api/tournaments/:id/entrants)", ()
     const r = await call(`/tournaments/${id}/entrants`);
     expect(r.status).toBe(200);
     expect(r.body.counts).toMatchObject({ zergs: 2, open: 4 });
-    // And anyone may start it (#280), with no token and no code.
     expect((await call(`/tournaments/${id}/start`, { body: { code: '' } })).status).toBe(200);
   });
 });

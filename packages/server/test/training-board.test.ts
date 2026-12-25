@@ -35,7 +35,6 @@ async function serve() {
 
 type Served = Awaited<ReturnType<typeof serve>>;
 
-/** A two-seat game that ends when the second seat surrenders. */
 async function table(s: Served, a: string, b: string, board?: 'training') {
   const g = await s.api.createGame(a, undefined, { map: 'classic', autoSetup: true, maxPlayers: 2 }, board);
   const j = await s.api.joinGame(g.gameId, b);
@@ -50,7 +49,6 @@ describe('training leaderboard', () => {
     expect((await s.post('/games', body)).status).toBe(403);
     expect((await s.post('/games', body, { 'x-characters-key': 'wrong' })).status).toBe(403);
     expect((await s.post('/games', { ...body, board: 'secret' }, { 'x-characters-key': KEY })).status).toBe(400);
-    // The admin token is a characters key too (index.ts passes both).
     expect((await s.post('/games', body, { 'x-characters-key': ADMIN })).status).toBe(201);
 
     const t = await table(s, 'delove@6', 'Claude Haiku 1', 'training');
@@ -69,12 +67,10 @@ describe('training leaderboard', () => {
     expect((await s.api.rankedProfile('player:delove@6')).stats).toMatchObject({ games: 0 });
     expect(await s.get('/rankings/profile?key=player:shen&board=training')).toMatchObject({ board: 'training', stats: { games: 0 } });
 
-    // Never written into the public file.
     const publicIds = JSON.parse(readFileSync(join(s.dir, 'rankings.json'), 'utf8')).map((g: { gameId: string }) => g.gameId);
     expect(publicIds).toEqual([pub.id]);
     expect(JSON.parse(readFileSync(join(s.dir, 'rankings-training.json'), 'utf8')).map((g: { gameId: string }) => g.gameId)).toEqual([t.id]);
 
-    // Match history and the game record carry the board.
     const history = (await s.get('/history')).games;
     expect(history.find((g: { room: string }) => g.room === t.id)).toMatchObject({ board: 'training' });
     expect(history.find((g: { room: string }) => g.room === pub.id).board).toBeUndefined();
@@ -83,7 +79,6 @@ describe('training leaderboard', () => {
     const entry = s.store.archive.list().find((e) => e.room === t.id)!;
     expect(s.store.archive.get(entry.id)!.room).toMatchObject({ id: t.id, board: 'training' });
 
-    // The flag survives a restart; a snapshot from before it existed loads as public.
     s.store.save();
     await risk!.shutdown('reload');
     risk = undefined;
@@ -111,7 +106,6 @@ describe('training leaderboard', () => {
     expect((await move(done.id, { board: 'public' })).status).toBe(400);
     expect((await move('ZZZZZZ')).status).toBe(404);
 
-    // A finished game, its room already gone: the result and the record move.
     s.store.delete(done.id, 'admin');
     const res = await move(done.id);
     expect(res.status).toBe(200);
@@ -122,17 +116,14 @@ describe('training leaderboard', () => {
     const rec = s.store.archive.list().find((e) => e.room === done.id)!;
     expect(rec.board).toBe('training');
     expect(s.store.archive.get(rec.id)!.room.board).toBe('training');
-    // Moving it again changes nothing.
     expect(await (await move(done.id)).json()).toMatchObject({ result: 'already', records: 0 });
 
-    // A game still being played: its room is flagged and its result goes to the training board when it ends.
     expect(await (await move(running.id.toLowerCase())).json()).toMatchObject({ gameId: running.id, room: true, result: 'none', records: 0 });
     expect((await s.get('/games')).games.find((g: { id: string }) => g.id === running.id)).toMatchObject({ board: 'training' });
     await running.finish();
     expect((await s.api.rankings()).rankings.map((r) => r.key)).toEqual(['player:shen', 'player:ahri']);
     expect((await s.api.rankings(undefined, 'training')).rankings.find((r) => r.key === 'player:delove@6')).toMatchObject({ games: 2, wins: 2 });
     expect(s.store.archive.list().find((e) => e.room === running.id)?.board).toBe('training');
-    // A public game played meanwhile was never touched.
     expect(existsSync(join(s.dir, 'rankings.json'))).toBe(true);
     expect(s.store.archive.list().find((e) => e.room === keep.id)?.board).toBeUndefined();
   });

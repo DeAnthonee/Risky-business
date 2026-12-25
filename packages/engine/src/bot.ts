@@ -2,15 +2,8 @@ import { isBlizzard, legalMoves, territoriesOf } from './engine.js';
 import { getMap } from './maps.js';
 import type { Action, GameState, PlayerId } from './types.js';
 
-/** Source of uniform floats in [0, 1). Live bots use Math.random; self-play passes a seeded one. */
 export type RandomSource = () => number;
 
-/**
- * A simple built-in computer player. It is not clever, but it plays legally and
- * finishes games, which is all that is needed for testing and for filling seats.
- * It lives in the engine (pure, no I/O) so the server and the self-play harness share one copy;
- * pass a seeded `random` to make its choices reproducible.
- */
 export function chooseBotAction(state: GameState, me: PlayerId, random: RandomSource = Math.random): Action | null {
   const lm = legalMoves(state, me);
   if (!lm.yourTurn) return null;
@@ -22,7 +15,6 @@ export function chooseBotAction(state: GameState, me: PlayerId, random: RandomSo
   }
 
   if (lm.capitalChoices.length > 0) {
-    // Pick a well-garrisoned territory with few enemy neighbours.
     const score = (t: string) => state.territories[t].armies * 2 - enemyNeighbours(state, me, t).length - threat(state, me, t) / 4 + random();
     const best = [...lm.capitalChoices].sort((a, b) => score(b) - score(a))[0];
     return { type: 'choose_capital', territory: best };
@@ -40,7 +32,6 @@ export function chooseBotAction(state: GameState, me: PlayerId, random: RandomSo
   if (state.phase === 'attack') {
     const attack = bestAttack(state, me, lm.attacks, random);
     if (attack) {
-      // Occupation is decided on the next tick via pendingConquest.
       return { type: 'attack', from: attack.from, to: attack.to, blitz: true };
     }
     if (lm.fortifies.length > 0) {
@@ -68,7 +59,6 @@ function threat(state: GameState, me: PlayerId, t: string): number {
 }
 
 function bestPlacement(state: GameState, me: PlayerId, options: string[], random: RandomSource): string {
-  // During the claiming phase, prefer territories next to ones we already own.
   const unclaimed = options.filter((t) => state.territories[t].owner === null);
   if (unclaimed.length > 0) {
     const owned = new Set(territoriesOf(state, me));
@@ -77,7 +67,6 @@ function bestPlacement(state: GameState, me: PlayerId, options: string[], random
     scored.sort((a, b) => b.s - a.s);
     return scored[0].t;
   }
-  // Otherwise: reinforce the border territory under the most pressure.
   let best = options[0];
   let bestScore = -Infinity;
   for (const t of options) {
@@ -98,7 +87,6 @@ function bestAttack(state: GameState, me: PlayerId, attacks: { from: string; to:
   for (const a of attacks) {
     const from = state.territories[a.from].armies;
     const to = state.territories[a.to].armies;
-    // Only attack with a clear advantage.
     if (from - 1 < to + 1) continue;
     const ratio = (from - 1) / to;
     if (ratio < 1.5 && from < 4) continue;

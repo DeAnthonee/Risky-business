@@ -1,20 +1,4 @@
 #!/usr/bin/env node
-// Load test for a 100-seat mega table (owner's request 2026-10-28: "make the mega run much faster").
-//
-// Starts a real server on 127.0.0.1 (port 0, temp data dir), creates a `mega` tournament with --seats outside entrants
-// (labelled like the house roster) and starts it. A child process then plays every seat over HTTP the way the Delove
-// pool does (packages/delove/src/seat.ts playSeat): GET /wait with `since`, act on its turn with the fresh state each
-// move returns, a --pace pause after each move. The moves come from the engine's built-in bot on the seat's view, so
-// the seats cost almost nothing to "think" and what is measured is the server. --spectators WebSockets watch the table.
-//
-// Every --sample seconds it prints a JSON row; at the end a summary (and --out FILE writes all of it as JSON):
-//   movesPerSec, msPerMove (wall clock between commits), lagP50/P99/max (the server's event loop), sent MB per move
-//   (HTTP responses + WebSocket frames), save ms, heap.
-//
-//   npm run build && node scripts/mega-load.mjs --minutes 3 --seats 100 --spectators 3 --out /tmp/x.json
-//   node --cpu-prof --cpu-prof-dir DIR scripts/mega-load.mjs ...   (profiles the server process; the seats run apart)
-//
-// Never point it at a real server: it starts its own.
 import { fork } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -57,7 +41,6 @@ async function main() {
   await new Promise((r) => risk.server.listen(0, '127.0.0.1', r));
   const port = risk.server.address().port;
 
-  // Bytes the server writes: every HTTP response and WebSocket frame passes through a socket.
   let sent = 0;
   risk.server.on('connection', (sock) => {
     const write = sock.write.bind(sock);
@@ -126,7 +109,6 @@ async function main() {
   });
   child.kill();
   for (const ws of sockets) ws.terminate();
-  // The first sample includes the start; the summary leaves it out when there are others.
   const steady = rows.length > 2 ? rows.slice(1) : rows;
   const avg = (k) => +(steady.reduce((a, r) => a + (r[k] ?? 0), 0) / steady.length).toFixed(2);
   const elapsed = (Date.now() - started) / 1000;
@@ -155,8 +137,6 @@ async function main() {
   process.exit(0);
 }
 
-// ---- the seats (a child process, so their work never shows in the server's numbers) ----
-
 async function seatChild() {
   const { chooseBotAction } = await load('packages/engine/dist/index.js');
   const { port, pace, seats } = await new Promise((r) => process.once('message', r));
@@ -172,7 +152,6 @@ async function seatChild() {
     if (!res.ok) throw new Error(json.error ?? res.status);
     return json;
   };
-  // playSeat (packages/delove/src/seat.ts), with the built-in bot choosing.
   const play = async ({ gameId, playerId, token }) => {
     let since;
     for (;;) {

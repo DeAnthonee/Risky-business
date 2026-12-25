@@ -7,36 +7,23 @@ export type DealKind = 'truce' | 'joint_attack' | 'border';
 export type DealStatus = 'proposed' | 'active' | 'expired' | 'broken' | 'rejected';
 export const DEAL_KINDS: readonly DealKind[] = ['truce', 'joint_attack', 'border'];
 
-/**
- * A concrete agreement between two players, as one seat sees it. Seats share no memory: deals travel through
- * chat as short tags (`[deal She3: truce Shen+Lux until round 9]`, `[accept She3]`, `[reject She3]`) that the
- * other seat's ledger parses out of the messages it can read.
- */
 export interface Deal {
   id: string;
   kind: DealKind;
-  /** The two player names. */
   parties: [string, string];
-  /** Truce / border: no attacks until this round (inclusive). Joint attack: optional end. */
   untilRound?: number;
-  /** Joint attack: both attack `target` from this round. */
   startRound?: number;
   target?: string;
-  /** Joint attack: minimum number of troops each party commits to attack `target`. */
   commitArmies?: number;
-  /** Joint attack: armies committed so far against `target` by each party name. */
   committedArmies?: Record<string, number>;
-  /** Border: player name to the territory ids that player keeps (nobody attacks across them). */
   territories?: Record<string, string[]>;
   status: DealStatus;
-  /** True only after this character observed acceptance, not an unanswered expired offer. */
   accepted?: boolean;
   acceptedRound?: number;
   acceptedVersion?: number;
   proposedBy: string;
   proposedRound: number;
   text: string;
-  /** Who broke it (status broken). */
   brokenBy?: string;
 }
 
@@ -46,32 +33,23 @@ export interface DealStats {
   broken: number;
 }
 
-/**
- * A public, multi-party alliance against one player, proposed and answered in all chat:
- * `[coalition ShC1: vs Lux until round 12]`, then `[join ShC1]` / `[decline ShC1]` from anyone but the target.
- * Like every deal it is a strategic suggestion, not a mechanical lock.
- */
 export interface Coalition {
   id: string;
   target: string;
   untilRound: number;
   proposedBy: string;
   proposedRound: number;
-  /** Everyone who is in (proposer first, then joiners in order). */
   members: string[];
   declined: string[];
-  /** Members who attacked another member while it ran. */
   breakers: string[];
   status: 'open' | 'expired' | 'done';
 }
 
-/** How far ahead a deal may reach, so a typo like "round 900" is not a deal. */
 const MAX_AHEAD = 40;
 
 const lc = (s: string) => s.trim().toLowerCase();
 const tagName = (n: string) => n.replace(/\s+/g, '_');
 
-/** Shortest upper-case prefix of each name that no other name at the table shares (at least one letter). */
 export function dealPrefixes(names: string[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const n of names) {
@@ -86,15 +64,11 @@ export function dealPrefixes(names: string[]): Map<string, string> {
 }
 
 export interface LedgerOptions {
-  /** This seat's player name. */
   me: string;
-  /** Prefix of the ids this seat creates. Default: the first letter of `me`. */
   idPrefix?: string;
-  /** Called with a plain line whenever a deal is made, kept, broken, rejected or expired. */
   onEvent?: (line: string) => void;
 }
 
-/** One seat's view of the deals it is party to. */
 export class DealLedger {
   readonly me: string;
   private prefix: string;
@@ -108,7 +82,6 @@ export class DealLedger {
   private alive = new Set<string>();
   round = 0;
   private observedVersion = 0;
-  /** Every event line, oldest first (for the scouting log and the post-game note). */
   readonly history: string[] = [];
   onEvent: ((line: string) => void) | undefined;
 
@@ -124,7 +97,6 @@ export class DealLedger {
     this.onEvent?.(text);
   }
 
-  /** Update the round and the player list from the latest view, then expire what is over. */
   sync(view: GameView) {
     this.round = Math.max(this.round, view.round);
     this.observedVersion = Math.max(this.observedVersion, view.version);
@@ -174,10 +146,6 @@ export class DealLedger {
     }
   }
 
-  /**
-   * Without fog of war: the most troops this seat can honestly promise (its armies on the board now plus its next
-   * reinforcement). Null under fog or when the count is unknown.
-   */
   troopBudget(view: GameView): number | null {
     if (view.options.fogOfWar) return null;
     const meP = view.players.find((p) => p.id === view.you) ?? view.players.find((p) => lc(p.name) === lc(this.me));
@@ -185,10 +153,7 @@ export class DealLedger {
     return meP.armyCount + (meP.income?.total ?? 0);
   }
 
-  /** Why the last proposal was refused (for logs), or ''. */
   lastRejection = '';
-
-  // ---------- coalitions (public, multi-party) ----------
 
   private isMember(c: Coalition, who = this.me): boolean {
     return c.members.some((m) => lc(m) === lc(who));
@@ -202,19 +167,16 @@ export class DealLedger {
     return this.coalitions.get(id) ?? this.coalitionList().find((c) => lc(c.id) === lc(id));
   }
 
-  /** Open coalitions this seat is in with at least one other member. */
   activeCoalitions(): Coalition[] {
     return this.coalitionList().filter((c) => c.status === 'open' && this.isMember(c) && c.members.length >= 2);
   }
 
-  /** Open public coalition offers this seat could still join (not against it, not answered yet). */
   coalitionOffers(): Coalition[] {
     return this.coalitionList().filter(
       (c) => c.status === 'open' && !this.isMember(c) && lc(c.target) !== lc(this.me) && !c.declined.some((d) => lc(d) === lc(this.me)),
     );
   }
 
-  /** Open coalitions aimed at this seat. */
   coalitionsAgainstMe(): Coalition[] {
     return this.coalitionList().filter((c) => c.status === 'open' && lc(c.target) === lc(this.me));
   }
@@ -227,7 +189,6 @@ export class DealLedger {
     return `[coalition ${c.id}: vs ${tagName(c.target)} until round ${c.untilRound}]`;
   }
 
-  /** Validate and record this seat's public coalition proposal (`{target, untilRound}`). Null when it is not concrete. */
   proposeCoalition(raw: unknown, view: GameView, text: string): Coalition | null {
     this.sync(view);
     this.lastRejection = '';
@@ -250,7 +211,6 @@ export class DealLedger {
     return c;
   }
 
-  /** Join or decline an open public coalition: `{coalitionId, answer: 'join'|'decline'}`. Returns the tag, or null. */
   answerCoalition(raw: unknown, view: GameView): { tag: string; coalition: Coalition } | null {
     this.sync(view);
     if (!raw || typeof raw !== 'object') return null;
@@ -301,7 +261,6 @@ export class DealLedger {
     }
   }
 
-  /** Armies `party` has committed so far toward a joint_attack deal. */
   committedBy(d: Deal, party: string): number {
     return Object.entries(d.committedArmies ?? {}).find(([k]) => lc(k) === lc(party))?.[1] ?? 0;
   }
@@ -318,7 +277,6 @@ export class DealLedger {
     return this.all().filter((d) => d.status === 'active');
   }
 
-  /** Offers made to this seat that still wait for an answer. */
   pendingForMe(): Deal[] {
     return this.all().filter((d) => d.status === 'proposed' && lc(d.proposedBy) !== lc(this.me));
   }
@@ -327,7 +285,6 @@ export class DealLedger {
     return lc(d.parties[0]) === lc(this.me) ? d.parties[1] : d.parties[0];
   }
 
-  /** Plain words for a deal (also used in logs and prompts). */
   describe(d: Deal): string {
     const [a, b] = d.parties;
     const until = d.untilRound !== undefined ? ` until round ${d.untilRound}` : '';
@@ -339,7 +296,6 @@ export class DealLedger {
     return `border ${a}+${b}${until}${keeps ? `; ${keeps}` : ''}`;
   }
 
-  /** The compact chat tag for a proposal. */
   tag(d: Deal): string {
     const [a, b] = d.parties.map(tagName);
     let body: string;
@@ -354,8 +310,6 @@ export class DealLedger {
     }
     return `[deal ${d.id}: ${body}]`;
   }
-
-  // ---------- outgoing ----------
 
   private newId(): string {
     let id: string;
@@ -390,11 +344,6 @@ export class DealLedger {
     return undefined;
   }
 
-  /**
-   * Validate a model's proposal (`{kind, with, untilRound, startRound, target, commitArmies, territories}`) against the board
-   * and record it as proposed by this seat. Null when it is not a concrete, legal deal.
-   * `exceptId`: a deal being countered (does not block its replacement).
-   */
   propose(raw: unknown, view: GameView, text: string, exceptId?: string): Deal | null {
     this.sync(view);
     this.lastRejection = '';
@@ -419,7 +368,6 @@ export class DealLedger {
       text: text.replace(/\s+/g, ' ').trim().slice(0, 240),
     };
     if (kind === 'truce' || kind === 'border') {
-      // Concrete terms only: an end round is required, and it must lie ahead.
       if (until === undefined || until < this.round) return null;
       deal.untilRound = until;
     }
@@ -457,12 +405,10 @@ export class DealLedger {
         if (ids.length > 0) territories[owner] = [...new Set(ids)];
       }
       if (Object.keys(territories).length === 0) return null;
-      // Only claim territories we really hold.
       const mine = Object.entries(territories).find(([who]) => lc(who) === lc(this.me))?.[1] ?? [];
       if (mine.some((t) => view.territories[t]?.owner !== view.you)) return null;
       deal.territories = territories;
     }
-    // No second live deal of the same kind with the same player (a counter replaces its original).
     const clash = this.all().some((d) => d.id !== exceptId && (d.status === 'proposed' || d.status === 'active') && d.kind === kind && lc(this.other(d)) === lc(partner!) && (kind !== 'joint_attack' || lc(d.target ?? '') === lc(deal.target ?? '')));
     if (clash) return null;
     deal.id = this.newId();
@@ -471,10 +417,6 @@ export class DealLedger {
     return deal;
   }
 
-  /**
-   * Answer an offer: `{dealId, answer: 'accept'|'reject'|'counter', counter?}`. Returns the chat tags to post
-   * (and the partner's name), or null when the answer does not fit a pending offer.
-   */
   answer(raw: unknown, view: GameView, text: string): { tags: string[]; partner: string } | null {
     this.sync(view);
     if (!raw || typeof raw !== 'object') return null;
@@ -511,8 +453,6 @@ export class DealLedger {
     }
     return null;
   }
-
-  // ---------- incoming ----------
 
   private resolveKnown(raw: string): string | null {
     const spaced = raw.replace(/_/g, ' ');
@@ -559,7 +499,6 @@ export class DealLedger {
     return deal;
   }
 
-  /** Read deal tags out of messages this seat could read. Messages are handled once (by id). */
   ingest(msgs: ChatMsg[]) {
     for (const m of msgs) {
       if (this.seenMsgs.has(m.id)) continue;
@@ -599,9 +538,6 @@ export class DealLedger {
     }
   }
 
-  // ---------- breaking and counting ----------
-
-  /** Record `armies` committed by `attacker` into attacks against `target` toward any active joint_attack deal. */
   noteCommitment(attacker: string, target: string, armies: number): Deal[] {
     if (armies <= 0) return [];
     const updated: Deal[] = [];
@@ -621,7 +557,6 @@ export class DealLedger {
     return updated;
   }
 
-  /** `attacker` took territory from this seat: every active deal with them is broken by them. */
   noteHit(attacker: string, observedIds?: Set<string>): Deal[] {
     const hit: Deal[] = [];
     for (const d of this.active()) {
@@ -640,7 +575,6 @@ export class DealLedger {
     return hit;
   }
 
-  /** This seat deliberately breaks an active deal (the commander's choice). */
   breakByMe(id: string): Deal | null {
     const d = this.get(id);
     if (!d || d.status !== 'active') return null;
@@ -650,7 +584,6 @@ export class DealLedger {
     return d;
   }
 
-  /** End of game: deals still running count as kept. */
   finish() {
     for (const d of this.active()) {
       d.status = 'expired';
@@ -665,7 +598,6 @@ export class DealLedger {
     return { made, kept, broken };
   }
 
-  /** The ledger in words for prompts: live deals with rounds, offers waiting, and recent breaks. */
   summary(): string {
     const lines: string[] = [];
     for (const d of this.pendingForMe()) lines.push(`- ${d.id}: OFFER TO YOU from ${d.proposedBy}, waiting for your answer: ${this.describe(d)}`);
@@ -685,10 +617,6 @@ export class DealLedger {
     return lines.length > 0 ? lines.join('\n') : '(none)';
   }
 
-  /**
-   * In non-Fog-of-War games, compare pending/active deal terms and recent chat claims against public army and
-   * territory counts so the AI can spot troop-commitment bluffs and useless alliances with weak players.
-   */
   realityCheck(view: GameView, recentChat: ChatMsg[] = []): string {
     if (view.options.fogOfWar) return '';
     const rivals = view.players.filter((p) => p.alive && !p.isNeutral && lc(p.name) !== lc(this.me) && p.armyCount !== null && p.territoryCount !== null);

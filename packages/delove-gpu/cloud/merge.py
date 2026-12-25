@@ -26,7 +26,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from delove_gpu.npy import NpyWriter  # noqa: E402
 
-CAND_ARRAYS = {"cand", "cand_from", "cand_to", "branch_q"}  # one row per candidate; every other array but cand_offset: per decision
+CAND_ARRAYS = {"cand", "cand_from", "cand_to", "branch_q"}
 COUNTS = ("decisions", "candidates", "games", "skipped", "fogSkipped")
 CHUNK_BYTES = 64 << 20
 
@@ -43,7 +43,6 @@ def _append(w: NpyWriter, a: np.ndarray, add: int = 0):
 
 
 def merge_map(srcs: list[Path], dst: Path) -> dict:
-    """Join the folders `srcs` (one map, same encoder and features) into `dst`. Returns dst's features.json counts."""
     infos = [json.loads((s / "features.json").read_text(encoding="utf8")) for s in srcs]
     first = infos[0]
     for s, info in zip(srcs[1:], infos[1:]):
@@ -60,7 +59,7 @@ def merge_map(srcs: list[Path], dst: Path) -> dict:
             shutil.copyfile(srcs[0] / n, dst / n)
         return {k: first.get(k, 0) for k in COUNTS}
     for f in names:
-        n = f[:-4]  # the array's name (stem)
+        n = f[:-4]
         arrays = [_load(s / f) for s in srcs]
         dtype = arrays[0].dtype.str
         w = NpyWriter(dst / f, dtype, list(arrays[0].shape[1:]))
@@ -96,7 +95,6 @@ def _deep_sum(a, b):
 
 
 def merge_tables(parts: list[list[dict]]) -> list[dict]:
-    """generate.py's table_summary entries of several workers, summed per table (a table is normally on one worker)."""
     out: dict[str, dict] = {}
     for tables in parts:
         for t in tables:
@@ -113,7 +111,6 @@ def merge_tables(parts: list[list[dict]]) -> list[dict]:
 
 
 def merge_summaries(parts: list[dict], export: list[dict], extra: dict | None = None) -> dict:
-    """One step's gpu.json from its workers' summaries: seconds is the slowest worker's (they ran at the same time)."""
     branch = parts[0]["branch"]
     for p in parts[1:]:
         branch = _deep_sum(branch, p["branch"])
@@ -129,15 +126,11 @@ def merge_summaries(parts: list[dict], export: list[dict], extra: dict | None = 
 
 
 def count_map(srcs: list[Path]) -> dict:
-    """merge_map's counts from the folders' features.json alone (the arrays may be elsewhere, e.g. on a network volume)."""
     infos = [json.loads((s / "features.json").read_text(encoding="utf8")) for s in srcs]
     return {k: sum(int(i.get(k, 0)) for i in infos) for k in COUNTS}
 
 
 def merge_step(parts: list[tuple[dict, Path]], out: Path | None, extra: dict | None = None) -> dict:
-    """parts: (summary, data folder) of each worker that played some of this step. Writes out/<map>/ per map and
-    returns the merged summary (the caller writes it as the step's gpu.json). out=None writes nothing and counts from
-    the features.json files only (the step's arrays stay on the cloud volume; cloud/trainer.py merges them there)."""
     maps: dict[str, list[Path]] = {}
     for _, d in parts:
         for m in sorted(p.parent.name for p in d.glob("*/features.json")):

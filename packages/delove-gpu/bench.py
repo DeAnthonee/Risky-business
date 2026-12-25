@@ -1,18 +1,3 @@
-"""Measure GPU self-play throughput: decisions and finished games per second at several batch sizes.
-
-    python bench.py --engine fused --policy random --batch 1024,4096,16384,65536
-    python bench.py --engine fused --policy net --model C:/.../models/delove/delove@2.pt --batch 1024,4096,16384 [--precision fp16]
-    python bench.py --engine tensor-fast --policy random --batch 1024,65536
-    python bench.py --policy teacher --params C:/.../models/delove/delove-teacher@2.json --batch 4096,16384,65536
-    python bench.py --policy teacher --teacher jacob-sensei@1 --map world --seats 10 --batch 8192
-
-Engines: `tensor` (engine.py, exact mulberry32 dice), `tensor-fast` (engine.py, multinomial blitz), `fused` (fused.py,
-one CUDA thread per game, exact dice). With `--engine fused --policy random` the moves are chosen inside the kernel
-too, so whole stretches of play run without returning to Python.
-
-Finished games restart with a new seed. games/s counts the games that finished inside the timed window (after a
-warm-up, so starts are spread out); decisions/s counts every move made in the window. Both seats use the same policy.
-"""
 from __future__ import annotations
 
 import argparse
@@ -66,9 +51,6 @@ def bench_fused_random(B: int, seconds: float, warmup: float, max_turns: int, ch
 
 
 def bench_teacher(B: int, params: str | None, max_turns: int, chunk: int, teacher: str | None = None) -> dict:
-    """B whole games with the GPU teacher (teacher.py; `teacher` an agent id such as jacob-sensei@1, or Sensei with
-    the numbers in `params`) in every seat, every move chosen inside the kernel: the time until the last one ends, so
-    games/s counts every game of the batch, long ones included."""
     from delove_gpu.teacher import TeacherEngine, agent_params, load_params
 
     B = (B + TeacherEngine.BLOCK - 1) // TeacherEngine.BLOCK * TeacherEngine.BLOCK
@@ -78,7 +60,7 @@ def bench_teacher(B: int, params: str | None, max_turns: int, chunk: int, teache
     seeds = (torch.arange(B) * 2654435761) & 0xFFFFFFFF
     e.reset(g, seeds)
     e.seat_streams(g, seeds)
-    e.play_teacher(1)  # compile and warm up
+    e.play_teacher(1)
     torch.cuda.synchronize()
     e.reset(g, seeds)
     e.seat_streams(g, seeds)

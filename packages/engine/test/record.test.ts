@@ -23,7 +23,6 @@ import {
   type RecordEntry,
 } from '../src/index.js';
 
-/** A bot game played to the end (or maxSteps), recorded the way the server records it. */
 function recordedGame(options: { fogOfWar: boolean }, maxSteps = 6000, surrender?: { player: string; atStep: number }, decided?: RecordDecision): { record: GameRecord; final: GameState } {
   let s = createGame('REC', options, 7);
   s = addPlayer(s, 'a', 'Alice', true);
@@ -48,7 +47,6 @@ function recordedGame(options: { fogOfWar: boolean }, maxSteps = 6000, surrender
     if (turn) entries.push(turn);
     s = state;
   }
-  // Through JSON, as it is stored on disk.
   return { record: JSON.parse(JSON.stringify(assembleRecord(header, entries, s, 1, undefined, decided))), final: s };
 }
 
@@ -82,23 +80,20 @@ describe('game records', () => {
     const { record, final } = recordedGame({ fogOfWar: false }, 200, undefined, { standing: ['c', 'a', 'b', 'neutral'], rolls: { a: [3], b: [5] } });
     expect(final.phase).not.toBe('finished');
     expect(record.outcome).toMatchObject({ finished: false, endedBecause: 'decided on standing', winner: 'c', reason: 'standing' });
-    // Only real seats: an id that is not a seat is left out.
     expect(record.outcome.decided).toEqual({ standing: ['c', 'a', 'b'], rolls: { a: [3], b: [5] } });
     expect(record.outcome.placings).toEqual(['c', 'a', 'b']);
     expect(verifyRecord(record)).toBeNull();
-    // A game the engine finished itself keeps its own result: a decision is ignored.
     const won = recordedGame({ fogOfWar: false }, 6000, undefined, { standing: ['b', 'a', 'c'] });
     expect(won.final.phase).toBe('finished');
     expect(won.record.outcome.decided).toBeUndefined();
     expect(won.record.outcome.winner).toBe(won.final.winner);
-    // Without a decision, an unfinished game has no winner, as before.
     expect(recordedGame({ fogOfWar: false }, 200).record.outcome).toMatchObject({ finished: false, winner: null, reason: null, endedBecause: 'closed before the end' });
   });
 
   it('places only the real seats when a surrender brings a neutral into the game', () => {
     const { record, final } = recordedGame({ fogOfWar: false }, 20_000, { player: 'd', atStep: 120 });
     expect(final.phase).toBe('finished');
-    expect(record.players.some((p) => p.isNeutral)).toBe(false); // the neutral came after the header
+    expect(record.players.some((p) => p.isNeutral)).toBe(false);
     expect(final.players.some((p) => p.isNeutral)).toBe(true);
     expect(record.outcome.eliminations.some((e) => final.players.find((p) => p.id === e.player)?.isNeutral)).toBe(true);
     expect([...record.outcome.placings].sort()).toEqual(['a', 'b', 'c', 'd']);
@@ -130,7 +125,6 @@ describe('game records', () => {
     step.seen!.forEach((cell, i) => {
       if (cell === null) hidden++;
       else expect(cell).toEqual(step.board[i]);
-      // A player always sees their own territories.
       if (step.board[i][0] === me) expect(cell).not.toBeNull();
     });
     expect(hidden).toBeGreaterThan(0);
@@ -167,13 +161,11 @@ describe('game records', () => {
     expect(scenario.currentPlayer).toBe(record.steps[step].player);
     expect(scenario.players.map((p) => p.isBot)).toEqual([true, false, true]);
     expect([scenario.seed, scenario.rngState, scenario.startedAt]).toEqual([99, 99, 5]);
-    // Kept dice: the recorded moves rebuild the recorded game from here.
     const kept = scenarioState(record, step, { id: 'SCN', at: 5 });
     expect(kept.rngState).toBe(stateAtStep(record, step).rngState);
     const next = applyAction(kept, record.steps[step].player, record.steps[step].action).state;
     expect(boardOf(next, record)).toEqual(record.steps[step + 1].board);
 
-    // Played out by bots and recorded like any game, it replays exactly and points back at its origin.
     let s = setPlayerBot(scenario, 'b', true);
     expect(setPlayerBot(s, 'b', true)).toBe(s);
     const header = recordHeader('SCN-1', { id: 'SCN', name: 'Scenario' }, s, [], {}, { recordId: record.id, step });

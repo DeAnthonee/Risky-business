@@ -44,8 +44,7 @@ from delove_gpu.fingerprint import REPO  # noqa: E402
 from tests.dataset_compare import Dataset, first_difference, pair_differing  # noqa: E402
 
 BR, J, T2 = "delove-branch@1", "jacob-sensei@1", "delove-teacher@2"
-NETP = "delove@3"  # the default ranker, also a network seat in some cases (--ranker)
-# the records the positions come from: map, seats, games, settings (fog on in some: positions switch it off)
+NETP = "delove@3"
 RECORDS = ["classic 4 12", "world 6 8 {\"fogOfWar\":true}", "europe 5 6 {\"cardValues\":\"fixed\",\"capitals\":true}",
            "skirmish 4 10 {\"blizzards\":2,\"neutrals\":2}"]
 
@@ -61,7 +60,7 @@ def cases(scale: float, positions: Path, NETP: str = NETP) -> list[tuple[str, in
         ("lead-classic-4p-2", g(40), seats(4, J, T2) + f">{BR},{J}", {}),
         ("lead-skirmish-4p-3-settings", g(40), seats(4, J) + f">{BR},{J},{T2}", {"map": "skirmish", "capitals": True, "cardValues": "exponential", "blizzards": 2}),
         ("lead-classic-4p-net-2", g(30), seats(4, NETP, J) + f">{BR},{J}", {}),
-        ("lead-classic-3p-3", g(30), seats(3, J) + f">{BR},{J},{T2}", {}),  # already 3 alive: the stage is the whole game
+        ("lead-classic-3p-3", g(30), seats(3, J) + f">{BR},{J},{T2}", {}),
         ("pos-2", g(40), f"pos:{positions}>{BR},{J}", {}),
         ("pos-3", g(30), f"pos:{positions}>{BR},{J},{NETP}", {}),
         ("split-classic-6p-60-40", g(30), f"split:60/40>{BR},{J}", {"maxPlayers": 6}),
@@ -102,8 +101,6 @@ def same_end(cpu: dict, gpu: dict) -> str | None:
 
 
 class NearTie:
-    """The ranker's logits at a dataset row, recomputed on the GPU (loaded on first use)."""
-
     def __init__(self, models: Path, ranker: str, options: int, near: float):
         self.models, self.ranker, self.options, self.near = models, ranker, options, near
         self.net, self.adj = None, {}
@@ -126,7 +123,6 @@ class NearTie:
         return lg.float().tolist()
 
     def check(self, cpu: Dataset, ga: int | None, gpu: Dataset, gb: int | None, map_id: str) -> tuple[bool, str]:
-        """(a near-tie, what was found) for CPU game ga and GPU game gb, which differ (pair_differing)."""
         g = f"cpu game {ga} / gpu game {gb}"
         if ga is None or gb is None:
             return False, f"{g}: no game to pair with"
@@ -146,8 +142,6 @@ class NearTie:
 
 
 def compare_datasets(cpu_dir: Path, gpu_dir: Path, maps: list[str], near: NearTie, max_case: int, bad: list[str]) -> tuple[int, list[str], int]:
-    """One case's datasets, map by map: (games with recorded decisions, notes, games tolerated as near-tie flips).
-    Failures go to `bad`, which already holds the games that did not end the same way (no near-tie then)."""
     rows, notes, case_flips = 0, [], 0
     for m in maps:
         da, db = (Dataset(side / m) if (side / m).is_dir() else None for side in (cpu_dir, gpu_dir))
@@ -160,7 +154,7 @@ def compare_datasets(cpu_dir: Path, gpu_dir: Path, maps: list[str], near: NearTi
         if bad or da is None or db is None:
             bad.append(head)
             continue
-        found = [near.check(da, ga, db, gb, m) for ga, gb in pair_differing(da, db)]  # the games end the same way (bad is empty)
+        found = [near.check(da, ga, db, gb, m) for ga, gb in pair_differing(da, db)]
         if all(t for t, _ in found):
             case_flips += len(found)
             notes += [f"{head}: ranker near-tie, not a failure: {w}" for _, w in found]
@@ -172,7 +166,6 @@ def compare_datasets(cpu_dir: Path, gpu_dir: Path, maps: list[str], near: NearTi
 
 
 def over_share(flips: int, total: int, share: float) -> str | None:
-    """Why the run's near-tie games are too many (more than `share` of its games), or None."""
     if total and flips > share * total:
         return f"{flips} of {total} games differ by ranker near-ties, more than --max-flips-share {share:g}: too many to be chance"
     return None
